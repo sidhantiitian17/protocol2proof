@@ -33,7 +33,7 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','decision','history','compare','source']);
+const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
@@ -54,3 +54,5 @@ export function comparisonStats(delta){
 export function studyChoices(payload){
  return Array.isArray(payload?.studies)?payload.studies.filter(s=>typeof s?.id==='string'&&Array.isArray(s.versions)&&s.versions.length>0):[];
 }
+
+export function nextVersion(versions,current){const i=versions.indexOf(current);return i>=0&&i+1<versions.length?versions[i+1]:null}

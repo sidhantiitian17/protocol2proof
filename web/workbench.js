@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -31,13 +31,14 @@ function chooseStudy(){
 }
 function switchVersion(){
  epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
- for(const id of ['lookup-result','comparison-result','queue','reconciliation'])$(id).replaceChildren();
- for(const id of ['decision-status','lookup-status','comparison-status'])note(id,'');
- note('queue-status','Loading review queue…');opts('persona',[['','All teams']]);$('search').value='';loadStudy(scope);
+ for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
+ for(const id of ['decision-status','lookup-status','comparison-status','amend-status'])note(id,'');
+ $('amend-form').hidden=true;$('carry-confirm').checked=false;note('queue-status','Loading review queue…');opts('persona',[['','All teams']]);$('search').value='';loadStudy(scope);
 }
 export function showTools(payload){
  $('export').hidden=!payload||!scope;if(!$('export').hidden)$('export').href=endpoint('export',scope.study,scope.version);
  showReconciliation(payload?.reconciliation);
+ const next=nextVersion(studies.find(s=>s.id===scope?.study)?.versions??[],scope?.version);$('amend-form').hidden=!payload||!next;if(next)note('carry-label','Confirm carry-forward from '+scope.version+' to '+next+'.');
  if(payload)loadQueue();else note('queue-status','No study build available.');
 }
 function showReconciliation(r){
@@ -51,7 +52,7 @@ function showReconciliation(r){
 function drawQueue(){
  const list=$('queue');list.replaceChildren();
  for(const r of queue.slice(0,pageSize)){const li=el('li'),b=el('button',undefined,'queue-pick');b.type='button';b.setAttribute('aria-pressed',String(chosen===r));b.append(el('strong',String(r.family??'Unknown family')+' · '+String(r.state??'State not supplied')),el('span',String(r.row_id??'ID not supplied')));
- b.addEventListener('click',()=>{resetDecision();chosen=r;note('decision-status','');note('chosen',[r.family,r.row_id,r.state].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',r.record??r));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
+ b.addEventListener('click',()=>{resetDecision();chosen=r;note('decision-status','');note('chosen',[r.family,r.row_id,r.state].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
  if(queue.length>pageSize){const li=el('li'),b=el('button','Show more queue items','secondary');b.type='button';b.addEventListener('click',()=>{pageSize+=30;drawQueue()});li.append(b);list.append(li)}
 }
 async function loadQueue(){
@@ -72,6 +73,10 @@ export function sourceAction(container,pointer){
  }catch(e){if(at===epoch)out.textContent='Source unavailable: '+e.message}finally{b.disabled=false}});
 }
 function wire(){
+ $('history').addEventListener('click',async()=>{const at=epoch,out=$('history-output');out.textContent='Reading local history…';try{const r=await request('history');if(at!==epoch)return;if(!Array.isArray(r.history))throw Error('History unavailable');out.replaceChildren(rawDisclosure(r.history.length+' local decision event(s)',r.history))}catch(e){if(at===epoch)out.textContent=e.message}});
+ $('amend-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,go=ev.currentTarget.querySelector('button'),next=nextVersion(studies.find(s=>s.id===scope?.study)?.versions??[],scope?.version);if(!next||!$('carry-confirm').checked||go.disabled)return;go.disabled=true;$('carry-confirm').checked=false;
+ try{const r=await request('amend',{other_version:next},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});if(at!==epoch)return;note('amend-status','Carry-forward processed. Inspect the result for preserved and stale decisions.');$('amend-output').replaceChildren(rawDisclosure('Carry-forward result',r))}catch(e){if(at===epoch)note('amend-status','Carry-forward not confirmed: '+e.message)}finally{go.disabled=false}});
+
  $('study-picker').addEventListener('change',chooseStudy);$('version').addEventListener('change',switchVersion);$('other-study').addEventListener('change',()=>versions($('other-study').value,'other-version'));
  $('persona').addEventListener('change',()=>{pageSize=30;loadQueue()});$('decision').addEventListener('change',()=>{$('class-field').hidden=$('decision').value!=='reclassify'});
  $('decision-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,submit=$('record-decision');if(submit.disabled)return;submit.disabled=true;

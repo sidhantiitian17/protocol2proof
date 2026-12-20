@@ -20,3 +20,6 @@ test('semantic comparisons distinguish omitted results from observed zero matche
  assert.deepEqual(comparisonStats({cross_study:{shared:[],only_before:[{}],only_after:[{}]}}),{shared:0,only_before:1,only_after:1});
  assert.equal(comparisonStats({}),null);
 });
+test('carry-forward only names the immediately following registered version',async()=>{
+ const {nextVersion}=await import('../logic.js'); assert.equal(nextVersion(['base','amended','final'],'base'),'amended');assert.equal(nextVersion(['base','amended'],'amended'),null); assert.equal(nextVersion(['a'],'unknown'),null);
+});
