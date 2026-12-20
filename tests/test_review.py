@@ -130,3 +130,23 @@ class WitnessTests(unittest.TestCase):
         issues = review.verify(ledger(), data)["issues"]
         self.assertTrue({"VISIT_SLOT_MISMATCH", "MISSING_LINKED_REPORT"} <= {x["code"] for x in issues})
         self.assertNotIn(("dmp","unit"),[(x.get("family"),x.get("field")) for x in issues])
+
+    def test_library_rule_dependency_is_required_and_its_change_stales_decision(self):
+        old = build()
+        row0 = old["artifacts"]["ecrf"][0]
+        row0.update(library_id="LIB01", classification="Reused")
+        with self.assertRaises(ValueError):
+            review.dependencies_for(old, "ecrf", row0)
+        old["library"] = {"collection": [{"id": "LIB01", "revision": "A", "evidence": ["CAT!A2"]}]}
+        decision = review.approval_record(row0, "DM", "Checked", review.dependencies_for(old, "ecrf", row0))
+        new = copy.deepcopy(old)
+        new["library"]["collection"][0]["revision"] = "B"
+        self.assertEqual("stale", review.compare(old, new, [decision])["approvals"][0]["status"])
+
+    def test_semantic_mutation_keeps_source_change_distinct_from_corruption(self):
+        before, after = build(), build()
+        after["artifacts"]["ecrf"][0]["unit"] = "lbs"
+        result = review.compare(before, after)
+        self.assertEqual("source_unchanged", result["modified"][0]["source_status"])
+        after["ledger"]["obligations"][0]["unit"] = "lbs"
+        self.assertEqual("source_changed", review.compare(before,after)["modified"][0]["source_status"])

@@ -132,6 +132,9 @@ def _index(build):
 def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> dict:
     """Diff two full builds; version labels never substitute for stable row identity."""
     old, new = _index(before), _index(after)
+    def source_index(snapshot):
+        return {o["id"]: _digest(o) for o in snapshot.get("ledger", snapshot).get("obligations", [])}
+    old_source, new_source = source_index(before), source_index(after)
     groups = {name: [] for name in ("added", "removed", "modified", "unchanged")}
     for key in sorted(old.keys() | new.keys()):
         lhs, rhs = old.get(key), new.get(key)
@@ -142,7 +145,13 @@ def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> d
             changed = sorted(k for k in lhs.keys() | rhs.keys()
                              if k not in lhs or k not in rhs or _digest(lhs[k]) != _digest(rhs[k]))
             status = "modified" if changed else "unchanged"
-        groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed})
+        ids = set(_ids(lhs or {})) | set(_ids(rhs or {}))
+        if ids and all(i in old_source and i in new_source for i in ids):
+            source_status = "source_changed" if any(old_source[i] != new_source[i] for i in ids) else "source_unchanged"
+        else:
+            source_status = "source_added_removed_or_missing"
+        groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed,
+                               "source_status": source_status})
     return {**groups, "cross_study": _semantic_diff(before, after), "counts": {k: len(v) for k, v in groups.items()}, "approvals": [
         _carry(d, old, new, before, after) for d in decisions or []]}
 
@@ -174,7 +183,27 @@ def dependencies_for(build: dict, family: str, row: dict) -> dict:
         if value is None:
             raise ValueError("Missing declared external dependency")
         external[dep] = value
-    return {"study_id": study, "family": family, "source": source, "external": external}
+    # Bind explicitly consumed catalogue records, not the entire unrelated library.
+    catalog = {}
+    mapping = {"library_id": "collection", "vendor_test_id": "vendor_tests", "mapping_id": "sdtm",
+               "item_id": "dmp", "report_id": "reports"}
+    for field, table in mapping.items():
+        rid = row.get(field)
+        if not rid:
+            continue
+        matches = [item for item in build.get("library", {}).get(table, []) if item.get("id") == rid]
+        if len(matches) != 1 or not matches[0].get("evidence"):
+            raise ValueError("Missing or ambiguous catalogue dependency")
+        catalog[field] = matches[0]
+    upstream = {}
+    for rid in row.get("source_row_ids", []):
+        matches = [item for item in build["artifacts"].get("cdash", []) if item.get("id") == rid]
+        if len(matches) != 1 or not matches[0].get("evidence"):
+            raise ValueError("Missing or ambiguous linked source row")
+        upstream[rid] = matches[0]
+    return {"study_id": study, "family": family, "source": source, "catalog": catalog,
+            "external": external, "upstream": upstream}
+
 
 
 def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | None = None) -> dict:
