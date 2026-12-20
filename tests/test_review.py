@@ -57,3 +57,40 @@ class VerificationTests(unittest.TestCase):
         data = {"reports": [dict(row(), review_state="approved")]}
         codes = {x["code"] for x in review.verify(ledger("unknown"), data)["issues"]}
         self.assertTrue({"UNRESOLVED_ROUTE", "UNVERIFIED_APPROVAL"} <= codes)
+
+
+class AmendmentTests(unittest.TestCase):
+    def test_identity_is_family_and_id_not_position_or_version(self):
+        before = build()
+        after = copy.deepcopy(before)
+        after["version"] = "2"
+        after["artifacts"]["ecrf"][0]["unit"] = "bpm"
+        after["artifacts"]["cdash"] = [row("replacement")]
+        result = review.compare(before, after)
+        self.assertEqual([("ecrf", "ecrf-1", ["unit"])], [
+            (r["family"], r["id"], r["changed_fields"]) for r in result["modified"]])
+        self.assertEqual(["replacement"], [r["id"] for r in result["added"]])
+        self.assertEqual(["cdash-1"], [r["id"] for r in result["removed"]])
+        self.assertEqual(2, len(result["unchanged"]))
+
+    def test_carry_requires_identical_row_evidence_and_dependency(self):
+        before = build()
+        before["ledger"]["obligations"].append(dict(ledger()["obligations"][0], id="o2"))
+        before["artifacts"]["dta"][0]["obligation_ids"] = ["o2"]
+        decisions = [review.approval_record(r, "DM", "Synthetic example checked",
+                                            review.dependencies_for(before, family, r))
+                     for family in ["ecrf", "dta"] for r in before["artifacts"][family]]
+        after = copy.deepcopy(before)
+        after["ledger"]["obligations"][0]["evidence"] = ["Sheet1!C2"]
+        status = {r["row_id"]: r["status"] for r in review.compare(before, after, decisions)["approvals"]}
+        self.assertEqual({"dta-1": "preserved", "ecrf-1": "stale"}, status)
+        del after["ledger"]["obligations"][0]
+        self.assertEqual("stale", review.compare(before, after, decisions)["approvals"][0]["status"])
+
+    def test_uncertain_and_unbound_rows_cannot_receive_approval(self):
+        data = build()
+        r = data["artifacts"]["ecrf"][0]
+        for args in [(dict(r, classification=None), {"stub": True}),
+                     (dict(r, evidence=[]), {"stub": True}), (r, None)]:
+            with self.subTest(row=args[0]), self.assertRaises(ValueError):
+                review.approval_record(args[0], "DM", "Reviewed", args[1])

@@ -82,3 +82,96 @@ def verify(ledger: dict, artifacts: dict) -> dict:
         for family in sorted(expected - covered[oid]):
             issue("MISSING_ARTIFACT", family, oid=oid)
     return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True}
+
+
+def _index(build):
+    indexed = {}
+    for family, rows in build["artifacts"].items():
+        for row in rows:
+            key = (family, row["id"])
+            if key in indexed:
+                raise ValueError(f"Ambiguous duplicate row identity: {key!r}")
+            indexed[key] = row
+    return indexed
+
+
+def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> dict:
+    """Diff two full builds; version labels never substitute for stable row identity."""
+    old, new = _index(before), _index(after)
+    groups = {name: [] for name in ("added", "removed", "modified", "unchanged")}
+    for key in sorted(old.keys() | new.keys()):
+        lhs, rhs = old.get(key), new.get(key)
+        changed = []
+        if lhs is None or rhs is None:
+            status = "added" if lhs is None else "removed"
+        else:
+            changed = sorted(k for k in lhs.keys() | rhs.keys()
+                             if k not in lhs or k not in rhs or _digest(lhs[k]) != _digest(rhs[k]))
+            status = "modified" if changed else "unchanged"
+        groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed})
+    return {**groups, "counts": {k: len(v) for k, v in groups.items()}, "approvals": [
+        _carry(d, old, new, before, after) for d in decisions or []]}
+
+
+def dependencies_for(build: dict, family: str, row: dict) -> dict:
+    """Resolve source and declared external dependencies. Missing inputs fail closed.
+
+    Optional external mappings are supplied in build['dependencies'], keyed by the
+    row's dependency_ids. The caller owns the completeness of this declaration.
+    """
+    ledger = build.get("ledger", build)
+    study = ledger.get("study_id") or build.get("study_id")
+    obs = ledger.get("obligations", [])
+    source = {}
+    refs = _ids(row)
+    if not study or family not in FAMILIES or not refs:
+        raise ValueError("Missing study, family or source links")
+    for oid in refs:
+        matching = [o for o in obs if o.get("id") == oid]
+        if len(matching) != 1:
+            raise ValueError("Missing or ambiguous source obligation")
+        ob = matching[0]
+        if not ob.get("evidence") or str(ob.get("route", "")).casefold() not in ROUTES:
+            raise ValueError("Source obligation lacks evidence or resolved route")
+        source[oid] = ob
+    external = {}
+    for dep in row.get("dependency_ids", []):
+        value = build.get("dependencies", {}).get(dep)
+        if value is None:
+            raise ValueError("Missing declared external dependency")
+        external[dep] = value
+    return {"study_id": study, "family": family, "source": source, "external": external}
+
+
+def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | None = None) -> dict:
+    """Record a human review, never an authentication credential or release authority."""
+    if not reviewer.strip() or not reason.strip():
+        raise ValueError("Reviewer and rationale are required")
+    if (not row.get("id") or not row.get("evidence") or
+        row.get("classification") not in {"Reused", "Modified", "New"} or
+        row.get("uncertain") or row.get("unresolved") or row.get("ambiguities")):
+        raise ValueError("Unresolved or unsupported draft row")
+    if (not dependencies or not dependencies.get("study_id") or
+        dependencies.get("family") not in FAMILIES or not _ids(row) or
+        set(dependencies.get("source", {})) != set(_ids(row)) or
+        set(dependencies.get("external", {})) != set(row.get("dependency_ids", []))):
+        raise ValueError("Provide a complete dependency bundle from dependencies_for()")
+    return {"row_id": row["id"], "family": dependencies["family"], "study_id": dependencies["study_id"],
+            "reviewer": reviewer.strip(), "reason": reason.strip(), "row_sha256": _digest(row),
+            "dependency_sha256": _digest(dependencies)}
+
+
+def _carry(decision, old, new, before, after):
+    key = (decision.get("family"), decision.get("row_id"))
+    result = {"row_id": key[1], "family": key[0], "status": "stale", "reason": "row_missing"}
+    if key not in old or key not in new:
+        return result
+    for label, snapshot, rows in (("before", before, old), ("after", after, new)):
+        try:
+            fresh = approval_record(rows[key], decision.get("reviewer", ""), decision.get("reason", ""),
+                                    dependencies_for(snapshot, key[0], rows[key]))
+        except ValueError:
+            return {**result, "reason": f"{label}_unresolved"}
+        if fresh != decision:
+            return {**result, "reason": f"{label}_binding_changed"}
+    return {**result, "status": "preserved", "reason": "row_and_dependencies_match"}
