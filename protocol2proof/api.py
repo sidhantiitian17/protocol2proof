@@ -1,16 +1,122 @@
 """Read-only local demo HTTP API; no uploads, default external docs, or outbound calls."""
+import json
+import os
+from functools import lru_cache
+from urllib.parse import urlsplit
+from zipfile import BadZipFile
 from pathlib import Path
 from typing import Annotated
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from .service import compile_demo
+from fastapi import FastAPI, HTTPException, Query, Request
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse, Response, JSONResponse
+from .service import compile_demo, StudyCatalog
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js"}
 
 
-def create_app(*, compiler=compile_demo, web_dir=None):
+def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
     root = Path(web_dir) if web_dir is not None else Path(__file__).resolve().parent.parent / "web"
     app = FastAPI(title="Protocol2Proof", docs_url=None, redoc_url=None)
+
+    # Deliberately disallow public-host access and cross-origin mutation. This is
+    # a local review application, not an authenticated shared deployment.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost","127.0.0.1","testserver"])
+    catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"))
+
+    @lru_cache(maxsize=1)
+    def workflow():
+        if store is not None: return store
+        from .workflow import ReviewStore
+        return ReviewStore(os.environ.get("P2P_REVIEW_DB") or ":memory:")
+
+    @app.middleware("http")
+    async def private_headers(request, call_next):
+        response=await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"]="no-store"
+            response.headers["X-Content-Type-Options"]="nosniff"
+        return response
+
+    @app.exception_handler(KeyError)
+    async def not_found(request, exc):
+        return JSONResponse({"detail":"Unknown study, version or evidence reference."},status_code=404)
+
+    @app.exception_handler(ValueError)
+    async def invalid(request, exc):
+        code=getattr(exc,"code","INVALID_LOCAL_INPUT")
+        return JSONResponse({"detail":code},status_code=409 if code in
+            {"STALE_TOKEN","STALE_BUILD","DUPLICATE_DECISION","BLOCKED_EVIDENCE"} else 400)
+
+    @app.exception_handler(BadZipFile)
+    async def invalid_zip(request, exc):
+        return JSONResponse({"detail":"INVALID_LOCAL_ARCHIVE"},status_code=400)
+
+    @app.get("/api/studies")
+    def studies(): return catalog.list()
+
+    @app.get("/api/study")
+    def study_view(study:str="lantern",version:str="1"): return catalog.view(study,version)
+
+    @app.get("/api/export")
+    def export(study:str="lantern",version:str="1"):
+        from .export import build_workbook,export_filename
+        compiled=catalog.view(study,version)
+        return Response(build_workbook(compiled,mode="draft"),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition":f'attachment; filename="{export_filename(compiled)}"',"Cache-Control":"no-store"})
+
+    @app.get("/api/queue")
+    def queue(study:str="lantern",version:str="1",persona:str|None=None):
+        return workflow().queue(catalog.build(study,version),persona=persona)
+
+    @app.get("/api/history")
+    def history(study:str="lantern",version:str="1"):
+        return {"history":workflow().history(catalog.build(study,version))}
+
+    @app.get("/api/compare")
+    def compare(study:str,version:str,other_study:str,other_version:str):
+        return catalog.compare(study,version,other_study,other_version)
+
+    @app.get("/api/source")
+    def source(pointer:Annotated[str,Query(max_length=2048)],study:str="lantern",version:str="1"):
+        return catalog.source(study,version,pointer)
+
+    @app.get("/api/question")
+    def question(q:Annotated[str,Query(max_length=250)],study:str="lantern",version:str="1"):
+        return catalog.question(study,version,q)
+
+    async def local_json(request):
+        origin=request.headers.get("origin")
+        if origin and (urlsplit(origin).netloc != request.headers.get("host") or urlsplit(origin).scheme != request.url.scheme):
+            raise HTTPException(403,"Cross-origin decision not allowed.")
+        if request.headers.get("content-type","").split(";")[0]!="application/json":
+            raise HTTPException(415,"Expected a JSON decision.")
+        data=bytearray()
+        async for chunk in request.stream():
+            if len(data)+len(chunk)>16384: raise HTTPException(413,"Decision exceeds size limit.")
+            data.extend(chunk)
+        try: return json.loads(data)
+        except (ValueError,RecursionError): raise HTTPException(400,"Invalid JSON.")
+
+    @app.post("/api/decision")
+    async def decision(request:Request,study:str="lantern",version:str="1"):
+        body=await local_json(request)
+        required={"build_id","family","row_id","expected_token","reviewer","reason","decision"}
+        if (not isinstance(body,dict) or not required<=body.keys()<=required|{"classification"} or
+            not all(isinstance(body[k],str) and len(body[k])<=2048 for k in required) or
+            (body.get("classification") is not None and not isinstance(body["classification"],str))):
+            raise HTTPException(400,"Invalid decision fields.")
+        return {"decision":workflow().decide(catalog.build(study,version),**body)}
+
+    @app.post("/api/amend")
+    async def amend(request:Request,study:str,version:str,other_version:str):
+        body=await local_json(request)
+        if body!={"confirm":True} or version==other_version:
+            raise HTTPException(400,"Confirm carry-forward to a different study version.")
+        versions=next((s["versions"] for s in catalog.list()["studies"] if s["id"]==study),[])
+        if version not in versions or other_version not in versions or versions.index(other_version)!=versions.index(version)+1:
+            raise HTTPException(400,"Select the immediately following version.")
+        return workflow().amend(catalog.build(study,version),catalog.build(study,other_version))
 
     @app.get("/api/demo")
     def demo(version: Annotated[int, Query(ge=1, le=2)] = 1):
