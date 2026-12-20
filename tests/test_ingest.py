@@ -59,3 +59,60 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(ids(p), old)
         p["study"]["id"] = "study-B"
         self.assertTrue(ids(p).isdisjoint(old))
+
+    def test_anchor_relative_window_and_unscheduled_log(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        t = d["scheduleTimelines"][0]
+        d["encounters"].append({"id": "next", "label": "Later", "scheduledAtId": "tim"})
+        d["encounters"].append({"id": "event", "label": "When needed", "description": "On request"})
+        t["instances"] += [{"id": "i2", "encounterId": "next", "activityIds": ["a"]},
+                           {"id": "i3", "encounterId": "event", "activityIds": ["a"]}]
+        t["timings"] = [{"id": "tim", "relativeFromScheduledInstanceId": "i2",
+                         "relativeToScheduledInstanceId": "i", "type": {"decode": "After"},
+                         "value": "P4D", "windowLower": "P1D", "windowUpper": "P2D"}]
+        d["activities"] += [{"id": "log2", "name": "A rolling log"}]
+        got = load_protocol(p)
+        rows = got["obligations"]
+        timed = next(r for r in rows if r["encounter_id"] == "next")
+        self.assertEqual((timed["target_day"], timed["window_before"], timed["window_after"]), (5, 1, 2))
+        self.assertIn("/study/versions/0/studyDesigns/0/scheduleTimelines/0/timings/0", timed["evidence"])
+        event = next(r for r in rows if r["encounter_id"] == "event")
+        self.assertIsNone(event["target_day"])
+        self.assertEqual(event["timing_description"], "On request")
+        log = next(r for r in rows if r["activity_id"] == "log2")
+        self.assertIsNone(log["encounter_id"])
+        self.assertIsNone(log["target_day"])
+
+    def test_relative_before_and_unresolved_anchor(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        d["encounters"][0]["extensionAttributes"] = [ext("nominalStudyDay", "20")]
+        d["encounters"].append({"id": "prior", "scheduledAtId": "when"})
+        t = d["scheduleTimelines"][0]
+        t["instances"].append({"id": "prior-instance", "encounterId": "prior", "activityIds": ["a"]})
+        t["timings"] = [{"id": "when", "type": {"decode": "Before"}, "value": "P4D",
+                         "relativeFromScheduledInstanceId": "prior-instance", "relativeToScheduledInstanceId": "i"}]
+        target = lambda: next(r["target_day"] for r in load_protocol(p)["obligations"]
+                              if r["encounter_id"] == "prior")
+        self.assertEqual(target(), 16)
+        t["timings"][0]["relativeToScheduledInstanceId"] = "ghost"
+        self.assertIsNone(target())
+        self.assertTrue(load_protocol(p)["warnings"])
+
+    def test_unknown_reference_and_duplicate_scope_do_not_false_match(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        d["activities"][0]["biomedicalConceptIds"] = ["missing"]
+        got = load_protocol(p)
+        self.assertIsNone(got["obligations"][0]["domain"])
+        self.assertTrue(any("missing" in w for w in got["warnings"]))
+        d["activities"].append(copy.deepcopy(d["activities"][0]))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            load_protocol(p)
+
+    def test_untrusted_extension_namespace_does_not_choose_route(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        d["activities"][0]["extensionAttributes"][0]["url"] = "https://elsewhere/dataSource"
+        self.assertEqual(load_protocol(p)["obligations"][0]["route"], "unknown")

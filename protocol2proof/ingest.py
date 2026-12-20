@@ -58,6 +58,68 @@ def _label(obj):
     return obj.get("label") or obj.get("name")
 
 
+def _duration(value):
+    match = re.fullmatch(r"P(\d+)D", str(value))
+    return int(match[1]) if match else None
+
+
+def _timing(instance_id, enc, ep, instances, encounters, timings, notes):
+    """Use named study days first. A duration is never itself a study day."""
+    nominal = _integer(_ext(enc, "nominalStudyDay"))
+    ref = enc.get("scheduledAtId")
+    linked = [(t, path) for t, path in timings.values()
+              if t.get("relativeFromScheduledInstanceId") == instance_id]
+    if ref is not None:
+        linked = [(t, path) for t, path in linked if t["id"] == ref]
+    if len(linked) != 1:
+        if ref or linked:
+            notes.append(f"{ep}: missing or ambiguous timing")
+        return nominal, None, None, []
+    timing, path = linked[0]
+    evidence = [path]
+    label = re.fullmatch(r"Day\s+([+-]?\d+)", str(timing.get("valueLabel")), re.I)
+    labelled = int(label[1]) if label else None
+    target = nominal if nominal is not None else labelled
+    if nominal is not None and labelled is not None and nominal != labelled:
+        notes.append(f"{path}: conflicting named study days")
+        target = None
+    elif target is None:
+        anchor, anchor_path = instances.get(timing.get("relativeToScheduledInstanceId"), ({}, None))
+        anchor_enc, anchor_ep = encounters.get(anchor.get("encounterId"), ({}, None))
+        day = _integer(_ext(anchor_enc, "nominalStudyDay"))
+        direction = (timing.get("type") or {}).get("decode", "").casefold()
+        days = _duration(timing.get("value"))
+        if day is not None and days is not None and direction in {"before", "after"}:
+            derived = day + days * (1 if direction == "after" else -1)
+            # Across day 0, protocols use different numbering conventions. No guess.
+            if day == 0 or day * derived > 0:
+                target = derived
+                evidence.extend([anchor_path, anchor_ep])
+        if target is None:
+            notes.append(f"{path}: relative day lacks an unambiguous study-day anchor")
+    return target, _duration(timing.get("windowLower")), _duration(timing.get("windowUpper")), evidence
+
+
+def _schedule(design, dp, activities, encounters, warnings):
+    scheduled = set()
+    for tid, (timeline, tp) in _index(design, "scheduleTimelines", dp).items():
+        instances = _index(timeline, "instances", tp)
+        timings = _index(timeline, "timings", tp)
+        for iid, (instance, ip) in instances.items():
+            eid = instance.get("encounterId")
+            enc, ep = encounters.get(eid, ({}, None))
+            if eid and not ep:
+                warnings.append(f"{ip}: unresolved encounter {eid}")
+            timing = _timing(iid, enc, ep, instances, encounters, timings, warnings)
+            for aid in instance.get("activityIds", []):
+                scheduled.add(aid)
+                yield tid, iid, ip, aid, eid, enc, ep, timing
+    # A defined log or other activity may never appear on a scheduled instance.
+    # Preserve it for review, but never turn absence of a link into a visit.
+    for aid in sorted(activities.keys() - scheduled):
+        yield None, None, None, aid, None, {}, None, (None, None, None, [])
+
+
 def load_protocol(payload: dict) -> dict:
     """Normalize a single version, without guessing unknown dates, domains or routes."""
     study = payload.get("study")
@@ -78,34 +140,29 @@ def load_protocol(payload: dict) -> dict:
     for design_id, (design, dp) in _index(version, "studyDesigns", vp).items():
         activities = _index(design, "activities", dp)
         encounters = _index(design, "encounters", dp)
-        for timeline_id, (timeline, tp) in _index(design, "scheduleTimelines", dp).items():
-            for instance_id, (instance, ip) in _index(timeline, "instances", tp).items():
-                eid = instance.get("encounterId")
-                enc, ep = encounters.get(eid, ({}, None))
-                if eid and not ep:
-                    warnings.append(f"{ip}: unresolved encounter {eid}")
-                for aid in instance.get("activityIds", []):
-                    act, ap = activities.get(aid, ({}, None))
-                    if not ap:
-                        warnings.append(f"{ip}: unresolved activity {aid}")
-                    for cid in act.get("biomedicalConceptIds", []) or [None]:
-                        concept, cp = concepts.get(cid, ({}, None))
-                        if cid and not cp:
-                            warnings.append(f"{ap}: unresolved biomedical concept {cid}")
-                        linked = [(c, p) for c, p in conditions if set(c.get("appliesToIds", []))
-                                  .intersection({aid, eid, instance_id, cid} - {None})]
-                        source = _ext(act, "dataSource")
-                        rows.append(dict(
-                            id=_identity(study_id, design_id, timeline_id, instance_id, aid, cid),
-                            activity_id=aid, activity_name=_label(act), concept_id=cid,
-                            concept=_label(concept) if cid else _label(act),
-                            description=act.get("description"), source=source, route=_route(source),
-                            encounter_id=eid, visit_label=_label(enc),
-                            target_day=_integer(_ext(enc, "nominalStudyDay")),
-                            window_before=None, window_after=None,
-                            condition="; ".join(c["text"] for c, _ in linked if c.get("text")) or None,
-                            specimen=_ext(concept, "specimen"), unit=_ext(concept, "protocolUnit"),
-                            domain=_ext(concept, "targetSdtmDomain"), test_code=_ext(concept, "proposedTestCode"),
-                            evidence=[p for p in (ip, ap, ep, cp, *(p for _, p in linked)) if p]))
+        for timeline_id, instance_id, ip, aid, eid, enc, ep, timing in _schedule(
+                design, dp, activities, encounters, warnings):
+            act, ap = activities.get(aid, ({}, None))
+            if not ap:
+                warnings.append(f"{ip}: unresolved activity {aid}")
+            for cid in act.get("biomedicalConceptIds", []) or [None]:
+                concept, cp = concepts.get(cid, ({}, None))
+                if cid and not cp:
+                    warnings.append(f"{ap}: unresolved biomedical concept {cid}")
+                linked = [(c, p) for c, p in conditions if set(c.get("appliesToIds", []))
+                          .intersection({aid, eid, instance_id, cid} - {None})]
+                source = _ext(act, "dataSource")
+                rows.append(dict(
+                    id=_identity(study_id, design_id, timeline_id, instance_id, aid, cid),
+                    activity_id=aid, activity_name=_label(act), concept_id=cid,
+                    concept=_label(concept) if cid else _label(act),
+                    description=act.get("description"), source=source, route=_route(source),
+                    encounter_id=eid, visit_label=_label(enc),
+                    target_day=timing[0], window_before=timing[1], window_after=timing[2],
+                    timing_description=enc.get("description"),
+                    condition="; ".join(c["text"] for c, _ in linked if c.get("text")) or None,
+                    specimen=_ext(concept, "specimen"), unit=_ext(concept, "protocolUnit"),
+                    domain=_ext(concept, "targetSdtmDomain"), test_code=_ext(concept, "proposedTestCode"),
+                    evidence=[p for p in (ip, ap, ep, cp, *timing[3], *(p for _, p in linked)) if p]))
     return {"study_id": study_id, "version": str(version_id), "obligations": rows,
             "warnings": list(dict.fromkeys(warnings))}
