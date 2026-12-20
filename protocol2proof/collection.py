@@ -1,5 +1,7 @@
 """Evidence-linked collection proposals; never auto-approve or convert values."""
 
+import re
+from functools import lru_cache
 from hashlib import sha256
 from json import dumps
 from unicodedata import normalize
@@ -106,12 +108,76 @@ def _mapping(study, ob, items, partial=False):
     return shared
 
 
+# Broad administrative words are not evidence of a particular clinical form.
+_STOP = frozenset("a an the and with of for to in on at is was were has have did do does it "
+                  "what how when which record recorded collect assess assessment assessments "
+                  "form forms survey questionnaire measure measurement data study participant patient "
+                  "participants results result value date visit performed scheduled routine protocol "
+                  "status clinical yes no check assessment activities procedure c17649".split())
+
+
+@lru_cache(maxsize=4096)
+def _words(value):
+    return frozenset(w for w in re.findall(r"[a-z][a-z0-9]*|[0-9]+[a-z]+", (value or "").lower())
+                     if len(w) > 1 and w not in _STOP)
+
+
+def _compatible_proposal(ob, c):
+    if (_label(c.get("route")) not in {"edc", "both"} or not c.get("form_oid")
+            or not c.get("form_name") or not _evidence(c)):
+        return False
+    for key in ("domain", "specimen", "test_code", "purpose", "modality", "timing", "condition"):
+        a, b = _code(ob.get(key)), _code(c.get(key))
+        if a and b and a != b:
+            return False
+    form_domain = _code(c.get("form_domain"))
+    if form_domain and _code(ob.get("domain")) and form_domain != _code(ob.get("domain")):
+        return False
+    a, b = _unit(ob.get("unit")), _unit(c.get("unit"))
+    return not (a and b and a != b)
+
+
+def _form_proposals(ob, items):
+    """Return cited lexical retrieval hints only: never classify or map a sponsor field."""
+    direct = _words(ob.get("concept")) | _words(ob.get("activity_name"))
+    text = _words(ob.get("description"))
+    if not direct or not _evidence(ob):
+        return [], None
+    by_form = {}
+    for c in items:
+        if not _compatible_proposal(ob, c):
+            continue
+        name = _words(c["form_name"])
+        overlap = direct & name
+        if not overlap:
+            continue
+        # A solitary, partial word is too weak unless both sides are that named concept.
+        if len(overlap) < 2 and not (direct == name == overlap):
+            continue
+        extra = _words(c.get("form_keywords")) | _words(c.get("form_description")) | _words(c.get("question"))
+        score = (0.65 * len(overlap) / len(direct | name) + 0.25 * len(overlap) / len(name)
+                 + 0.10 * len(text & extra) / max(1, len(text)))
+        rank = (score, str(c.get("id") or ""))
+        oid = c["form_oid"]
+        if oid not in by_form or rank > by_form[oid][0]:
+            by_form[oid] = (rank, c, sorted(overlap))
+    ranked = sorted(by_form.items(),key=lambda p:(-p[1][0][0],p[0]))[:3]
+    hints = [dict(form_oid=oid, form_name=c["form_name"], lexical_score=round(rank[0],4),
+                  shared_terms=terms,evidence=_evidence(c))
+             for oid,(rank,c,terms) in ranked]
+    if hints and hints[0]["lexical_score"] >= 0.55 and (len(hints)==1 or
+            hints[0]["lexical_score"] - hints[1]["lexical_score"] >= 0.08):
+        return hints, ranked[0][1][1]
+    return hints, None
+
+
 def _collate(study, form_oid, assignments):
     """One row per actual form; logging and scheduling are independent dimensions."""
     field_oids, obligations, refs, classes, visits = set(), set(), set(), set(), {}
     log = False
     for ob, row in assignments:
-        field_oids.add(row["field_oid"])
+        if row["field_oid"]:
+            field_oids.add(row["field_oid"])
         obligations.update(row["obligation_ids"])
         refs.update(row["evidence"])
         classes.add(row["classification"])
@@ -137,7 +203,9 @@ def _collate(study, form_oid, assignments):
     return dict(id=_id("collation", study, form_oid), form_oid=form_oid, field_oids=sorted(field_oids),
                 obligation_ids=sorted(obligations), evidence=sorted(refs),
                 classification=next(iter(classes)) if len(classes)==1 else "Modified",
-                review_state="pending", is_log=log, axes=axes, visits=ordered)
+                review_state="pending", is_log=log, axes=axes, visits=ordered,
+                proposal_only=all(r.get("proposal_only") for _, r in assignments),
+                contains_proposals=any(r.get("proposal_only") for _, r in assignments))
 
 
 def build_collection(ledger: dict, library: dict) -> dict:
@@ -145,7 +213,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
     out = {"ecrf": [], "cdash": [], "collation": [], "warnings": []}
     study = ledger.get("study_id")
     items = library.get("collection") or []
-    form_rows = {}
+    form_rows, hint_cache = {}, {}
     for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
         route = _label(ob.get("route"))
         if route not in {"edc", "both"}:
@@ -153,6 +221,18 @@ def build_collection(ledger: dict, library: dict) -> dict:
                 out["warnings"].append(f"{ob['id']}: unknown collection route; pending route review")
             continue
         mapping = _mapping(study, ob, items, library.get('collection_semantics_partial') is True)
+        mapping.update(proposal_only=False, candidate_forms=[])
+        if mapping["classification"] is None and library.get("collection_semantics_partial"):
+            cache_key = tuple(ob.get(k) for k in ("concept", "activity_name", "description", "domain",
+                         "specimen","unit","test_code","purpose","modality","timing","condition")) + (bool(_evidence(ob)),)
+            if cache_key not in hint_cache:
+                hint_cache[cache_key] = _form_proposals(ob, items)
+            candidates, suggestion = hint_cache[cache_key]
+            mapping["candidate_forms"] = candidates
+            if suggestion:
+                mapping.update(form_oid=suggestion["form_oid"],is_log=suggestion.get("is_log"),
+                    evidence=sorted(set(mapping["evidence"]+_evidence(suggestion))),
+                    proposal_only=True,reason="Lexical form suggestion only; field and clinical mapping remain unverified")
         if mapping["classification"] is None:
             out["warnings"].append(f"{ob['id']}: {mapping['reason']}")
         for artifact in ("ecrf", "cdash"):

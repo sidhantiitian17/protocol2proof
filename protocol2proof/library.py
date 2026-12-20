@@ -153,8 +153,13 @@ def _normalize(inputs):
             refs.append(aliases[0][1])
         out["collection"].append(dict(id=f"{oid}.{fid}",form_oid=oid,field_oid=fid,
             concept=label,question=question,route="EDC",domain=dom,specimen=None,unit=None,test_code=None,
+            form_name=f.get("FormName"),form_description=f.get("Description"),
+            form_keywords=f.get("Keywords"),form_domain=f.get("Primary SDTM Domain"),
             cdash_variable=var,sdtm_target=qualified, library_level=r.get("LibraryLevel") or f.get("LibraryLevel"),
             is_log={"yes":True,"no":False}.get(str(f.get("IsLog")).casefold()), evidence=refs))
+    out["cdash_templates"] = [dict(template=r.get("Template"),variable=r.get("CDASH Variable"),
+        question=r.get("Question Text"),field_name=r.get("Field Name"),target=r.get("SDTM Target"),
+        evidence=[ptr]) for r, ptr in tables["Form_Templates"]]
     for row, ptr in tables["ReviewReports"]:
         if row.get("ReportID"):
             out["reports"].append(dict(id=row["ReportID"],label=row.get("Report"),evidence=[ptr]))

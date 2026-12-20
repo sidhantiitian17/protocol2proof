@@ -108,3 +108,48 @@ class LibraryTests(unittest.TestCase):
                 z.writestr(prefix+"Library_Report_List.xlsx",workbook({"ReviewReports":[["ReportID","Report"]]}))
         with self.assertRaisesRegex(ValueError,"Ambiguous"):
             load_library_zip(p)
+
+    @staticmethod
+    def proposal(ob=None, rows=None):
+        from protocol2proof.collection import build_collection
+        task=dict(id="o",route="EDC",activity_name="Record cobalt comfort",
+                  concept="Cobalt comfort",description="Assess comfort",domain="QS",
+                  encounter_id="v1",visit_label="Day 1",evidence=["prot:2"])
+        if ob: task.update(ob)
+        base=dict(id="COB.C1",form_oid="COB",field_oid="C1",question="When did it start?",
+                  form_name="Cobalt comfort survey",form_description="Participant-reported comfort",
+                  concept="Start date",domain="QS",route="EDC",evidence=["lib:5"],
+                  library_level="local",is_log=False)
+        cat=[dict(base,**r) for r in (rows or [{}])]
+        return build_collection({"study_id":"SYNTHETIC","obligations":[task]},
+                                {"collection":cat,"collection_semantics_partial":True})
+
+    def test_source_grounded_candidate_is_a_proposal_not_a_reuse_or_field_mapping(self):
+        out=self.proposal()
+        row,=out["ecrf"]
+        self.assertEqual((None,"pending",True,"COB",None),
+            tuple(row[k] for k in ("classification","review_state","proposal_only","form_oid","field_oid")))
+        self.assertIsNone(row["cdash_variable"])
+        self.assertIsNone(row["sdtm_target"])
+        self.assertIsNone(row["library_id"])
+        self.assertTrue(row["candidate_forms"])
+        self.assertEqual({"lib:5","prot:2"},set(row["evidence"]))
+        form,=out["collation"]
+        self.assertEqual((True,"COB",["Day 1"],[]),
+                         tuple(form[k] for k in ("proposal_only","form_oid","axes","field_oids")))
+
+    def test_grounded_candidate_does_not_override_known_clinical_or_route_conflict(self):
+        for change, task in [({"domain":"LB"},{}),({"route":"vendor"},{}),
+                             ({"specimen":"saliva"},{"specimen":"serum"}),
+                             ({"route":"unknown"},{}),({"evidence":[]},{})]:
+            with self.subTest(change=change):
+                out=self.proposal(task,[change])
+                self.assertFalse(out["collation"])
+                self.assertIsNone(out["cdash"][0]["form_oid"])
+
+    def test_tied_or_non_specific_form_names_stay_candidates_not_collated(self):
+        for rows in [[{},{"id":"C2.C1","form_oid":"C2"}],
+                     [{"form_name":"Study data","form_description":"Participant record"}]]:
+            with self.subTest(rows=rows):
+                out=self.proposal(rows=rows)
+                self.assertFalse(out["collation"])
