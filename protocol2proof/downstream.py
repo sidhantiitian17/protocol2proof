@@ -3,6 +3,7 @@
 Catalogue inputs are normalized JSON dictionaries with explicit IDs and evidence
 pointers. Unknown values remain JSON null, not fallback codes or fabricated limits.
 """
+import math
 import re
 from collections import defaultdict
 from urllib.parse import quote
@@ -76,9 +77,15 @@ def _management(o, lib, out, linked):
         matches = [r for r in lib.get("reports", []) if rid and r.get("id") == rid
                    and _tokens(r.get("evidence"))]
         unit = c.get("unit")
-        valid_limit = (c.get("threshold") is not None and unit and unit == o.get("unit")
-                       and _tokens(c.get("evidence")) and _compatible(c, o, ("specimen", "source", "domain")))
-        report_match = len(matches) == 1 and bool(_tokens(c.get("evidence")))
+        threshold = c.get("threshold")
+        numeric = type(threshold) is int or (type(threshold) is float and math.isfinite(threshold))
+        applicable = bool(_tokens(c.get("evidence"))) and _compatible(
+            c, o, ("specimen", "source", "domain", "unit")
+        )
+        valid_limit = applicable and numeric and bool(unit)
+        # A threshold is optional for some DMP items. Malformed asserted limits
+        # are not equivalent to absent limits; exports must not promote the link.
+        report_match = len(matches) == 1 and applicable and (threshold is None or valid_limit)
         row = _row("DMP", o, c, classification="Reused" if valid_limit else None,
                    item_id=c.get("id"), report_id=rid, threshold=c.get("threshold") if valid_limit else None,
                    unit=o.get("unit"), threshold_unit=unit if valid_limit else None, concept=o.get("concept"),
