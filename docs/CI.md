@@ -1,8 +1,8 @@
 # Synthetic integration gates
 
 The GitHub workflow runs on pushes to `integration/**` and pull requests targeting
-those branches. Two independent jobs run on Ubuntu 24.04 with read-only repository
-access. Neither deploys, uses repository secrets, reads a participant kit, or uploads
+those branches. The logic job uses Ubuntu 24.04; the sandboxed browser job uses Ubuntu 22.04.
+Both have read-only repository access. Neither deploys, uses repository secrets, reads a participant kit, or uploads
 reports, screenshots, workbooks or clinical records.
 
 | Gate | Reproduce from repository root | Required result |
@@ -24,3 +24,7 @@ suppress that job, switch browser versions, or disable isolation to get green.
 Desktop Chromium at phone width is not physical-device or screen-reader testing.
 Same-origin request checks are not proof of OS-level network isolation. A green run
 is prototype evidence for its tested commit, not a clinical validation or approval.
+
+Hosted run 50649645032 could not start sandboxed Chromium on the Ubuntu 24.04
+runner. Changing the browser runner image is an environment-only retry, not a
+passing result. The same pinned browser and sandbox requirement still apply.
