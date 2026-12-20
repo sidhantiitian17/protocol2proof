@@ -105,3 +105,28 @@ class AmendmentTests(unittest.TestCase):
         self.assertEqual(["Pulse"], [r["component"]["concept"] for r in result["shared"]])
         self.assertEqual(["Temperature"], [r["component"]["concept"] for r in result["only_after"]])
         self.assertEqual([], result["only_before"])
+
+
+class WitnessTests(unittest.TestCase):
+    def test_source_pointer_replacement_detected_even_when_nonempty(self):
+        data = artifacts()
+        data["dta"][0]["evidence"] = ["NOT_THE_SOURCE"]
+        self.assertIn("SOURCE_EVIDENCE_NOT_CITED", {x["code"] for x in review.verify(ledger(), data)["issues"]})
+
+    def test_wrong_calendar_window_does_not_equal_source_amendment(self):
+        source = ledger()
+        source["obligations"][0].update(target_day=8, window_before=2, window_after=1)
+        data = artifacts()
+        data["edit_checks"] = [dict(row("schedule"), kind="visit_window", lower_day=7, upper_day=9)]
+        codes = {x["code"] for x in review.verify(source, data)["issues"]}
+        self.assertIn("SEMANTIC_MISMATCH", codes)
+        data["edit_checks"][0]["lower_day"] = 6
+        self.assertTrue(review.verify(source, data)["ok"])
+
+    def test_collation_visit_and_dmp_report_links_have_witnesses(self):
+        data = artifacts()
+        data["collation"][0]["visits"] = [dict(obligation_ids=["o1"], visit_label="Wrong")]
+        data["dmp"] = [dict(row("d"), report_id="R1", report_link_status="matched", threshold=None, unit=None)]
+        issues = review.verify(ledger(), data)["issues"]
+        self.assertTrue({"VISIT_SLOT_MISMATCH", "MISSING_LINKED_REPORT"} <= {x["code"] for x in issues})
+        self.assertNotIn(("dmp","unit"),[(x.get("family"),x.get("field")) for x in issues])

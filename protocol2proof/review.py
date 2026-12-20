@@ -10,7 +10,8 @@ FAMILIES = COLLECTION | {"dta", "edit_checks", "dmp", "reports", "sdtm"}
 
 
 SEMANTIC_FIELDS = ("activity_id", "concept_id", "encounter_id", "visit_label", "target_day",
-                   "window_before", "window_after", "unit", "condition", "specimen")
+                   "window_before", "window_after", "unit", "condition", "specimen",
+                   "domain", "test_code", "source", "route", "concept")
 
 
 def _ids(row):
@@ -68,10 +69,23 @@ def verify(ledger: dict, artifacts: dict) -> dict:
                 expected = ROUTES.get(str(ob.get("route", "")).casefold())
                 if expected is not None and family in (COLLECTION | {"dta"}) - expected:
                     issue("WRONG_ROUTE", family, rid, oid)
+                if not set(ob.get("evidence") or []).issubset(set(row.get("evidence") or [])):
+                    issue("SOURCE_EVIDENCE_NOT_CITED", family, rid, oid)
                 if len(refs) == 1:
                     for field in SEMANTIC_FIELDS:
+                        if family == "dmp" and field == "unit" and row.get("threshold") is None and row.get(field) is None:
+                            continue  # an unresolved limit is not a claim about the unit
                         if field in row and field in ob and row[field] != ob[field]:
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field=field)
+                    if family == "edit_checks" and row.get("kind") == "visit_window":
+                        day, left, right = (ob.get(f) for f in ("target_day", "window_before", "window_after"))
+                        bounded = all(type(n) is int for n in (day, left, right)) and min(left, right) >= 0
+                        bounds = (day-left, day+right) if bounded else (None, None)
+                        if (row.get("lower_day"), row.get("upper_day")) != bounds:
+                            issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
+                if family == "collation" and "visits" in row:
+                    _verify_slot(ob, row, issue)
+    _verify_report_links(artifacts, issue)
     for oid, ob in obligations.items():
         if not ob.get("evidence"):
             issue("MISSING_SOURCE_EVIDENCE", oid=oid)
@@ -82,6 +96,26 @@ def verify(ledger: dict, artifacts: dict) -> dict:
         for family in sorted(expected - covered[oid]):
             issue("MISSING_ARTIFACT", family, oid=oid)
     return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True}
+
+
+SLOT_FIELDS = ("encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")
+
+
+def _verify_slot(ob, row, issue):
+    scheduled = any(ob.get(k) is not None for k in ("encounter_id", "visit_label", "target_day"))
+    slots = [slot for slot in row["visits"] if ob["id"] in _ids(slot)]
+    if scheduled and (len(slots) != 1 or any(slots[0].get(k) != ob.get(k) for k in SLOT_FIELDS)):
+        issue("VISIT_SLOT_MISMATCH", "collation", row["id"], ob["id"])
+
+
+def _verify_report_links(artifacts, issue):
+    expected = {(r["report_id"], oid) for r in artifacts.get("dmp", [])
+                if r.get("report_link_status") == "matched" and r.get("report_id") for oid in _ids(r)}
+    actual = {(r.get("report_id"), oid) for r in artifacts.get("reports", []) for oid in _ids(r)}
+    for report, oid in sorted(expected - actual):
+        issue("MISSING_LINKED_REPORT", "reports", None, oid, report_id=report)
+    for report, oid in sorted(actual - expected, key=str):
+        issue("UNSUPPORTED_REPORT_LINK", "reports", None, oid, report_id=report)
 
 
 def _index(build):
