@@ -120,3 +120,22 @@ class WorkflowTest(unittest.TestCase):
         new["study"]["study_id"] = "OTHER"
         with self.assertRaisesRegex(workflow.WorkflowError,"DIFFERENT_STUDY"):
             store.amend(old,new)
+
+    def test_queue_hashes_full_build_once_for_many_unresolved_rows(self):
+        from unittest.mock import patch
+        source = build()
+        # Independent synthetic, intentionally unresolved rows; never real protocols.
+        template = source["artifacts"]["dta"][-1]
+        source["artifacts"]["dta"].extend(
+            dict(template, id=f"UNRESOLVED:{n}", classification=None) for n in range(160)
+        )
+        full_hashes = []
+        real_hash = workflow._hash
+        def count_full_envelopes(value):
+            if isinstance(value, dict) and "ledger" in value and "artifacts" in value:
+                full_hashes.append(1)
+            return real_hash(value)
+        with patch.object(workflow, "_hash", side_effect=count_full_envelopes):
+            q = workflow.ReviewStore().queue(source)
+        self.assertGreaterEqual(sum(bool(r["blockers"]) for r in q["rows"]),160)
+        self.assertEqual(1,len(full_hashes))

@@ -54,9 +54,8 @@ def _projection_inputs(env, family, row):
     return {r["id"]: {"row":r, "dependencies":dependencies_for(env, source_family, r)} for r in matches}
 
 
-def _assess(env):
+def _assess(env, env_hash):
     issues = verify(env["ledger"], env["artifacts"], env["library"])["issues"]
-    env_hash = None
     rows = {}
     for family, items in env["artifacts"].items():
         for r in items:
@@ -74,7 +73,6 @@ def _assess(env):
                 approval_record(r, "validation", "draft eligibility only", deps)
             except ValueError:
                 blockers.add("UNRESOLVED_OR_MISSING_DEPENDENCY")
-                env_hash = env_hash or _hash(env)
                 deps = {"inputs": env_hash}  # a rejected unknown cannot carry on uncertainty
             binding = _hash({"study_id": env["ledger"].get("study_id"), "family": family, "row":r,
                              "dependencies":deps, "blockers":sorted(blockers)})
@@ -115,7 +113,7 @@ class ReviewStore:
         bid = _hash(env)
         with self._lock:
             current = self._latest(bid)
-        rows = [self._display(r, current.get(k)) for k,r in _assess(env).items()]
+        rows = [self._display(r, current.get(k)) for k,r in _assess(env, bid).items()]
         return {"build_id": bid, "draft_only": True, "personas": sorted({r["persona"] for r in rows}),
                 "rows": [r for r in rows if persona is None or r["persona"] == persona]}
 
@@ -153,7 +151,7 @@ class ReviewStore:
         if _hash(env) != build_id:
             raise WorkflowError("STALE_BUILD")
         key = (family, row_id)
-        row = _assess(env).get(key)
+        row = _assess(env, build_id).get(key)
         if not row:
             raise WorkflowError("UNKNOWN_ROW")
         if decision != "reject" and row["blockers"]:
@@ -182,7 +180,7 @@ class ReviewStore:
         prior_id, bid = _hash(old), _hash(new)
         if prior_id == bid:
             raise WorkflowError("SAME_BUILD")
-        previous, present = _assess(old), _assess(new)
+        previous, present = _assess(old, prior_id), _assess(new, bid)
         out = {"build_id": bid, "preserved": [], "stale": [], "superseded": [], "draft_only": True}
         with self._transaction():
             existing = self._latest(bid)
