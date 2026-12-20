@@ -59,3 +59,52 @@ class LibraryTests(unittest.TestCase):
         lib=load_library_zip(p)
         self.assertEqual(["R9"],[r["id"] for r in lib["reports"]])
         self.assertGreater(len(lib["diagnostics"]), 0)
+
+    def test_vendor_requires_actual_test_registration_not_conversion_and_preserves_source(self):
+        self.write("Data_Transfer_Agreement",{
+           "2_DTA_Data_Type":[["DTAID","Source / Data Type"],["BLUE","Remote chemistry"]],
+           "3_Biomedical_Concepts":[["DTAID","ConceptID","ConceptName","Specimen","VendorTestCode",
+             "ReportedUnit","Dataset Specialization"],["BLUE","Z7","Blue assay","saliva","V-700","pmol",
+             'LB: LBTESTCD = "BLU"']],
+           "6c_Unit_Conversions":[["Linked Concept ID","Test Code"],["NOT-REGISTERED","UNLISTED"]]})
+        v,=load_library(self.root)["vendor_tests"]
+        self.assertEqual(("Z7","Blue assay","Remote chemistry","V-700","LB","BLU"),
+                         tuple(v[k] for k in ("id","concept","source","vendor_code","domain","test_code")))
+        self.assertEqual(2,len(v["evidence"]))
+
+    def test_dmp_report_link_is_explicit_no_threshold_or_sdtm_approval_inferred(self):
+        self.write("Data_Management_Plan",{"DMP_Items":[["ItemID","ReportID","Threshold/Range","PrimaryDomain"],
+                ["I1","R2","widen a little","XY"],["I9",None,None,"XY"]]})
+        self.write("SDTM_Metadata",{"Variables":[["Domain","Variable","Label / Description","Origin / Source / Method / Comment"],
+                 ["XY","XYSCORE","Amber scale","Assigned | Sponsor | Special study reviewer"]]})
+        cat = load_library(self.root)
+        self.assertEqual(["R2", None], [r["report_id"] for r in cat["dmp"]])
+        self.assertIsNone(cat["dmp"][0]["threshold"])
+        self.assertIsNone(cat["dmp"][0]["concept"])
+        self.assertFalse(cat["sdtm"][0]["approved"])
+        self.assertEqual("XY.XYSCORE",cat["sdtm"][0]["id"])
+
+    def test_edit_check_is_catalogue_text_not_executable_or_approved(self):
+        self.write("Edit_Check_Specification",{"EditChecks":[
+            ["Check ID","CRF Form OID","Target Field","Condition / Logic (Plain English)"],
+            ["CK1","FA","A1","Compare after explicit reviewer approval"]]})
+        check, = load_library(self.root)["edit_checks"]
+        self.assertEqual(("CK1","FA","A1",False),
+                         tuple(check[k] for k in ("id","form_oid","field_oid","approved")))
+
+    def test_partial_catalogue_does_not_claim_new_or_synthesize_form(self):
+        from protocol2proof.collection import build_collection
+        res = build_collection({"study_id":"Synthetic","obligations":[{"id":"o","concept":"New-sounding",
+                  "route":"edc","evidence":["synthetic:3"]}]},
+                  {"collection_semantics_partial":True,"collection":[{"concept":"another"}]})
+        self.assertIsNone(res["ecrf"][0]["classification"])
+        self.assertFalse(res["collation"])
+        self.assertIn("partial",res["warnings"][0].lower())
+
+    def test_ambiguous_allowlisted_inputs_rejected(self):
+        p = self.root/"archive.zip"
+        with zipfile.ZipFile(p,"w") as z:
+            for prefix in ("","Library/"):
+                z.writestr(prefix+"Library_Report_List.xlsx",workbook({"ReviewReports":[["ReportID","Report"]]}))
+        with self.assertRaisesRegex(ValueError,"Ambiguous"):
+            load_library_zip(p)

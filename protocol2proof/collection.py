@@ -80,8 +80,11 @@ def _match(ob, items):
     return "New", None, [], "No compatible item in supplied collection library; draft only"
 
 
-def _mapping(study, ob, items):
+def _mapping(study, ob, items, partial=False):
     classification, item, candidates, reason = _match(ob, items)
+    if partial and classification == 'New':
+        classification = None
+        reason = 'Partial clinical library coverage: reviewer must verify absence before proposing New'
     c = item or {}
     shared = {key: c.get(key) for key in ("form_oid", "field_oid", "question",
               "cdash_variable", "sdtm_target", "is_log", "library_level")}
@@ -149,7 +152,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
             if route != "vendor":
                 out["warnings"].append(f"{ob['id']}: unknown collection route; pending route review")
             continue
-        mapping = _mapping(study, ob, items)
+        mapping = _mapping(study, ob, items, library.get('collection_semantics_partial') is True)
         if mapping["classification"] is None:
             out["warnings"].append(f"{ob['id']}: {mapping['reason']}")
         for artifact in ("ecrf", "cdash"):

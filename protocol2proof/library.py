@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+import re
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
@@ -157,7 +158,50 @@ def _normalize(inputs):
     for row, ptr in tables["ReviewReports"]:
         if row.get("ReportID"):
             out["reports"].append(dict(id=row["ReportID"],label=row.get("Report"),evidence=[ptr]))
+    _downstream_catalogues(tables, out)
+    unjoined = sum(len(c["evidence"]) < 3 for c in out["collection"])
+    out["coverage"] = {title: len(rows) for title, rows in sorted(tables.items())}
+    if unjoined:
+        notes.append(f"{unjoined} collection rows lack a unique corroborating CDASH template.")
+    notes.extend([
+        "Collection semantics are partial: field labels are not certified concept crosswalks. Unknown units, specimens and tests stay unset.",
+        "DMP items lack an explicit concept crosswalk and typed threshold units; text is descriptive only.",
+        "SDTM metadata describes variables, not study-specific approved mappings.",
+        "Edit checks are descriptive templates, not executed rules. Conversion rows are not test registrations.",
+    ])
     return out
+
+
+def _downstream_catalogues(tables, out):
+    sources = _index(tables["2_DTA_Data_Type"], "DTAID")
+    reg = re.compile(r'([A-Z]{2}):\s*([A-Z]{2})TESTCD\s*=\s*"([A-Z0-9_]+)"')
+    for r, ptr in tables["3_Biomedical_Concepts"]:
+        if not all(r.get(k) for k in ("ConceptID", "DTAID", "ConceptName", "VendorTestCode")):
+            out["diagnostics"].append(f"{ptr}: incomplete vendor test registration")
+            continue
+        pairs = sources[(r["DTAID"],)]
+        src, sourceptr = pairs[0] if len(pairs)==1 else ({}, None)
+        match = reg.fullmatch(str(r.get("Dataset Specialization") or "").strip())
+        valid = bool(match and match[1] == match[2])
+        out["vendor_tests"].append(dict(id=r["ConceptID"],dta_id=r["DTAID"],concept=r["ConceptName"],
+            source=src.get("Source / Data Type"),specimen=r.get("Specimen"),unit=r.get("ReportedUnit"),
+            domain=match[1] if valid else None,test_code=match[3] if valid else None,
+            vendor_code=r["VendorTestCode"],evidence=[p for p in [ptr, sourceptr] if p]))
+    for r, ptr in tables["DMP_Items"]:
+        if r.get("ItemID"):
+            out["dmp"].append(dict(id=r["ItemID"],report_id=r.get("ReportID"),concept=None,
+                domain=r.get("PrimaryDomain"),threshold=None,unit=None,threshold_text=r.get("Threshold/Range"),
+                review_text=r.get("Data Review Check"),evidence=[ptr]))
+    for r, ptr in tables["Variables"]:
+        if r.get("Domain") and r.get("Variable"):
+            out["sdtm"].append(dict(id=f"{r['Domain']}.{r['Variable']}",domain=r["Domain"],
+                variable=r["Variable"],where=r.get("Where Condition"),concept=None,label=r.get("Label / Description"),
+                origin_method_text=r.get("Origin / Source / Method / Comment"),approved=False,evidence=[ptr]))
+    for r, ptr in tables["EditChecks"]:
+        if r.get("Check ID"):
+            out["edit_checks"].append(dict(id=r["Check ID"],form_oid=r.get("CRF Form OID"),
+                field_oid=r.get("Target Field"),rule_text=r.get("Condition / Logic (Plain English)"),
+                approved=False,evidence=[ptr]))
 
 
 def load_library(directory):
