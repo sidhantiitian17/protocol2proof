@@ -66,3 +66,48 @@ class ReviewWorkbook(unittest.TestCase):
         for family in FAMILIES:
             key=family.lower().replace(" ","_")
             self.assertEqual([x["id"] for x in r["artifacts"][key]],[x["id"] for x in rows(b[family])])
+
+class SafeSerialization(unittest.TestCase):
+    def test_formula_looking_strings_are_literal_in_headers_details_and_evidence(self):
+        r=compiled()
+        malicious='=HYPERLINK("https://example.invalid","click")'
+        data=r["artifacts"]["dta"][0]
+        data["id"]=malicious
+        data[malicious]="@SUM(1)"
+        data["evidence"]=["=1+1","+1-1","-4+6","@SUM(1)"]
+        r["artifacts"]["warnings"]=[malicious]
+        b=book(r)
+        self.assertEqual(malicious,rows(b["DTA"])[0]["id"])
+        self.assertEqual(data["evidence"],[x["pointer"] for x in rows(b["Evidence"])])
+        for sheet in b:
+            for line in sheet:
+                for cell in line:
+                    self.assertNotEqual("f",cell.data_type)
+                    self.assertIsNone(cell.hyperlink)
+                    if cell.value in (malicious,"@SUM(1)","=1+1"):
+                        self.assertEqual("s",cell.data_type)
+
+    def test_final_or_approved_mode_refused(self):
+        for mode in ("approved","final","","DRAFT"):
+            with self.subTest(mode=mode),self.assertRaisesRegex(ValueError,"draft"):
+                build_workbook(compiled(),mode=mode)
+
+    def test_no_silent_excel_truncation(self):
+        r=compiled()
+        r["artifacts"]["dta"][0]["condition"]="x"*32768
+        with self.assertRaisesRegex(ValueError,"limit"):
+            build_workbook(r)
+
+    def test_no_ambiguous_concatenation_of_malformed_evidence(self):
+        r=compiled()
+        r["artifacts"]["dta"][0]["evidence"]="fixture:/one-pointer-not-an-array"
+        with self.assertRaisesRegex(ValueError,"evidence"):
+            build_workbook(r)
+
+    def test_filename_has_study_version_but_no_path_or_control_characters(self):
+        r=compiled()
+        self.assertEqual("protocol2proof-DEMO-17-v2-draft.xlsx",export_filename(r))
+        r["study"].update(study_id="../../Windows/CON\n",version=":/.")
+        name=export_filename(r)
+        self.assertRegex(name,r"\A[A-Za-z0-9_-]+[.]xlsx\Z")
+        self.assertLess(len(name),120)

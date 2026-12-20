@@ -17,11 +17,22 @@ def _json(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def _write_line(sheet, index, values):
+    for col, raw in enumerate(values, 1):
+        value = _json(raw) if isinstance(raw, (dict, list)) else raw
+        if isinstance(value, str) and len(value.encode("utf-16-le")) // 2 > 32767:
+            raise ValueError("Excel cell text limit exceeded; review data were not truncated.")
+        cell = sheet.cell(index, col, value)
+        if isinstance(value, str):
+            # Use a literal OOXML string, preserving '=' and error-looking IDs without execution.
+            cell.data_type = "s"
+
+
 def _add_sheet(book, name, columns, rows):
     sheet = book.create_sheet(name)
-    sheet.append(list(columns))
-    for row in rows:
-        sheet.append([_json(row[k]) if isinstance(row.get(k), (dict, list)) else row.get(k) for k in columns])
+    _write_line(sheet, 1, columns)
+    for index, row in enumerate(rows, 2):
+        _write_line(sheet, index, (row.get(k) for k in columns))
     sheet.freeze_panes = "B2"
     sheet.auto_filter.ref = sheet.dimensions
     sheet.sheet_view.showGridLines = False
@@ -39,11 +50,16 @@ def _add_sheet(book, name, columns, rows):
 
 def export_filename(compiled):
     """Return a basename only. Exporting never opens a caller-provided path."""
-    return "protocol2proof-draft.xlsx"
+    def slug(value):
+        return re.sub(r"[^A-Za-z0-9_-]+", "-", str(value)).strip("-_")[:40] or "unknown"
+    study = compiled["study"]
+    return f"protocol2proof-{slug(study['study_id'])}-v{slug(study['version'])}-draft.xlsx"
 
 
 def build_workbook(compiled: dict, *, mode="draft") -> bytes:
     """Serialize the public compile_study result. Nested metadata are JSON, blanks are unknown."""
+    if mode != "draft":
+        raise ValueError("Only draft export is supported; no approved or final template is available.")
     artifacts = compiled["artifacts"]
     study = compiled["study"]
     verifier = compiled.get("verification", {})
@@ -66,7 +82,10 @@ def build_workbook(compiled: dict, *, mode="draft") -> bytes:
         extra = sorted({k for row in records for k in row}.difference(CORE))
         _add_sheet(book, title, [*CORE, *extra], records)
         for r in records:
-            for ptr in r.get("evidence", []):
+            pointers = r.get("evidence", [])
+            if not isinstance(pointers, list) or not all(isinstance(p, str) for p in pointers):
+                raise ValueError("Row evidence must be a list of text pointers.")
+            for ptr in pointers:
                 edges.append({"family":key,"row_id":r["id"],"pointer":ptr})
     _add_sheet(book, "Evidence", ["family","row_id","pointer"], edges)
     issues = []
