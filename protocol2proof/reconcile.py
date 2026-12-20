@@ -41,6 +41,28 @@ def _entries(tables):
     return acts, visits, identity
 
 
+def _notes(document):
+    notes = defaultdict(list)
+    for index, para in enumerate(document.paragraphs, 1):
+        if not re.match(r"^notes?\s*:", para.text.strip(), re.I):
+            continue
+        for mark in re.finditer(r"\(([a-z])\)\s+([^()]+)", para.text, re.I):
+            notes[mark[1].lower()].append(f"paragraph:{index}/note:{mark[1].lower()}")
+    return notes
+
+
+def _activity(label, activities, notes):
+    alias = _norm(label)
+    if alias in activities:
+        return activities[alias], []
+    # Strip only a terminal, declared DOCX footnote marker. Other qualifiers
+    # may change the activity and must never be erased to make a label match.
+    match = re.fullmatch(r"(.*?)\s+\(([a-z])\)", alias)
+    if match and match[2] in notes:
+        return activities.get(match[1], set()), notes[match[2]]
+    return set(), []
+
+
 def _visit_key(label):
     return re.match(r"^(?:visits?\s*|v)(\d+[a-z]?(?:\.x)?)(?=\W|$)", _norm(label))
 
@@ -81,8 +103,9 @@ def compare_docx(docx_bytes_or_path, ledger):
     doc = _open(docx_bytes_or_path)
     tables = _tables(doc)
     activities, visits, identity = _entries(tables)
+    notes = _notes(doc)
     out = {"readiness": "review_required", "scope": "scheduled activity × encounter cells only",
-           "issues": [], "counts": {"soa_tables": 0, "matches": 0, "missing": 0,
+           "issues": [], "counts": {"soa_tables": 0, "matches": 0, "positive_matches": 0, "negative_matches": 0, "missing": 0,
            "extra": 0, "unevaluated": 0}, "evidence": []}
 
     def issue(code, ref, message, **details):
@@ -95,6 +118,10 @@ def compare_docx(docx_bytes_or_path, ledger):
             issue("IDENTITY_MISMATCH" if actual else "IDENTITY_UNVERIFIED", "cover:identity",
                   f"Cannot confirm {key} against the selected study version.")
             return out
+    for refs in notes.values():
+        for ref in dict.fromkeys(refs):
+            issue("FOOTNOTE_REVIEW", ref, "Schedule notes were located; their clinical applicability was not adjudicated.")
+            out["counts"]["unevaluated"] += 1
     actual = defaultdict(list)
     for row in ledger["obligations"]:
         if row["activity_id"] and row["encounter_id"]:
@@ -114,7 +141,7 @@ def compare_docx(docx_bytes_or_path, ledger):
                 out["counts"]["unevaluated"] += 1
                 continue
             for ri, cells in enumerate(rows[1:], 2):
-                aliases = activities.get(_norm(cells[0]), set())
+                aliases, note_refs = _activity(cells[0], activities, notes)
                 mark = _norm(cells[col]) if len(cells) > col else "?"
                 ref = f"table:{ti}/row:{ri}/col:{col + 1}"
                 if not aliases:
@@ -129,14 +156,20 @@ def compare_docx(docx_bytes_or_path, ledger):
                 aid = next(iter(aliases))
                 expected = mark in {"x", "✓"}
                 pair = aid, eid
+                if pair in compared:
+                    issue("REPEATED_GRID_CELL", ref, "Activity/visit occurs in multiple schedule cells; review before combining.",
+                          activity_id=aid, encounter_id=eid)
+                    out["counts"]["unevaluated"] += 1
+                    continue
                 observed = pair in actual
                 compared.add(pair)
                 ev = {"docx_ref": ref, "activity_id": aid, "encounter_id": eid,
-                      "expected_scheduled": expected, "ledger_scheduled": observed,
+                      "footnote_refs": note_refs, "expected_scheduled": expected, "ledger_scheduled": observed,
                       "ledger_evidence": list(dict.fromkeys(actual.get(pair, [])))}
                 out["evidence"].append(ev)
                 if expected == observed:
                     out["counts"]["matches"] += 1
+                    out["counts"]["positive_matches" if expected else "negative_matches"] += 1
                 else:
                     code = "MISSING_IN_LEDGER" if expected else "EXTRA_IN_LEDGER"
                     out["counts"]["missing" if expected else "extra"] += 1

@@ -54,3 +54,28 @@ class ReconcileTests(unittest.TestCase):
         x = compare_docx(document(version="2"), ledger())
         self.assertEqual(x["counts"]["matches"], 0)
         self.assertEqual(x["issues"][0]["code"], "IDENTITY_MISMATCH")
+
+    def test_footnotes_resolve_name_but_not_condition_semantics(self):
+        d = Document(io.BytesIO(document(notes="(a) Only if reviewer agrees.")))
+        for tab in d.tables[3:]:
+            tab.rows[1].cells[0].text = "Toy observation (a)"
+        out = io.BytesIO(); d.save(out)
+        x = compare_docx(out.getvalue(), ledger())
+        self.assertEqual(x["counts"]["matches"], 2)
+        self.assertEqual(x["counts"]["positive_matches"], 1)
+        self.assertEqual(x["readiness"], "review_required")
+        self.assertIn("FOOTNOTE_REVIEW", {i["code"] for i in x["issues"]})
+        self.assertTrue(x["evidence"][0]["footnote_refs"])
+
+    def test_ambiguous_and_unknown_evidence_never_earn_matches(self):
+        x = compare_docx(document(mark="maybe", duplicate=True), ledger())
+        self.assertEqual(x["counts"]["matches"], 0)
+        self.assertIn("UNEVALUATED_CELL", {i["code"] for i in x["issues"]})
+
+    def test_repeated_table_pair_flagged_not_double_counted(self):
+        d = Document(io.BytesIO(document()))
+        table(d, [["Activity", "V1 Intro", "Section"], ["Toy observation", "X", "9"]])
+        buf = io.BytesIO(); d.save(buf)
+        x = compare_docx(buf.getvalue(), ledger())
+        self.assertEqual(x["counts"]["matches"], 2)
+        self.assertIn("REPEATED_GRID_CELL", {i["code"] for i in x["issues"]})
