@@ -31,11 +31,10 @@ def _evidence(row):
 def _match(ob, items):
     """Apply compatibility gates before ranking. Scores never override a clinical conflict."""
     concept = _code(ob.get("concept"))
-    empty = (None, None, [], None)
     if not concept or not _evidence(ob):
-        return (*empty[:3], "Missing obligation concept or source evidence")
+        return None, None, [], "Missing obligation concept or source evidence"
     if not items:
-        return (*empty[:3], "Missing collection-library evidence")
+        return None, None, [], "Missing collection-library evidence"
     matches, incomplete = [], []
     for item in items:
         if _code(item.get("concept")) != concept:
@@ -74,7 +73,7 @@ def _match(ob, items):
     return "New", None, [], "No compatible item in supplied collection library; draft only"
 
 
-def _project(out, study, ob, items):
+def _mapping(study, ob, items):
     classification, item, candidates, reason = _match(ob, items)
     c = item or {}
     shared = {key: c.get(key) for key in ("form_oid", "field_oid", "question",
@@ -89,21 +88,61 @@ def _project(out, study, ob, items):
                   concept=ob.get("concept"), unit=ob.get("unit"), specimen=ob.get("specimen"),
                   domain=ob.get("domain"), test_code=ob.get("test_code"), library_unit=c.get("unit"),
                   route=ob.get("route"), library_id=c.get("id"), candidate_ids=candidates)
-    if classification is None:
-        out["warnings"].append(f"{ob['id']}: {reason}")
-    for name in ("ecrf", "cdash"):
-        out[name].append(dict(shared, id=_id(name, study, ob["id"])))
-    if shared["form_oid"]:
-        out["collation"].append(dict(shared,id=_id("collation", study, ob["id"])))
+    return shared
+
+
+def _collate(study, form_oid, assignments):
+    """One row per actual form; logging and scheduling are independent dimensions."""
+    field_oids, obligations, refs, classes, visits = set(), set(), set(), set(), {}
+    log = False
+    for ob, row in assignments:
+        field_oids.add(row["field_oid"])
+        obligations.update(row["obligation_ids"])
+        refs.update(row["evidence"])
+        classes.add(row["classification"])
+        log |= _label(row["is_log"]) in {"true", "1", "yes", "y"}
+        if not (ob.get("encounter_id") or ob.get("visit_label") or ob.get("target_day") is not None):
+            continue
+        slot = {key: ob.get(key) for key in ("encounter_id", "visit_label", "target_day",
+                "window_before", "window_after", "condition")}
+        slot_key = dumps(slot, sort_keys=True, ensure_ascii=False)
+        if slot_key not in visits:
+            visits[slot_key] = dict(slot, obligation_ids=[])
+        visits[slot_key]["obligation_ids"].append(ob["id"])
+    def visit_order(v):
+        day = v["target_day"]
+        return (day if isinstance(day, (int, float)) else float("inf"),
+                str(v.get("visit_label") or ""), str(v.get("encounter_id") or ""))
+    ordered = sorted(visits.values(), key=visit_order)
+    axes = ["LOGS"] if log else []
+    for visit in ordered:
+        label = visit["visit_label"] or visit["encounter_id"]
+        if label is not None and label not in axes:
+            axes.append(label)
+    return dict(id=_id("collation", study, form_oid), form_oid=form_oid, field_oids=sorted(field_oids),
+                obligation_ids=sorted(obligations), evidence=sorted(refs),
+                classification=next(iter(classes)) if len(classes)==1 else "Modified",
+                review_state="pending", is_log=log, axes=axes, visits=ordered)
 
 
 def build_collection(ledger: dict, library: dict) -> dict:
-    """Produce one reviewable shared match per obligation, projected into collection views."""
+    """Match once, then project the shared map into eCRF, CDASH and form collation."""
     out = {"ecrf": [], "cdash": [], "collation": [], "warnings": []}
-    for ob in ledger.get("obligations") or []:
+    study = ledger.get("study_id")
+    items = library.get("collection") or []
+    form_rows = {}
+    for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
         route = _label(ob.get("route"))
-        if route in {"edc", "both"}:
-            _project(out, ledger.get("study_id"), ob, library.get("collection") or [])
-        elif route != "vendor":
-            out["warnings"].append(f"{ob.get('id')}: unknown collection route; pending route review")
+        if route not in {"edc", "both"}:
+            if route != "vendor":
+                out["warnings"].append(f"{ob['id']}: unknown collection route; pending route review")
+            continue
+        mapping = _mapping(study, ob, items)
+        if mapping["classification"] is None:
+            out["warnings"].append(f"{ob['id']}: {mapping['reason']}")
+        for artifact in ("ecrf", "cdash"):
+            out[artifact].append(dict(mapping, id=_id(artifact, study, ob["id"])))
+        if mapping["form_oid"]:
+            form_rows.setdefault(mapping["form_oid"], []).append((ob, mapping))
+    out["collation"] = [_collate(study, oid, form_rows[oid]) for oid in sorted(form_rows)]
     return out

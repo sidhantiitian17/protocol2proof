@@ -97,3 +97,33 @@ class CollectionTests(unittest.TestCase):
     def test_exact_match_precedes_unit_change(self):
         row, = build(items=[item(unit="mU/L", id="lib2"), item()])["cdash"]
         self.assertEqual(("Reused","lib1"), (row["classification"],row["library_id"]))
+
+    def test_form_major_collation_preserves_logs_and_each_scheduled_encounter(self):
+        obs = [obligation(), obligation(id="o2", encounter_id="v2", visit_label="Day 8",
+                                        target_day=8, evidence=["protocol:p4"])]
+        out = build(obs, [item(is_log=True)])
+        crf, = out["collation"]
+        self.assertEqual(("F.COLOR", ["o1", "o2"], ["LOGS", "Day 1", "Day 8"]),
+                         (crf["form_oid"], crf["obligation_ids"], crf["axes"]))
+        self.assertEqual([("v1", 1), ("v2", 8)],
+                         [(v["encounter_id"], v["target_day"]) for v in crf["visits"]])
+        self.assertEqual(["library:row8", "protocol:p3", "protocol:p4"], crf["evidence"])
+        self.assertEqual(["F.INDIGO"], crf["field_oids"])
+
+    def test_form_rows_do_not_invent_schedule_for_a_log(self):
+        crf, = build([obligation(encounter_id=None, visit_label=None, target_day=None)],
+                     [item(is_log=True)])["collation"]
+        self.assertEqual(["LOGS"], crf["axes"])
+        self.assertEqual([], crf["visits"])
+
+    def test_unmatched_source_linked_new_forms_appear_in_collation(self):
+        out = build(items=[item(concept="Red index", test_code="RED")])
+        form, = out["collation"]
+        self.assertEqual(["Day 1"], form["axes"])
+        self.assertEqual("New", form["classification"])
+        self.assertEqual(out["ecrf"][0]["form_oid"], form["form_oid"])
+
+    def test_collation_order_is_independent_of_obligation_order(self):
+        obs = [obligation(), obligation(id="o2", encounter_id="v2", visit_label="Day 8",
+                                        target_day=8, evidence=["protocol:p4"])]
+        self.assertEqual(build(obs), build(obs[::-1]))
