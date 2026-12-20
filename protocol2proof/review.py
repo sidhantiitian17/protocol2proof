@@ -109,7 +109,7 @@ def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> d
                              if k not in lhs or k not in rhs or _digest(lhs[k]) != _digest(rhs[k]))
             status = "modified" if changed else "unchanged"
         groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed})
-    return {**groups, "counts": {k: len(v) for k, v in groups.items()}, "approvals": [
+    return {**groups, "cross_study": _semantic_diff(before, after), "counts": {k: len(v) for k, v in groups.items()}, "approvals": [
         _carry(d, old, new, before, after) for d in decisions or []]}
 
 
@@ -175,3 +175,29 @@ def _carry(decision, old, new, before, after):
         if fresh != decision:
             return {**result, "reason": f"{label}_binding_changed"}
     return {**result, "status": "preserved", "reason": "row_and_dependencies_match"}
+
+
+def _components(snapshot):
+    # Exact normalized-schema semantic tuples, not fuzzy matches or standards claims.
+    fields = ("concept", "route", "source", "specimen", "unit", "domain", "test_code",
+              "visit_label", "target_day", "window_before", "window_after", "condition")
+    components = {}
+    for ob in snapshot.get("ledger", snapshot).get("obligations", []):
+        component = {k: ob.get(k) for k in fields}
+        key = _digest(component)
+        if key not in components:
+            components[key] = {"component": component, "ids": []}
+        components[key]["ids"].append(ob["id"])
+    return components
+
+
+def _semantic_diff(before, after):
+    left, right = _components(before), _components(after)
+    groups = {"shared": [], "only_before": [], "only_after": []}
+    for key in sorted(left.keys() | right.keys()):
+        a, b = left.get(key), right.get(key)
+        group = "only_after" if not a else "only_before" if not b else "shared"
+        groups[group].append({"component": (a or b)["component"],
+                              "before_ids": sorted(a["ids"]) if a else [],
+                              "after_ids": sorted(b["ids"]) if b else []})
+    return groups

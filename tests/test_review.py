@@ -94,3 +94,14 @@ class AmendmentTests(unittest.TestCase):
                      (dict(r, evidence=[]), {"stub": True}), (r, None)]:
             with self.subTest(row=args[0]), self.assertRaises(ValueError):
                 review.approval_record(args[0], "DM", "Reviewed", args[1])
+
+    def test_cross_study_comparison_uses_components_not_local_ids(self):
+        x, y = build(), build()
+        y["study_id"] = y["ledger"]["study_id"] = "S2"
+        y["ledger"]["obligations"][0]["id"] = "another-naming-system"
+        y["ledger"]["obligations"].append(dict(y["ledger"]["obligations"][0],
+                                                id="second", concept="Temperature", unit="C"))
+        result = review.compare(x, y)["cross_study"]
+        self.assertEqual(["Pulse"], [r["component"]["concept"] for r in result["shared"]])
+        self.assertEqual(["Temperature"], [r["component"]["concept"] for r in result["only_after"]])
+        self.assertEqual([], result["only_before"])
