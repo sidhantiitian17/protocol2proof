@@ -222,3 +222,47 @@ class IndependentGateTests(unittest.TestCase):
                 deps[key]["library_id"]=dict(deps[key]["library_id"], evidence=["unrelated source"])
             with self.assertRaises(ValueError):
                 review.approval_record(r,"QA","fixture",deps)
+
+    def test_uncited_assertions_fail_but_null_drafts_pass(self):
+        b=self.sample()
+        self.assertTrue(review.verify(b["ledger"],b["artifacts"],b["library"])["ok"])
+        for family,field,value in (("dmp","threshold",42),("sdtm","sdtm_target","ZZ.XINVALID")):
+            a=copy.deepcopy(b["artifacts"])
+            a[family][0][field]=value
+            res=review.verify(b["ledger"],a,b["library"])
+            self.assertIn("UNSUPPORTED_CATALOG_ASSERTION",[i["code"] for i in res["issues"]],family)
+
+    def test_dmp_assertion_requires_applicable_numeric_catalog_threshold(self):
+        b=self.sample()
+        item=b["library"]["dmp"][0]
+        r=next(r for r in b["artifacts"]["dmp"] if r["item_id"]==item["id"])
+        r.update(threshold=42,threshold_unit="points");item["threshold"]=42
+        def issues():
+            return [i["code"] for i in review.verify(b["ledger"],b["artifacts"],b["library"])["issues"]]
+        self.assertNotIn("UNSUPPORTED_CATALOG_ASSERTION", issues())
+        for value in (True,float("nan"),float("inf"),"42",70):
+            with self.subTest(value=value):
+                r["threshold"]=value
+                self.assertIn("UNSUPPORTED_CATALOG_ASSERTION", issues())
+        r["threshold"]=42
+        item["specimen"]="contradictory"
+        self.assertIn("UNSUPPORTED_CATALOG_ASSERTION", issues())
+
+    def test_sdtm_assertion_requires_exact_approved_evidenced_mapping(self):
+        b=self.sample()
+        r=next(x for x in b["artifacts"]["sdtm"] if x["concept"]=="Comfort score")
+        mapping=dict(id="SYNTHETIC-MAP",concept="Comfort score",domain="QS",variable="QSORRES",
+                     approved=True,origin="Synthetic CRF",method="direct",evidence=["fixture:catalog/QS"])
+        b["library"]["sdtm"]=[mapping]
+        r.update(mapping_id=mapping["id"],sdtm_target="QS.QSORRES",origin=mapping["origin"],method=mapping["method"])
+        r["evidence"].extend(mapping["evidence"])
+        def issues():
+            return [i["code"] for i in review.verify(b["ledger"],b["artifacts"],b["library"])["issues"]]
+        self.assertNotIn("UNSUPPORTED_CATALOG_ASSERTION",issues())
+        for key,value in (("approved",False),("method","wrong"),("variable","QSOTHER"),("domain","ZZ"),
+                          ("origin",""),("unit","kg"),("evidence",[])):
+            with self.subTest(key=key):
+                old=mapping.get(key)
+                mapping[key]=value
+                self.assertIn("UNSUPPORTED_CATALOG_ASSERTION",issues())
+                mapping[key]=old

@@ -2,6 +2,8 @@
 from collections import defaultdict
 from hashlib import sha256
 import json
+import math
+import re
 
 
 COLLECTION = frozenset({"ecrf", "cdash", "collation"})
@@ -40,6 +42,55 @@ def _warning_scopes(ledger):
 
 CATALOG_FIELDS = {"library_id":"collection", "vendor_test_id":"vendor_tests",
                   "mapping_id":"sdtm", "item_id":"dmp", "report_id":"reports"}
+
+
+def _text(value):
+    return value.strip().casefold() if isinstance(value, str) else ""
+
+
+def _finite_number(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _assertion_supported(family, row, source, item):
+    if not item or not source or not _text(item.get("concept")) or _text(item["concept"]) != _text(source.get("concept")):
+        return False
+    evidence = item.get("evidence")
+    if (not isinstance(evidence, list) or not evidence or
+            any(not _text(e) or e not in (row.get("evidence") or []) for e in evidence)):
+        return False
+    for k in ("domain","specimen","source","test_code","unit","condition"):
+        if item.get(k) is not None and item[k] != source.get(k):
+            return False
+    if family == "dmp":
+        a,b = row.get("threshold"), item.get("threshold")
+        return (_finite_number(a) and _finite_number(b) and a == b and
+                bool(_text(item.get("unit"))) and row.get("threshold_unit")==item["unit"]==row.get("unit"))
+    domain, variable = item.get("domain"), item.get("variable")
+    return (item.get("approved") is True and isinstance(domain,str) and re.fullmatch(r"[A-Z]{2}", domain)
+            and isinstance(variable,str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", variable)
+            and (variable.startswith(domain) or variable in {"DOMAIN","STUDYID","USUBJID"})
+            and row.get("sdtm_target") == f"{domain}.{variable}"
+            and all(_text(item.get(k)) and row.get(k) == item[k] for k in ("origin","method")))
+
+
+ASSERTIONS = {"dmp":("threshold","item_id"), "sdtm":("sdtm_target","mapping_id")}
+
+
+def _check_assertions(obligations, artifacts, library, issue):
+    for family, (field, reference) in ASSERTIONS.items():
+        by_id = defaultdict(list)
+        for record in (library or {}).get(family, []):
+            by_id[record.get("id")].append(record)
+        for row in artifacts.get(family, []):
+            if row.get(field) is None:
+                continue  # a labelled draft with no claim cannot invent a value
+            links = _ids(row)
+            oid = links[0] if len(links)==1 else None
+            ref = row.get(reference)
+            matches = by_id.get(ref, [])
+            if not ref or len(matches)!=1 or not _assertion_supported(family, row, obligations.get(oid), matches[0]):
+                issue("UNSUPPORTED_CATALOG_ASSERTION",family,row.get("id"),oid,field=field)
 
 
 def _projection_checks(ledger, artifacts, library, issue):
@@ -158,6 +209,7 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None) -> dict:
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
                 if family == "collation" and "visits" in row:
                     _verify_slot(ob, row, issue)
+    _check_assertions(obligations, artifacts, library, issue)
     _projection_checks(ledger, artifacts, library, issue)
     for note, scope in _warning_scopes(ledger):
         for oid in sorted(scope) or [None]:
@@ -310,6 +362,12 @@ def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | 
                 for f,rid in expected.items()) or
             set(dependencies.get("upstream", {})) != set(row.get("source_row_ids", []))):
         raise ValueError("Incomplete referenced catalogue or upstream dependencies")
+    family = dependencies["family"]
+    if family in ASSERTIONS:
+        field, ref = ASSERTIONS[family]
+        if row.get(field) is not None and (len(dependencies["source"]) != 1 or not
+                _assertion_supported(family, row, next(iter(dependencies["source"].values())), catalog.get(ref))):
+            raise ValueError("Unsubstantiated catalogue assertion")
     return {"row_id": row["id"], "family": dependencies["family"], "study_id": dependencies["study_id"],
             "reviewer": reviewer.strip(), "reason": reason.strip(), "row_sha256": _digest(row),
             "dependency_sha256": _digest(dependencies)}
