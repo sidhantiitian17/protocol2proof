@@ -1,7 +1,7 @@
 """Local pipeline orchestration. An evidence issue is data, not a passing result."""
 import json
 import re
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from zipfile import ZipFile
 from dataclasses import dataclass
@@ -20,30 +20,59 @@ class Stages:
     compare: Callable
 
 
-def _production_stages():
+def _production_stages(library):
     from .ingest import load_protocol
     from .collection import build_collection
     from .downstream import build_downstream
     from .review import verify, compare
-    return Stages(load_protocol, build_collection, build_downstream, verify, compare)
+    return Stages(load_protocol, build_collection, build_downstream, partial(verify, library=library), compare)
 
 
 def compile_study(payload, library, *, stages=None):
     """Compile one nested protocol using a normalized local library, never issue approvals."""
-    ops = stages or _production_stages()
+    ops = stages or _production_stages(library)
     ledger = ops.ingest(payload)
     collection = ops.collection(ledger, library)
     downstream = ops.downstream(ledger, collection, library)
     artifacts = {k: list(collection.get(k, [])) + list(downstream.get(k, [])) for k in FAMILIES}
     artifacts["warnings"] = [w for group in (ledger, collection, downstream)
                              for w in group.get("warnings", [])]
-    return {"study":ledger, "artifacts":artifacts, "verification":ops.verify(ledger, {k:artifacts[k] for k in FAMILIES}),
-            "comparison":None}
+    verification = ops.verify(ledger, {k:artifacts[k] for k in FAMILIES})
+    result = {"study":ledger, "artifacts":artifacts, "verification":verification, "comparison":None}
+    result["readiness"] = _draft_readiness(result)
+    return result
+
+
+def _draft_readiness(compiled):
+    """Keep a shape/evidence check distinct from M11 coverage and human sign-off."""
+    issues = compiled["verification"].get("issues", [])
+    unresolved = {family: sum(1 for r in compiled["artifacts"][family]
+                      if r.get("classification") not in {"Reused","Modified","New"}
+                      or r.get("unresolved") or r.get("uncertain") or r.get("ambiguities"))
+                  for family in FAMILIES}
+    reconciliation = compiled.get("reconciliation") or {}
+    m11 = reconciliation.get("readiness", reconciliation.get("status", "not_provided"))
+    blockers = ["HUMAN_REVIEW_REQUIRED"]
+    if not compiled["verification"].get("ok"):
+        blockers.append("STRUCTURAL_OR_EVIDENCE_ISSUES")
+    if sum(unresolved.values()):
+        blockers.append("UNRESOLVED_DRAFT_ROWS")
+    if m11 != "schedule_cells_match":
+        blockers.append("M11_NOT_PROVIDED" if m11 == "not_provided" else "M11_COVERAGE_REQUIRES_REVIEW")
+    if compiled["artifacts"].get("warnings"):
+        blockers.append("GENERATION_WARNINGS")
+    if compiled.get("library_diagnostics"):
+        blockers.append("LIBRARY_DIAGNOSTICS")
+    return {"status":"draft_review_required", "structural_ok":bool(compiled["verification"].get("ok")),
+            "structural_issue_count":len(issues), "m11":m11,
+            "m11_unevaluated_cells":reconciliation.get("counts",{}).get("unevaluated"),
+            "unresolved_rows":sum(unresolved.values()), "unresolved_by_family":unresolved,
+            "blockers":blockers, "scope":"Generated draft, not clinical or submission approval."}
 
 
 def compile_demo(version=1, *, stages=None):
-    ops = stages or _production_stages()
     library = demo.library()
+    ops = stages or _production_stages(library)
     result = compile_study(demo.protocol(version), library, stages=ops)
     if version == 2:
         prior = compile_study(demo.protocol(1), library, stages=ops)
@@ -157,6 +186,7 @@ class StudyCatalog:
             raise ValueError("Private filename does not match the study identity inside it")
         out["reconciliation"] = self._reconcile(doc,out["study"]) if doc else {"status":"not_provided"}
         out["library_diagnostics"]=library.get("diagnostics",[])
+        out["readiness"] = _draft_readiness(out)
         return out
 
     def view(self,study,version):

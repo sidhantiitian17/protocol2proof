@@ -107,3 +107,41 @@ class ReviewRoutes(unittest.TestCase):
         carry=self.client.post("/api/amend?study=lantern&version=1&other_version=2",json={"confirm":True})
         self.assertEqual(200,carry.status_code)
         self.assertEqual(1,len(carry.json()["preserved"])+len(carry.json()["stale"]))
+
+class DraftEvidenceBoundary(unittest.TestCase):
+    def test_production_verifier_receives_original_library_not_a_projected_subset(self):
+        from protocol2proof.service import compile_study
+        src, catalog = demo.protocol(), demo.library()
+        seen = []
+        def require_original(ledger, artifacts, library=None):
+            seen.append(library is catalog)
+            return {"ok":bool(seen[-1]),"issues":[],"counts":{},"draft_only":True}
+        with patch("protocol2proof.review.verify", require_original):
+            result=compile_study(src,catalog)
+        self.assertEqual([True],seen)
+        self.assertTrue(result["verification"]["ok"])
+
+    def test_structural_success_is_not_missing_docx_or_design_approval(self):
+        with TestClient(create_app()) as client:
+            result=client.get("/api/study").json()
+        report=result["readiness"]
+        self.assertEqual("draft_review_required",report["status"])
+        self.assertEqual("not_provided",report["m11"])
+        self.assertIn("M11_NOT_PROVIDED",report["blockers"])
+        self.assertIn("UNRESOLVED_DRAFT_ROWS",report["blockers"])
+        self.assertGreater(report["unresolved_rows"],0)
+        self.assertEqual(bool(result["verification"]["ok"]),report["structural_ok"])
+
+    def test_wrong_vendor_output_fails_actual_catalog_verifier(self):
+        from protocol2proof.service import compile_study
+        from protocol2proof.downstream import build_downstream
+        def wrong_vendor_code(*args):
+            result=build_downstream(*args)
+            mapped=next(r for r in result["dta"] if r["vendor_code"] is not None)
+            mapped["vendor_code"]="UNSUPPORTED-SYNTHETIC-MAPPING"
+            return result
+        with patch("protocol2proof.downstream.build_downstream",wrong_vendor_code):
+            result=compile_study(demo.protocol(),demo.library())
+        self.assertFalse(result["verification"]["ok"])
+        self.assertIn("CATALOG_PROJECTION_MISMATCH",{i["code"] for i in result["verification"]["issues"]})
+        self.assertIn("STRUCTURAL_OR_EVIDENCE_ISSUES",result["readiness"]["blockers"])

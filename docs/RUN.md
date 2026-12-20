@@ -88,3 +88,8 @@ information in review rationale.
 The single-user server is designed for **localhost** only, with no upload
 endpoint, external calls or hosted storage. It is not an authenticated service,
 GxP environment, certified standards implementation, or clinical decision system.
+
+`verification.ok` is a structural/evidence check over the generated families
+against the selected ledger and library. The independent `readiness` field lists
+draft blockers, unresolved rows by family, and M11 coverage separately. Even an
+all-matching schedule-cell comparison is not a clinical approval.
