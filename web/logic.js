@@ -33,3 +33,24 @@ export function impactRows(delta){
   }
   return result;
 }
+const localRoutes=new Set(['study','question','queue','export','decision','history','compare','source']);
+export function endpoint(route,study,version,extra={}){
+ if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
+ const params=new URLSearchParams({study,version});
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ return '/api/'+route+'?'+params.toString();
+}
+export function makeDecision(build,row,values){
+ const out={build_id:build,family:row?.family,row_id:row?.row_id,expected_token:row?.expected_token,
+  decision:values?.decision,reviewer:values?.reviewer?.trim(),reason:values?.reason?.trim()};
+ if(Object.values(out).some(v=>typeof v!=='string'||!v.trim())||!['accept','reject','reclassify'].includes(out.decision))throw Error('Select a current queue item, decision, reviewer, and reason.');
+ if(out.decision==='reclassify'){if(!['New','Modified','Reused'].includes(values.classification))throw Error('Choose a classification.');out.classification=values.classification}
+ return out;
+}
+export function comparisonStats(delta){
+ const c=delta?.cross_study;if(!c||!['shared','only_before','only_after'].every(k=>Array.isArray(c[k])))return null;
+ return Object.fromEntries(['shared','only_before','only_after'].map(k=>[k,c[k].length]));
+}
+export function studyChoices(payload){
+ return Array.isArray(payload?.studies)?payload.studies.filter(s=>typeof s?.id==='string'&&Array.isArray(s.versions)&&s.versions.length>0):[];
+}
