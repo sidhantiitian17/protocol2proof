@@ -29,6 +29,15 @@ def _index(obj, key, parent):
     return index
 
 
+def _refs(obj, key, parent):
+    ids = obj.get(key, [])
+    if not isinstance(ids, list) or any(not isinstance(i, str) or not i for i in ids):
+        raise ValueError(f"{parent}/{key}: expected array of nonempty identifiers")
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{parent}/{key}: duplicate reference")
+    return ids
+
+
 def _ext(obj, name):
     """Recognize only the declared extension namespace, not arbitrary URL suffixes."""
     matches = [a.get("valueString") for a in obj.get("extensionAttributes", [])
@@ -42,6 +51,10 @@ def _route(source):
     edc = re.search(r"\bEDC\b", source, re.I)
     vendor = re.search(r"\b(vendor|external|IRT|central laboratory|central over-read)\b",
                        source, re.I)
+    if (edc or vendor) and re.search(r":|\b(if|unless|except|either|or|not)\b", source, re.I):
+        return "unknown"
+    if vendor and not edc and re.search(r"\b(site|local)\b", source, re.I):
+        return "unknown"
     return "both" if edc and vendor else "EDC" if edc else "vendor" if vendor else "unknown"
 
 
@@ -111,7 +124,7 @@ def _schedule(design, dp, activities, encounters, warnings):
             if eid and not ep:
                 warnings.append(f"{ip}: unresolved encounter {eid}")
             timing = _timing(iid, enc, ep, instances, encounters, timings, warnings)
-            for aid in instance.get("activityIds", []):
+            for aid in _refs(instance, "activityIds", ip):
                 scheduled.add(aid)
                 yield tid, iid, ip, aid, eid, enc, ep, timing
     # A defined log or other activity may never appear on a scheduled instance.
@@ -122,7 +135,7 @@ def _schedule(design, dp, activities, encounters, warnings):
 
 def load_protocol(payload: dict) -> dict:
     """Normalize a single version, without guessing unknown dates, domains or routes."""
-    study = payload.get("study")
+    study = payload.get("study") if isinstance(payload, dict) else None
     if not isinstance(study, dict):
         raise ValueError("/study: expected object")
     versions = list(_items(study, "versions", "/study"))
@@ -135,7 +148,9 @@ def load_protocol(payload: dict) -> dict:
     if not study_id or not version_id:
         raise ValueError("study identifier and versionIdentifier are required")
     concepts = _index(version, "biomedicalConcepts", vp)
-    conditions = list(_items(version, "conditions", vp))
+    conditions = [(c, p, _refs(c, "appliesToIds", p))
+                  for c, p in _index(version, "conditions", vp).values()]
+    linked_targets = set()
     rows, warnings = [], []
     for design_id, (design, dp) in _index(version, "studyDesigns", vp).items():
         activities = _index(design, "activities", dp)
@@ -145,18 +160,22 @@ def load_protocol(payload: dict) -> dict:
             act, ap = activities.get(aid, ({}, None))
             if not ap:
                 warnings.append(f"{ip}: unresolved activity {aid}")
-            for cid in act.get("biomedicalConceptIds", []) or [None]:
+            source = _ext(act, "dataSource")
+            route = _route(source)
+            if route == "unknown":
+                warnings.append(f"{ap or ip}: unknown route; needs source review")
+            for cid in _refs(act, "biomedicalConceptIds", ap) or [None]:
                 concept, cp = concepts.get(cid, ({}, None))
                 if cid and not cp:
                     warnings.append(f"{ap}: unresolved biomedical concept {cid}")
-                linked = [(c, p) for c, p in conditions if set(c.get("appliesToIds", []))
-                          .intersection({aid, eid, instance_id, cid} - {None})]
-                source = _ext(act, "dataSource")
+                targets = {aid, eid, instance_id, cid} - {None}
+                linked_targets.update(targets)
+                linked = [(c, p) for c, p, ref_ids in conditions if targets.intersection(ref_ids)]
                 rows.append(dict(
                     id=_identity(study_id, design_id, timeline_id, instance_id, aid, cid),
                     activity_id=aid, activity_name=_label(act), concept_id=cid,
                     concept=_label(concept) if cid else _label(act),
-                    description=act.get("description"), source=source, route=_route(source),
+                    description=act.get("description"), source=source, route=route,
                     encounter_id=eid, visit_label=_label(enc),
                     target_day=timing[0], window_before=timing[1], window_after=timing[2],
                     timing_description=enc.get("description"),
@@ -164,5 +183,12 @@ def load_protocol(payload: dict) -> dict:
                     specimen=_ext(concept, "specimen"), unit=_ext(concept, "protocolUnit"),
                     domain=_ext(concept, "targetSdtmDomain"), test_code=_ext(concept, "proposedTestCode"),
                     evidence=[p for p in (ip, ap, ep, cp, *timing[3], *(p for _, p in linked)) if p]))
+    for c, path, ref_ids in conditions:
+        if not ref_ids or not c.get("text"):
+            warnings.append(f"{path}: condition scope or text missing; manual review required")
+        for ref in sorted(set(ref_ids) - linked_targets):
+            warnings.append(f"{path}: condition target not linked to obligation: {ref}")
+    if not rows:
+        raise ValueError(f"{vp}: no activity obligations found")
     return {"study_id": study_id, "version": str(version_id), "obligations": rows,
             "warnings": list(dict.fromkeys(warnings))}

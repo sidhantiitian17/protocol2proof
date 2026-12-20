@@ -116,3 +116,36 @@ class LedgerTests(unittest.TestCase):
         d = p["study"]["versions"][0]["studyDesigns"][0]
         d["activities"][0]["extensionAttributes"][0]["url"] = "https://elsewhere/dataSource"
         self.assertEqual(load_protocol(p)["obligations"][0]["route"], "unknown")
+
+    def test_conditional_source_split_requires_review_not_both_routes_everywhere(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        src = "Type A: external vendor; Type B: EDC"
+        d["activities"][0]["extensionAttributes"] = [ext("dataSource", src)]
+        got = load_protocol(p)
+        row = got["obligations"][0]
+        self.assertEqual((row["source"], row["route"]), (src, "unknown"))
+        self.assertTrue(any("route" in w for w in got["warnings"]))
+
+    def test_unmatched_condition_does_not_disappear_without_a_warning(self):
+        p = example()
+        p["study"]["versions"][0]["conditions"][0]["appliesToIds"] = ["not-here"]
+        got = load_protocol(p)
+        self.assertTrue(any("not-here" in w for w in got["warnings"]))
+        self.assertTrue(all(not r["condition"] for r in got["obligations"]))
+
+    def test_duplicate_reference_and_nonlist_rejected(self):
+        p = example()
+        d = p["study"]["versions"][0]["studyDesigns"][0]
+        d["activities"][0]["biomedicalConceptIds"] = ["c1", "c1"]
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            load_protocol(p)
+        d["activities"][0]["biomedicalConceptIds"] = "c1"
+        with self.assertRaisesRegex(ValueError, "array"):
+            load_protocol(p)
+
+    def test_no_schedules_or_activities_is_not_a_successful_empty_study(self):
+        p = example()
+        p["study"]["versions"][0]["studyDesigns"] = []
+        with self.assertRaisesRegex(ValueError, "obligation"):
+            load_protocol(p)
