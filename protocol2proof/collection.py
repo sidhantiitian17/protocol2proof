@@ -35,7 +35,7 @@ def _match(ob, items):
         return None, None, [], "Missing obligation concept or source evidence"
     if not items:
         return None, None, [], "Missing collection-library evidence"
-    matches, incomplete = [], []
+    matches, incomplete, conflicts = [], [], []
     for item in items:
         if _code(item.get("concept")) != concept:
             continue
@@ -43,11 +43,13 @@ def _match(ob, items):
         if route == "vendor":
             continue
         gaps = route not in {"edc", "both"} or not _evidence(item)
-        for key in ("domain", "test_code", "specimen"):
+        hard_keys = ("domain", "test_code", "specimen", "modality", "purpose", "timing", "condition")
+        for key in hard_keys:
             left, right = _code(ob.get(key)), _code(item.get(key))
             if left and right and left != right:
+                conflicts.append(str(item.get("id") or "(unnamed)"))
                 break
-            if (left and not right) or (key == "specimen" and right and not left):
+            if (left and not right) or (key in {"specimen", "modality", "purpose", "timing", "condition"} and right and not left):
                 gaps = True
         else:
             if not all(item.get(key) for key in ("id", "form_oid", "field_oid")):
@@ -55,6 +57,11 @@ def _match(ob, items):
             required, supplied = _unit(ob.get("unit")), _unit(item.get("unit"))
             if bool(required) != bool(supplied):
                 gaps = True
+            # Unit changes require a sourced library declaration, never a guessed conversion.
+            if (required and supplied and required != supplied and
+                    required not in {_unit(u) for u in item.get("adaptable_units", [])}):
+                conflicts.append(str(item.get("id") or "(unnamed)"))
+                continue
             if gaps:
                 incomplete.append(str(item.get("id") or "(unnamed)"))
             else:
@@ -68,8 +75,8 @@ def _match(ob, items):
         return ("Modified" if rank else "Reused", best[0], ids,
                 "Unit differs: review before collection; no conversion applied" if rank
                 else "Compatible concept, collection context, and source evidence")
-    if incomplete:
-        return None, None, sorted(incomplete), "Missing source evidence or clinical qualifiers"
+    if incomplete or conflicts:
+        return None, None, sorted(set(incomplete + conflicts)), "Conflicting or missing source evidence or clinical qualifiers"
     return "New", None, [], "No compatible item in supplied collection library; draft only"
 
 
@@ -83,6 +90,11 @@ def _mapping(study, ob, items):
         shared["form_oid"] = _id("draft-form", study, ob.get("domain"), ob.get("concept"))
         shared["field_oid"] = _id("draft-field", study, ob.get("concept"), ob.get("specimen"),
                                   ob.get("unit"), ob.get("test_code"))
+    shared.update({key: ob.get(key) for key in ("source", "activity_id", "concept_id",
+                  "encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")})
+    # Ordinal compatibility rank, not calibrated confidence; never an approval signal.
+    shared["match_score"] = {"Reused": 1.0, "Modified": 0.5, "New": 0.0}.get(classification)
+    shared["score_basis"] = "clinical match rank: exact=1, sourced adaptation=0.5, no candidate=0, unresolved=null"
     shared.update(classification=classification, review_state="pending", obligation_ids=[ob["id"]],
                   evidence=sorted(set(_evidence(ob) + _evidence(c))), reason=reason,
                   concept=ob.get("concept"), unit=ob.get("unit"), specimen=ob.get("specimen"),

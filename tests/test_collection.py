@@ -74,7 +74,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(["lib1","lib2"], row["candidate_ids"])
 
     def test_modified_units_preserve_required_units_without_conversion(self):
-        outputs = build(items=[item(unit="mU/L")])
+        outputs = build(items=[item(unit="mU/L", adaptable_units=["u/L"])])
         row, = outputs["cdash"]
         self.assertEqual(("Modified", "u/L", "mU/L", "pending"),
                          (row["classification"], row["unit"], row["library_unit"], row["review_state"]))
@@ -127,3 +127,26 @@ class CollectionTests(unittest.TestCase):
         obs = [obligation(), obligation(id="o2", encounter_id="v2", visit_label="Day 8",
                                         target_day=8, evidence=["protocol:p4"])]
         self.assertEqual(build(obs), build(obs[::-1]))
+
+    def test_known_or_unverified_context_conflict_is_pending_not_new(self):
+        for ob, lib in [(obligation(specimen="urine"), item()),
+                        (obligation(), item(purpose="eligibility")),
+                        (obligation(modality="MRI"), item(modality="CT")),
+                        (obligation(condition="fasting"), item(condition="postprandial")),
+                        (obligation(), item(unit="kg"))]:
+            with self.subTest(ob=ob, lib=lib):
+                row, = build([ob], [lib])["ecrf"]
+                self.assertEqual((None, ["lib1"], None),
+                                 (row["classification"], row["candidate_ids"], row["library_id"]))
+
+    def test_pending_does_not_borrow_library_target_or_create_a_form(self):
+        out = build([obligation(specimen="urine")])
+        self.assertFalse(out["collation"])
+        self.assertIsNone(out["cdash"][0]["sdtm_target"])
+
+    def test_audit_metadata_has_transparent_nonprobabilistic_basis(self):
+        row, = build()["ecrf"]
+        self.assertEqual(1.0, row["match_score"])
+        self.assertIn("clinical", row["score_basis"])
+        self.assertEqual(row["source"], obligation().get("source"))
+        self.assertEqual("v1", row["encounter_id"])
