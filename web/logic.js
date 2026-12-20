@@ -8,7 +8,7 @@ export function rowsFor(data,key){
 export function summaries(data){
   const sets=families.map(([key])=>rowsFor(data,key)).filter(Array.isArray);
   return {obligations:Array.isArray(data?.study?.obligations)?data.study.obligations.length:null,
-    artifacts:sets.length?sets.reduce((n,s)=>n+s.length,0):null,available:sets.length};
+    artifacts:sets.length===families.length?sets.reduce((n,s)=>n+s.length,0):null,available:sets.length};
 }
 export const pretty=v=>v===null||v===undefined?'Not supplied':typeof v==='object'?JSON.stringify(v,null,2):String(v);
 export const stateOf=r=>String(r?.review_state??r?.state??'Not supplied');
@@ -56,3 +56,19 @@ export function studyChoices(payload){
 }
 
 export function nextVersion(versions,current){const i=versions.indexOf(current);return i>=0&&i+1<versions.length?versions[i+1]:null}
+
+// The compiler's artifact warning stream includes ledger warnings. Count each
+// exact warning once and preserve where it appeared, not an inferred origin.
+export function warningSummary(data){
+ const entries=new Map();let supplied=0;
+ for(const [label,rows] of [['Study ledger',data?.study?.warnings],['Combined artifact output',data?.artifacts?.warnings]]){
+   if(!Array.isArray(rows))continue;supplied++;
+   for(const warning of rows){
+     const key=JSON.stringify(warning,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)?
+       Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0)):value);
+     if(!entries.has(key))entries.set(key,{warning,sources:[]});
+     const item=entries.get(key);if(!item.sources.includes(label))item.sources.push(label);
+   }
+ }
+ return {count:supplied?entries.size:null,supplied,entries:[...entries.values()]};
+}

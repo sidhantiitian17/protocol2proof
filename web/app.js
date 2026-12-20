@@ -1,5 +1,5 @@
 import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
-import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint} from './logic.js';
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,warningSummary} from './logic.js';
 const $=id=>document.getElementById(id);
 const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 let data=null,selected=null,family='ecrf',seq=0;
@@ -53,12 +53,14 @@ function checks(){
    const raw=make('details');raw.append(make('summary','Comparison record'),make('pre',pretty(delta)));impact.append(raw);
  }
  c.append(impact);
- const s=data?.study?.warnings,a=data?.artifacts?.warnings,w=Array.isArray(s)||Array.isArray(a)?{study:s??null,artifacts:a??null}:null;
- c.append(disclosure('Compiler warnings',w?((s?.length??0)+(a?.length??0))+' reported':'Not supplied',w));
+ const w=warningSummary(data);
+ const blurb=w.count===null?'Not supplied':w.count+' unique reported'+(w.supplied<2?' · partial warning sources':'');
+ c.append(disclosure('Compiler warnings',blurb,w.count===null?null:w.entries));
 }
 function render(){
  const counts=summaries(data);
  for(const [id,x] of [['num-o',counts.obligations],['num-a',counts.artifacts],['num-f',data?counts.available:null]])$(id).textContent=x===null?'—':String(x);
+ $('row-total-label').textContent=data&&counts.available<families.length?'artifact rows · total unknown':'artifact rows';
  $('study-name').textContent=data?.study?.study_id??'Not available';
  const all=Array.isArray(data?.study?.obligations)?data.study.obligations:[];
  const states=Array.from(new Set(all.map(stateOf).filter(v=>v!=='Not supplied'))).sort();const picker=$('state');picker.replaceChildren(new Option('All states',''));for(const v of states)picker.add(new Option(v,v));

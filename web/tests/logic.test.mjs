@@ -13,7 +13,7 @@ test('all eight categories are addressable without silently inserting rows',()=>
  assert.equal(rowsFor(demo,'sdtm'),null);
 });
 test('summary counts distinguish absent families from zero rows',()=>{
- assert.deepEqual(summaries(demo),{obligations:2,artifacts:1,available:2});
+ assert.deepEqual(summaries(demo),{obligations:2,artifacts:null,available:2});
  assert.deepEqual(summaries({}),{obligations:null,artifacts:null,available:0});
 });
 test('filter considers identifier, meaningful nested fields, and review state',()=>{
