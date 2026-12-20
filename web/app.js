@@ -1,0 +1,64 @@
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor} from './logic.js';
+const $=id=>document.getElementById(id);
+const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
+let data=null,selected=null,family='ecrf',seq=0;
+const entries=v=>v&&typeof v==='object'&&!Array.isArray(v)?Object.entries(v):[];
+const actual=v=>v!==null&&v!==undefined;
+const tidy=s=>s.replaceAll('_',' ');
+function meta(fields){const dl=make('dl',undefined,'meta');for(const [k,v] of fields){const wrap=make('div');wrap.append(make('dt',tidy(k)),make('dd',pretty(v)));dl.append(wrap)}return dl}
+function openDetail(row,kind,focus){
+ selected={row,kind};const panel=$('detail');panel.replaceChildren(make('p',kind,'eyebrow'),make('h3',titleOf(row)));
+ panel.append(meta([['Record ID',row.id],['Classification',row.classification],['Review state',stateOf(row)],['Obligations',row.obligation_ids]]));
+ panel.append(make('h4','Source evidence'));const evidence=evidenceFor(row);
+ if(!evidence.length)panel.append(make('p','No evidence pointer supplied for this record.','mini'));
+ for(const item of evidence){const q=make('div',undefined,'evidence');if(entries(item).length)q.append(meta(entries(item)));else q.textContent=pretty(item);panel.append(q)}
+ const raw=make('details');raw.append(make('summary','Inspect full record'),make('pre',pretty(row)));panel.append(raw);
+ for(const btn of document.querySelectorAll('.rowbtn'))btn.setAttribute('aria-pressed',String(btn.dataset.id===String(row.id)&&btn.dataset.kind===kind));
+ if(focus)$('inspector-title').focus();
+}
+function list(target,rows,kind,unavailable){
+ const ul=$(target);ul.replaceChildren();
+ if(!rows?.length){ul.append(make('li',unavailable??'No rows in this selection.','empty'));return}
+ for(const row of rows){const li=make('li'),button=make('button',undefined,'rowbtn');button.type='button';button.dataset.id=String(row.id);button.dataset.kind=kind;button.setAttribute('aria-pressed',String(selected?.row===row));
+ button.append(make('span',String(row.id??'ID not supplied'),'rowid'),make('span',titleOf(row),'rowtitle'),make('span',stateOf(row),'tag'));
+ button.addEventListener('click',()=>openDetail(row,kind,true));li.append(button);ul.append(li)}
+}
+function obligations(){
+ const all=data?.study?.obligations;
+ if(!Array.isArray(all)){list('obligations',[],'Protocol obligation','Obligation data unavailable.');return}
+ const filtered=findRows(all,$('search').value,$('state').value);list('obligations',filtered,'Protocol obligation',all.length?'No matching obligations.':'No obligations returned.');
+}
+function artifacts(){
+ const nav=$('families');nav.replaceChildren();
+ for(const [key,label] of families){const b=make('button',label);b.type='button';b.setAttribute('aria-pressed',String(key===family));b.addEventListener('click',()=>{family=key;artifacts();const next=Array.from(nav.children).find(x=>x.getAttribute('aria-pressed')==='true');next?.focus()});nav.append(b)}
+ const label=families.find(([k])=>k===family)[1];$('family-title').textContent=label+' · Draft rows';
+ const rows=rowsFor(data,family);list('artifact-list',rows,label,rows===null?'Family unavailable in this response.':'No draft rows returned for this family.');
+}
+function disclosure(title,summary,value){const d=make('details'),s=make('summary',title);s.append(make('span',summary));d.append(s);
+ if(actual(value))d.append(make('pre',pretty(value)));else d.append(make('p','No data supplied.','mini'));return d}
+function checks(){
+ const c=$('checks');c.replaceChildren();
+ const v=data?.verification,delta=data?.comparison;
+ c.append(disclosure('Integrity checks',v?.ok===true?'Verified for this build':v?.ok===false?'Issues reported':'Not supplied',v));
+ const changed=Array.isArray(delta?.modified)?delta.modified.length:null;
+ c.append(disclosure('Amendment impact',changed!==null?changed+' modified · expand for added and removed records':(data&&$('version').value==='1'?'Original · no prior version':'Not supplied'),delta));
+ const s=data?.study?.warnings,a=data?.artifacts?.warnings,w=Array.isArray(s)||Array.isArray(a)?{study:s??null,artifacts:a??null}:null;
+ c.append(disclosure('Compiler warnings',w?((s?.length??0)+(a?.length??0))+' reported':'Not supplied',w));
+}
+function render(){
+ const counts=summaries(data);
+ for(const [id,x] of [['num-o',counts.obligations],['num-a',counts.artifacts],['num-f',data?counts.available:null]])$(id).textContent=x===null?'—':String(x);
+ $('study-name').textContent=data?.study?.study_id??'Not available';
+ const all=Array.isArray(data?.study?.obligations)?data.study.obligations:[];
+ const states=Array.from(new Set(all.map(stateOf).filter(v=>v!=='Not supplied'))).sort();const picker=$('state');picker.replaceChildren(new Option('All states',''));for(const v of states)picker.add(new Option(v,v));
+ selected=null;$('detail').replaceChildren(make('p','Select a record to inspect.','mini'));if(all[0])openDetail(all[0],'Protocol obligation',false);obligations();artifacts();checks();
+}
+async function load(){
+ const current=++seq,version=$('version').value;data=null;render();$('retry').hidden=true;$('notice').textContent='Loading study records…';$('desk').setAttribute('aria-busy','true');
+ try{const r=await fetch(version==='1'?'/api/demo':'/api/demo?version=2',{headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
+ const payload=await r.json();if(!payload?.study||typeof payload.study!=='object')throw Error('Invalid study response');
+ if(current!==seq)return;data=payload;render();$('notice').textContent='Showing '+String(payload.study.study_id??'study')+' · version '+String(payload.study.version??'not supplied')+'.';
+ }catch(err){if(current!==seq)return;data=null;render();$('notice').textContent='Could not load this study ('+String(err.message)+'). No records are shown.';$('retry').hidden=false}
+ finally{if(current===seq)$('desk').removeAttribute('aria-busy')}
+}
+$('version').addEventListener('change',()=>{$('search').value='';load()});$('retry').addEventListener('click',load);$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);load();
