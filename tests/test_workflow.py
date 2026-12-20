@@ -70,3 +70,34 @@ class WorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(workflow.WorkflowError,"DUPLICATE_DECISION"):
             store.decide(study, **choice(q,now))
         self.assertEqual(2,len(store.history(study)))
+
+    def test_amend_carries_only_safely_unchanged_reviews_and_is_idempotent(self):
+        store, old = workflow.ReviewStore(), build()
+        before = store.queue(old)
+        rows = [r for r in before["rows"] if r["family"]=="ecrf" and not r["blockers"]]
+        for r in rows:
+            store.decide(old, **choice(before, r, "reclassify", classification="Modified"))
+        new = copy.deepcopy(old)
+        new["study"]["version"] = "amended"
+        touched = new["artifacts"]["ecrf"][0]
+        touched["evidence"] += ["fixture:new-evidence"]
+        result = store.amend(old, new)
+        self.assertEqual([touched["id"]], [r["row_id"] for r in result["stale"]])
+        self.assertEqual(len(rows)-1, len(result["preserved"]))
+        q = store.queue(new)
+        self.assertEqual("pending", next(r["state"] for r in q["rows"] if r["row_id"]==touched["id"]))
+        store.amend(old, new)
+        self.assertEqual(len(rows)-1, len(store.history(new)))
+        self.assertTrue(all(r["carried_from"]==before["build_id"] for r in store.history(new)))
+        self.assertEqual(len(rows), len(store.history(old)))
+
+    def test_unknown_reviewer_classification_and_preapproved_artifacts_fail(self):
+        store, study = workflow.ReviewStore(), build()
+        r0 = study["artifacts"]["ecrf"][0]
+        r0["review_state"] = "approved"
+        q = store.queue(study)
+        r = next(r for r in q["rows"] if r["row_id"]==r0["id"])
+        with self.assertRaisesRegex(workflow.WorkflowError, "BLOCKED"):
+            store.decide(study, **choice(q,r))
+        with self.assertRaisesRegex(workflow.WorkflowError, "CLASSIFICATION"):
+            store.decide(study, **choice(q,r,"reclassify",classification="Clinically approved"))

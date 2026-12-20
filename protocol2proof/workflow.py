@@ -3,7 +3,6 @@
 The SQLite database stores decisions and hashes, not protocols or clinical records.
 Use :memory: for ephemeral sessions or a private local file for restart persistence.
 """
-from collections import defaultdict
 from contextlib import contextmanager
 import hashlib
 import json
@@ -151,3 +150,31 @@ class ReviewStore:
         with self._lock:
             return [dict(r) for r in self._db.execute(
                 "SELECT * FROM draft_decisions WHERE build_id=? ORDER BY seq", (bid,))]
+
+    def amend(self, before, after):
+        """Carry unchanged decisions onto a full rebuild. Never mutate either artifact set."""
+        old, new = _envelope(before), _envelope(after)
+        if not old["ledger"].get("study_id") or old["ledger"]["study_id"] != new["ledger"].get("study_id"):
+            raise WorkflowError("DIFFERENT_STUDY")
+        prior_id, bid = _hash(old), _hash(new)
+        if prior_id == bid:
+            raise WorkflowError("SAME_BUILD")
+        previous, present = _assess(old), _assess(new)
+        out = {"build_id": bid, "preserved": [], "stale": [], "superseded": [], "draft_only": True}
+        with self._transaction():
+            existing = self._latest(bid)
+            for key, event in self._latest(prior_id).items():
+                a, b = previous.get(key), present.get(key)
+                detail = {"family":key[0], "row_id":key[1]}
+                if a is None or b is None:
+                    out["stale"].append({**detail, "reason":"ROW_REMOVED"})
+                elif event["binding"] != a["binding"] or event["binding"] != b["binding"] or b["blockers"]:
+                    out["stale"].append({**detail, "reason":"EVIDENCE_OR_DEPENDENCY_CHANGED"})
+                elif key in existing and existing[key]["carried_from"] != prior_id:
+                    out["superseded"].append({**detail, "reason":"TARGET_HAS_LOCAL_DECISION"})
+                else:
+                    if key not in existing:
+                        self._insert(bid,b,event["reviewer"],event["reason"],event["decision"],
+                                     event["classification"],prior_id)
+                    out["preserved"].append(detail)
+        return out
