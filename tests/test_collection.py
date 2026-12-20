@@ -37,3 +37,63 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(("F.COLOR", "F.INDIGO"), (row["form_oid"], row["field_oid"]))
         self.assertEqual(outputs["cdash"][0]["sdtm_target"], "LB.LBORRES")
         self.assertEqual(outputs["collation"][0]["form_oid"], "F.COLOR")
+
+    def test_same_units_or_generic_term_never_substitute_for_analyte(self):
+        out = build(items=[item(concept="Amber index", test_code="C17649")])
+        row, = out["ecrf"]
+        self.assertEqual("New", row["classification"])
+        self.assertIsNone(row["library_id"])
+        self.assertNotEqual(row["field_oid"], "F.INDIGO")
+        self.assertIsNone(out["cdash"][0]["sdtm_target"])
+
+    def test_conflicting_specimen_or_code_is_not_reuse(self):
+        for key, value in [("specimen", "urine"), ("test_code", "AMBER"), ("domain", "VS")]:
+            with self.subTest(key=key):
+                row, = build(items=[item(**{key:value})])["ecrf"]
+                self.assertNotEqual("Reused", row["classification"])
+                self.assertIsNone(row["library_id"])
+
+    def test_missing_evidence_and_semantic_gaps_are_unresolved(self):
+        for ob, lib in [(obligation(evidence=[]), item()), (obligation(), item(evidence=[])),
+                        (obligation(), item(specimen=None)),
+                        (obligation(concept=None, test_code="C17649"), item(test_code="C17649"))]:
+            with self.subTest(ob=ob, lib=lib):
+                outputs = build([ob], [lib])
+                row, = outputs["ecrf"]
+                self.assertIsNone(row["classification"])
+                self.assertEqual("pending", row["review_state"])
+                self.assertTrue(outputs["warnings"])
+
+    def test_ambiguous_matches_never_select_first(self):
+        libs = [item(), item(id="lib2", field_oid="OTHER")]
+        a, b = build(items=libs), build(items=libs[::-1])
+        self.assertEqual(a, b)
+        row, = a["cdash"]
+        self.assertIsNone(row["classification"])
+        self.assertIsNone(row["library_id"])
+        self.assertEqual(["lib1","lib2"], row["candidate_ids"])
+
+    def test_modified_units_preserve_required_units_without_conversion(self):
+        outputs = build(items=[item(unit="mU/L")])
+        row, = outputs["cdash"]
+        self.assertEqual(("Modified", "u/L", "mU/L", "pending"),
+                         (row["classification"], row["unit"], row["library_unit"], row["review_state"]))
+        self.assertIn("unit", row["reason"].lower())
+
+    def test_vendor_only_does_not_create_site_forms(self):
+        for route in ("vendor", "unknown"):
+            with self.subTest(route=route):
+                out = build([obligation(route=route)])
+                for artifact in ("ecrf", "cdash", "collation"):
+                    self.assertFalse(out[artifact])
+                if route == "unknown":
+                    self.assertTrue(out["warnings"])
+
+    def test_both_routes_match_edc_artifact_not_vendor_candidate(self):
+        out = build([obligation(route="both")], [item(route="vendor", id="vendor1"), item()])
+        row, = out["ecrf"]
+        self.assertEqual(("both","lib1"), (row["route"], row["library_id"]))
+
+    def test_exact_match_precedes_unit_change(self):
+        row, = build(items=[item(unit="mU/L", id="lib2"), item()])["cdash"]
+        self.assertEqual(("Reused","lib1"), (row["classification"],row["library_id"]))
