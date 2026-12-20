@@ -78,6 +78,8 @@ class ManagementPlan(unittest.TestCase):
         self.assertEqual(2, len(out["dmp"]))
         self.assertEqual("report", out["dmp"][0]["report_id"])
         self.assertIsNone(out["dmp"][0]["threshold"])
+        self.assertEqual("u/L", out["dmp"][0]["unit"])
+        self.assertIsNone(out["dmp"][0]["threshold_unit"])
         report, = out["reports"]
         self.assertEqual("report", report["report_id"])
         self.assertEqual(["o1", "o2"], report["obligation_ids"])
@@ -133,3 +135,21 @@ class StandardsMetadata(unittest.TestCase):
             self.assertEqual("pending",row["review_state"])
             self.assertTrue(row["review_reason"])
             self.assertEqual(["o1"],row["obligation_ids"])
+
+class LimitsAndLineage(unittest.TestCase):
+    def test_report_claim_requires_evidence_on_both_sides_of_join(self):
+        r = build([obligation()], {"dmp":[{"id":"item","concept":"Dummy analyte","report_id":"r"}],
+                                  "reports":[{"id":"r","evidence":["fixture:/r"]}]})
+        self.assertEqual([], r["reports"])
+        self.assertEqual("unresolved", r["dmp"][0]["report_link_status"])
+
+    def test_explicitly_different_source_or_specimen_never_proposes_limit(self):
+        item={"id":"item","concept":"Dummy analyte","unit":"u/L","threshold":7,"evidence":["fixture:/limit"]}
+        for patch in ({"specimen":"plasma"},{"source":"Different Lab"}):
+            row,=build([obligation()],{"dmp":[{**item,**patch}]})["dmp"]
+            self.assertIsNone(row["threshold"])
+
+    def test_draft_window_183_plus_minus_5(self):
+        from protocol2proof.downstream import evaluate_visit_window
+        row, = build([obligation()])["edit_checks"]
+        self.assertEqual([False,True,True,False],[evaluate_visit_window(row,d) for d in [177,178,188,189]])

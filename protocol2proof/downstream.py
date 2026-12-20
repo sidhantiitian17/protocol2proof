@@ -29,6 +29,11 @@ def _row(prefix, obligation, catalogue=None, *, key=None, classification=None, *
     }
 
 
+def _compatible(candidate, obligation, keys):
+    """A supplied catalogue constraint must match; absence is not a conversion."""
+    return all(not candidate.get(k) or candidate[k] == obligation.get(k) for k in keys)
+
+
 def _vendor(o, library):
     def matches(c):
         required = ("concept", "source", "specimen", "unit")
@@ -71,17 +76,19 @@ def _management(o, lib, out, linked):
         matches = [r for r in lib.get("reports", []) if rid and r.get("id") == rid
                    and _tokens(r.get("evidence"))]
         unit = c.get("unit")
-        valid_limit = c.get("threshold") is not None and unit and unit == o.get("unit") and _tokens(c.get("evidence"))
+        valid_limit = (c.get("threshold") is not None and unit and unit == o.get("unit")
+                       and _tokens(c.get("evidence")) and _compatible(c, o, ("specimen", "source", "domain")))
+        report_match = len(matches) == 1 and bool(_tokens(c.get("evidence")))
         row = _row("DMP", o, c, classification="Reused" if valid_limit else None,
                    item_id=c.get("id"), report_id=rid, threshold=c.get("threshold") if valid_limit else None,
-                   unit=unit if valid_limit else None, concept=o.get("concept"),
-                   report_link_status="unlinked" if not rid else "matched" if len(matches)==1 else "unresolved",
+                   unit=o.get("unit"), threshold_unit=unit if valid_limit else None, concept=o.get("concept"),
+                   report_link_status="unlinked" if not rid else "matched" if report_match else "unresolved",
                    review_reason="Confirm catalogued limit and study applicability." if valid_limit else
                    "No evidenced applicable limit. No threshold proposed.")
         if c.get("id"):
             row["id"] += ":" + quote(str(c["id"]), safe="")
         out["dmp"].append(row)
-        if len(matches) == 1 and _tokens(c.get("evidence")):
+        if report_match:
             r = matches[0]
             if rid not in linked:
                 linked[rid] = _row("REPORT", o, r, key=rid, classification="Reused",
@@ -102,7 +109,7 @@ def _mapping(o, source_rows, library):
             and (variable.startswith(domain) or variable in {"STUDYID", "DOMAIN", "USUBJID"})
             and _key(c.get("origin")) and _key(c.get("method"))
             and (not o.get("domain") or o["domain"] == domain)
-            and all(not c.get(k) or c[k] == o.get(k) for k in ("unit", "specimen", "test_code", "source"))
+            and _compatible(c, o, ("unit", "specimen", "test_code", "source"))
         )
 
     candidates = [c for c in library.get("sdtm", []) if eligible(c)]
