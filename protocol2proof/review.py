@@ -1,0 +1,266 @@
+"""Independent review of synthetic protocol-design drafts; no clinical sign-off."""
+from collections import defaultdict
+from hashlib import sha256
+import json
+
+
+COLLECTION = frozenset({"ecrf", "cdash", "collation"})
+ROUTES = {"edc": COLLECTION, "vendor": {"dta"}, "both": COLLECTION | {"dta"}}
+FAMILIES = COLLECTION | {"dta", "edit_checks", "dmp", "reports", "sdtm"}
+
+
+SEMANTIC_FIELDS = ("activity_id", "concept_id", "encounter_id", "visit_label", "target_day",
+                   "window_before", "window_after", "unit", "condition", "specimen",
+                   "domain", "test_code", "source", "route", "concept")
+
+
+def _ids(row):
+    refs = row.get("obligation_ids")
+    return refs if isinstance(refs, list) and all(isinstance(x, str) and x for x in refs) else []
+
+
+def _digest(value):
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def verify(ledger: dict, artifacts: dict) -> dict:
+    """Check draft consistency. ok=True never signifies approval, submission, or clinical validity."""
+    issues, counts = [], {}
+    covered = defaultdict(set)
+
+    def issue(code, family=None, rid=None, oid=None, **detail):
+        issues.append(dict(code=code, family=family, row_id=rid, obligation_id=oid, **detail))
+
+    obligations = {}
+    for ob in ledger.get("obligations", []):
+        oid = ob.get("id")
+        if not oid or oid in obligations:
+            issue("INVALID_OBLIGATION_ID", oid=oid)
+            continue
+        obligations[oid] = ob
+    if not obligations:
+        issue("EMPTY_SOURCE_LEDGER")
+    for family in sorted(artifacts):
+        rows = artifacts[family]
+        if family not in FAMILIES or not isinstance(rows, list):
+            issue("UNKNOWN_FAMILY_OR_SHAPE", family)
+            continue
+        counts[family] = len(rows)
+        seen = set()
+        for row in rows:
+            rid = row.get("id")
+            if not rid or rid in seen:
+                issue("INVALID_ROW_ID", family, rid)
+            seen.add(rid)
+            if not row.get("evidence"):
+                issue("MISSING_EVIDENCE", family, rid)
+            if row.get("review_state", "").casefold() == "approved":
+                issue("UNVERIFIED_APPROVAL", family, rid)
+            refs = _ids(row)
+            if not refs:
+                issue("UNLINKED_ROW", family, rid)
+            for oid in refs:
+                ob = obligations.get(oid)
+                if ob is None:
+                    issue("ORPHAN_OBLIGATION", family, rid, oid)
+                    continue
+                covered[oid].add(family)
+                expected = ROUTES.get(str(ob.get("route", "")).casefold())
+                if expected is not None and family in (COLLECTION | {"dta"}) - expected:
+                    issue("WRONG_ROUTE", family, rid, oid)
+                if not set(ob.get("evidence") or []).issubset(set(row.get("evidence") or [])):
+                    issue("SOURCE_EVIDENCE_NOT_CITED", family, rid, oid)
+                if len(refs) == 1:
+                    for field in SEMANTIC_FIELDS:
+                        if family == "dmp" and field == "unit" and row.get("threshold") is None and row.get(field) is None:
+                            continue  # an unresolved limit is not a claim about the unit
+                        if field in row and field in ob and row[field] != ob[field]:
+                            issue("SEMANTIC_MISMATCH", family, rid, oid, field=field)
+                    if family == "edit_checks" and row.get("kind") == "visit_window":
+                        day, left, right = (ob.get(f) for f in ("target_day", "window_before", "window_after"))
+                        bounded = all(type(n) is int for n in (day, left, right)) and min(left, right) >= 0
+                        bounds = (day-left, day+right) if bounded else (None, None)
+                        if (row.get("lower_day"), row.get("upper_day")) != bounds:
+                            issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
+                if family == "collation" and "visits" in row:
+                    _verify_slot(ob, row, issue)
+    _verify_report_links(artifacts, issue)
+    for oid, ob in obligations.items():
+        if not ob.get("evidence"):
+            issue("MISSING_SOURCE_EVIDENCE", oid=oid)
+        expected = ROUTES.get(str(ob.get("route", "")).casefold())
+        if expected is None:
+            issue("UNRESOLVED_ROUTE", oid=oid)
+            continue
+        for family in sorted(expected - covered[oid]):
+            issue("MISSING_ARTIFACT", family, oid=oid)
+    return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True}
+
+
+SLOT_FIELDS = ("encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")
+
+
+def _verify_slot(ob, row, issue):
+    scheduled = any(ob.get(k) is not None for k in ("encounter_id", "visit_label", "target_day"))
+    slots = [slot for slot in row["visits"] if ob["id"] in _ids(slot)]
+    if scheduled and (len(slots) != 1 or any(slots[0].get(k) != ob.get(k) for k in SLOT_FIELDS)):
+        issue("VISIT_SLOT_MISMATCH", "collation", row["id"], ob["id"])
+
+
+def _verify_report_links(artifacts, issue):
+    expected = {(r["report_id"], oid) for r in artifacts.get("dmp", [])
+                if r.get("report_link_status") == "matched" and r.get("report_id") for oid in _ids(r)}
+    actual = {(r.get("report_id"), oid) for r in artifacts.get("reports", []) for oid in _ids(r)}
+    for report, oid in sorted(expected - actual):
+        issue("MISSING_LINKED_REPORT", "reports", None, oid, report_id=report)
+    for report, oid in sorted(actual - expected, key=str):
+        issue("UNSUPPORTED_REPORT_LINK", "reports", None, oid, report_id=report)
+
+
+def _index(build):
+    indexed = {}
+    for family, rows in build["artifacts"].items():
+        for row in rows:
+            key = (family, row["id"])
+            if key in indexed:
+                raise ValueError(f"Ambiguous duplicate row identity: {key!r}")
+            indexed[key] = row
+    return indexed
+
+
+def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> dict:
+    """Diff two full builds; version labels never substitute for stable row identity."""
+    old, new = _index(before), _index(after)
+    def source_index(snapshot):
+        return {o["id"]: _digest(o) for o in snapshot.get("ledger", snapshot).get("obligations", [])}
+    old_source, new_source = source_index(before), source_index(after)
+    groups = {name: [] for name in ("added", "removed", "modified", "unchanged")}
+    for key in sorted(old.keys() | new.keys()):
+        lhs, rhs = old.get(key), new.get(key)
+        changed = []
+        if lhs is None or rhs is None:
+            status = "added" if lhs is None else "removed"
+        else:
+            changed = sorted(k for k in lhs.keys() | rhs.keys()
+                             if k not in lhs or k not in rhs or _digest(lhs[k]) != _digest(rhs[k]))
+            status = "modified" if changed else "unchanged"
+        ids = set(_ids(lhs or {})) | set(_ids(rhs or {}))
+        if ids and all(i in old_source and i in new_source for i in ids):
+            source_status = "source_changed" if any(old_source[i] != new_source[i] for i in ids) else "source_unchanged"
+        else:
+            source_status = "source_added_removed_or_missing"
+        groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed,
+                               "source_status": source_status})
+    return {**groups, "cross_study": _semantic_diff(before, after), "counts": {k: len(v) for k, v in groups.items()}, "approvals": [
+        _carry(d, old, new, before, after) for d in decisions or []]}
+
+
+def dependencies_for(build: dict, family: str, row: dict) -> dict:
+    """Resolve source and declared external dependencies. Missing inputs fail closed.
+
+    Optional external mappings are supplied in build['dependencies'], keyed by the
+    row's dependency_ids. The caller owns the completeness of this declaration.
+    """
+    ledger = build.get("ledger", build)
+    study = ledger.get("study_id") or build.get("study_id")
+    obs = ledger.get("obligations", [])
+    source = {}
+    refs = _ids(row)
+    if not study or family not in FAMILIES or not refs:
+        raise ValueError("Missing study, family or source links")
+    for oid in refs:
+        matching = [o for o in obs if o.get("id") == oid]
+        if len(matching) != 1:
+            raise ValueError("Missing or ambiguous source obligation")
+        ob = matching[0]
+        if not ob.get("evidence") or str(ob.get("route", "")).casefold() not in ROUTES:
+            raise ValueError("Source obligation lacks evidence or resolved route")
+        source[oid] = ob
+    external = {}
+    for dep in row.get("dependency_ids", []):
+        value = build.get("dependencies", {}).get(dep)
+        if value is None:
+            raise ValueError("Missing declared external dependency")
+        external[dep] = value
+    # Bind explicitly consumed catalogue records, not the entire unrelated library.
+    catalog = {}
+    mapping = {"library_id": "collection", "vendor_test_id": "vendor_tests", "mapping_id": "sdtm",
+               "item_id": "dmp", "report_id": "reports"}
+    for field, table in mapping.items():
+        rid = row.get(field)
+        if not rid:
+            continue
+        matches = [item for item in build.get("library", {}).get(table, []) if item.get("id") == rid]
+        if len(matches) != 1 or not matches[0].get("evidence"):
+            raise ValueError("Missing or ambiguous catalogue dependency")
+        catalog[field] = matches[0]
+    upstream = {}
+    for rid in row.get("source_row_ids", []):
+        matches = [item for item in build["artifacts"].get("cdash", []) if item.get("id") == rid]
+        if len(matches) != 1 or not matches[0].get("evidence"):
+            raise ValueError("Missing or ambiguous linked source row")
+        upstream[rid] = matches[0]
+    return {"study_id": study, "family": family, "source": source, "catalog": catalog,
+            "external": external, "upstream": upstream}
+
+
+
+def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | None = None) -> dict:
+    """Record a human review, never an authentication credential or release authority."""
+    if not reviewer.strip() or not reason.strip():
+        raise ValueError("Reviewer and rationale are required")
+    if (not row.get("id") or not row.get("evidence") or
+        row.get("classification") not in {"Reused", "Modified", "New"} or
+        row.get("uncertain") or row.get("unresolved") or row.get("ambiguities")):
+        raise ValueError("Unresolved or unsupported draft row")
+    if (not dependencies or not dependencies.get("study_id") or
+        dependencies.get("family") not in FAMILIES or not _ids(row) or
+        set(dependencies.get("source", {})) != set(_ids(row)) or
+        set(dependencies.get("external", {})) != set(row.get("dependency_ids", []))):
+        raise ValueError("Provide a complete dependency bundle from dependencies_for()")
+    return {"row_id": row["id"], "family": dependencies["family"], "study_id": dependencies["study_id"],
+            "reviewer": reviewer.strip(), "reason": reason.strip(), "row_sha256": _digest(row),
+            "dependency_sha256": _digest(dependencies)}
+
+
+def _carry(decision, old, new, before, after):
+    key = (decision.get("family"), decision.get("row_id"))
+    result = {"row_id": key[1], "family": key[0], "status": "stale", "reason": "row_missing"}
+    if key not in old or key not in new:
+        return result
+    for label, snapshot, rows in (("before", before, old), ("after", after, new)):
+        try:
+            fresh = approval_record(rows[key], decision.get("reviewer", ""), decision.get("reason", ""),
+                                    dependencies_for(snapshot, key[0], rows[key]))
+        except ValueError:
+            return {**result, "reason": f"{label}_unresolved"}
+        if fresh != decision:
+            return {**result, "reason": f"{label}_binding_changed"}
+    return {**result, "status": "preserved", "reason": "row_and_dependencies_match"}
+
+
+def _components(snapshot):
+    # Exact normalized-schema semantic tuples, not fuzzy matches or standards claims.
+    fields = ("concept", "route", "source", "specimen", "unit", "domain", "test_code",
+              "visit_label", "target_day", "window_before", "window_after", "condition")
+    components = {}
+    for ob in snapshot.get("ledger", snapshot).get("obligations", []):
+        component = {k: ob.get(k) for k in fields}
+        key = _digest(component)
+        if key not in components:
+            components[key] = {"component": component, "ids": []}
+        components[key]["ids"].append(ob["id"])
+    return components
+
+
+def _semantic_diff(before, after):
+    left, right = _components(before), _components(after)
+    groups = {"shared": [], "only_before": [], "only_after": []}
+    for key in sorted(left.keys() | right.keys()):
+        a, b = left.get(key), right.get(key)
+        group = "only_after" if not a else "only_before" if not b else "shared"
+        groups[group].append({"component": (a or b)["component"],
+                              "before_ids": sorted(a["ids"]) if a else [],
+                              "after_ids": sorted(b["ids"]) if b else []})
+    return groups

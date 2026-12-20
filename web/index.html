@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#163d54"><title>Evidence desk · Protocol2Proof</title>
+  <link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js"></script>
+</head>
+<body>
+<a class="skip" href="#desk">Skip to evidence desk</a>
+<header class="mast"><a class="brand" href="#desk" aria-label="Protocol2Proof evidence desk"><span class="stamp" aria-hidden="true"><i></i><i></i><i></i></span>Protocol<span class="brandtwo">2</span>Proof</a><span class="edition">Clinical data operations <span>/</span> Field desk</span></header>
+<main id="desk">
+<section class="intro" aria-labelledby="hero-title"><div class="hero-copy"><p class="eyebrow"><b></b> Protocol development · Synthetic study</p><h1 id="hero-title">Evidence desk<span>.</span></h1><p>Trace protocol obligations into draft study artifacts. Inspect the source behind each record before clinical review.</p></div><div class="folio"><span>Study dossier</span><strong id="study-name">Loading…</strong><div><label for="version">Study version</label><select id="version"><option value="1">01 · Original</option><option value="2">02 · Amendment</option></select></div></div></section>
+<div class="ribbon" aria-label="Study summary"><span><b id="num-o">—</b> obligations</span><span><b id="num-a">—</b> artifact rows</span><span><b id="num-f">—</b> families supplied</span><span class="draft">Read-only · Draft outputs</span></div>
+<p id="notice" role="status" aria-live="polite">Loading study records…</p><button id="retry" type="button" hidden>Retry loading</button><noscript>JavaScript is required to display this interactive study.</noscript>
+<section class="spread" aria-label="Evidence workspace"><div class="index">
+<div class="sectionline"><span class="indexno">01</span><h2>Protocol index</h2></div>
+<p class="hint">Select an obligation to read its source and review state.</p>
+<div class="filters"><div><label for="search">Find an obligation</label><input type="search" id="search" placeholder="Search ID, activity, or source…"></div><div><label for="state">Review state</label><select id="state"><option value="">All states</option></select></div></div>
+<ul id="obligations" class="records" aria-label="Protocol obligations"></ul>
+<div class="sectionline subsector"><span class="indexno">02</span><h2>Artifact ledger</h2></div><p class="hint">Choose a family to inspect its generated draft rows.</p>
+<div class="families" id="families" role="group" aria-label="Artifact families"></div>
+<h3 id="family-title" class="small-title">Artifact rows</h3><ul id="artifact-list" class="records" aria-label="Artifacts in selected family"></ul>
+</div>
+<aside class="inspector" aria-labelledby="inspector-title"><div class="inspectorhead"><span class="eyebrow">Review sheet / Source trail</span><h2 id="inspector-title" tabindex="-1">Record inspection</h2></div><div id="detail" class="detail"><p>Select a record to inspect.</p></div></aside></section>
+<section class="lower"><div class="sectionline"><span class="indexno">03</span><h2>Build checks &amp; amendment impact</h2></div>
+<p class="hint">Reported by the compiler for this study. An unavailable check is not a pass.</p>
+<div id="checks" class="checks"></div></section>
+<footer>Protocol2Proof <span>Study development workspace · Synthetic demonstration</span></footer>
+</main></body></html>

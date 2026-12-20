@@ -1,0 +1,160 @@
+"""Evidence-linked collection proposals; never auto-approve or convert values."""
+
+from hashlib import sha256
+from json import dumps
+from unicodedata import normalize
+
+
+def _id(prefix, *parts):
+    encoded = dumps(parts, ensure_ascii=False, separators=(",", ":")).encode()
+    return f"{prefix}-{sha256(encoded).hexdigest()[:20]}"
+
+
+def _label(value):
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _code(value):
+    return "" if _label(value) in {"c17649", "unknown", "n/a"} else _label(value)
+
+
+def _unit(value):
+    # SI prefixes are case-sensitive (m is not M); never infer a conversion.
+    return normalize("NFC", str(value or "").strip())
+
+
+def _evidence(row):
+    vals = row.get("evidence") or []
+    return sorted({x.strip() for x in vals if isinstance(x, str) and x.strip()}) if isinstance(vals, list) else []
+
+
+def _match(ob, items):
+    """Apply compatibility gates before ranking. Scores never override a clinical conflict."""
+    concept = _code(ob.get("concept"))
+    if not concept or not _evidence(ob):
+        return None, None, [], "Missing obligation concept or source evidence"
+    if not items:
+        return None, None, [], "Missing collection-library evidence"
+    matches, incomplete, conflicts = [], [], []
+    for item in items:
+        if _code(item.get("concept")) != concept:
+            continue
+        route = _label(item.get("route"))
+        if route == "vendor":
+            continue
+        gaps = route not in {"edc", "both"} or not _evidence(item)
+        hard_keys = ("domain", "test_code", "specimen", "modality", "purpose", "timing", "condition")
+        for key in hard_keys:
+            left, right = _code(ob.get(key)), _code(item.get(key))
+            if left and right and left != right:
+                conflicts.append(str(item.get("id") or "(unnamed)"))
+                break
+            if (left and not right) or (key in {"specimen", "modality", "purpose", "timing", "condition"} and right and not left):
+                gaps = True
+        else:
+            if not all(item.get(key) for key in ("id", "form_oid", "field_oid")):
+                gaps = True
+            required, supplied = _unit(ob.get("unit")), _unit(item.get("unit"))
+            if bool(required) != bool(supplied):
+                gaps = True
+            # Unit changes require a sourced library declaration, never a guessed conversion.
+            if (required and supplied and required != supplied and
+                    required not in {_unit(u) for u in item.get("adaptable_units", [])}):
+                conflicts.append(str(item.get("id") or "(unnamed)"))
+                continue
+            if gaps:
+                incomplete.append(str(item.get("id") or "(unnamed)"))
+            else:
+                matches.append((int(required != supplied), item))
+    if matches:
+        rank = min(x for x, _ in matches)
+        best = [item for x, item in matches if x == rank]
+        ids = sorted(str(i["id"]) for i in best)
+        if len(best) != 1:
+            return None, None, ids, "Multiple equally compatible library items"
+        return ("Modified" if rank else "Reused", best[0], ids,
+                "Unit differs: review before collection; no conversion applied" if rank
+                else "Compatible concept, collection context, and source evidence")
+    if incomplete or conflicts:
+        return None, None, sorted(set(incomplete + conflicts)), "Conflicting or missing source evidence or clinical qualifiers"
+    return "New", None, [], "No compatible item in supplied collection library; draft only"
+
+
+def _mapping(study, ob, items):
+    classification, item, candidates, reason = _match(ob, items)
+    c = item or {}
+    shared = {key: c.get(key) for key in ("form_oid", "field_oid", "question",
+              "cdash_variable", "sdtm_target", "is_log", "library_level")}
+    if classification == "New":
+        # These are local proposal identities, not sponsor or standards OIDs.
+        shared["form_oid"] = _id("draft-form", study, ob.get("domain"), ob.get("concept"))
+        shared["field_oid"] = _id("draft-field", study, ob.get("concept"), ob.get("specimen"),
+                                  ob.get("unit"), ob.get("test_code"))
+    shared.update({key: ob.get(key) for key in ("source", "activity_id", "concept_id",
+                  "encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")})
+    # Ordinal compatibility rank, not calibrated confidence; never an approval signal.
+    shared["match_score"] = {"Reused": 1.0, "Modified": 0.5, "New": 0.0}.get(classification)
+    shared["score_basis"] = "clinical match rank: exact=1, sourced adaptation=0.5, no candidate=0, unresolved=null"
+    shared.update(classification=classification, review_state="pending", obligation_ids=[ob["id"]],
+                  evidence=sorted(set(_evidence(ob) + _evidence(c))), reason=reason,
+                  concept=ob.get("concept"), unit=ob.get("unit"), specimen=ob.get("specimen"),
+                  domain=ob.get("domain"), test_code=ob.get("test_code"), library_unit=c.get("unit"),
+                  route=ob.get("route"), library_id=c.get("id"), candidate_ids=candidates)
+    return shared
+
+
+def _collate(study, form_oid, assignments):
+    """One row per actual form; logging and scheduling are independent dimensions."""
+    field_oids, obligations, refs, classes, visits = set(), set(), set(), set(), {}
+    log = False
+    for ob, row in assignments:
+        field_oids.add(row["field_oid"])
+        obligations.update(row["obligation_ids"])
+        refs.update(row["evidence"])
+        classes.add(row["classification"])
+        log |= _label(row["is_log"]) in {"true", "1", "yes", "y"}
+        if not (ob.get("encounter_id") or ob.get("visit_label") or ob.get("target_day") is not None):
+            continue
+        slot = {key: ob.get(key) for key in ("encounter_id", "visit_label", "target_day",
+                "window_before", "window_after", "condition")}
+        slot_key = dumps(slot, sort_keys=True, ensure_ascii=False)
+        if slot_key not in visits:
+            visits[slot_key] = dict(slot, obligation_ids=[])
+        visits[slot_key]["obligation_ids"].append(ob["id"])
+    def visit_order(v):
+        day = v["target_day"]
+        return (day if isinstance(day, (int, float)) else float("inf"),
+                str(v.get("visit_label") or ""), str(v.get("encounter_id") or ""))
+    ordered = sorted(visits.values(), key=visit_order)
+    axes = ["LOGS"] if log else []
+    for visit in ordered:
+        label = visit["visit_label"] or visit["encounter_id"]
+        if label is not None and label not in axes:
+            axes.append(label)
+    return dict(id=_id("collation", study, form_oid), form_oid=form_oid, field_oids=sorted(field_oids),
+                obligation_ids=sorted(obligations), evidence=sorted(refs),
+                classification=next(iter(classes)) if len(classes)==1 else "Modified",
+                review_state="pending", is_log=log, axes=axes, visits=ordered)
+
+
+def build_collection(ledger: dict, library: dict) -> dict:
+    """Match once, then project the shared map into eCRF, CDASH and form collation."""
+    out = {"ecrf": [], "cdash": [], "collation": [], "warnings": []}
+    study = ledger.get("study_id")
+    items = library.get("collection") or []
+    form_rows = {}
+    for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
+        route = _label(ob.get("route"))
+        if route not in {"edc", "both"}:
+            if route != "vendor":
+                out["warnings"].append(f"{ob['id']}: unknown collection route; pending route review")
+            continue
+        mapping = _mapping(study, ob, items)
+        if mapping["classification"] is None:
+            out["warnings"].append(f"{ob['id']}: {mapping['reason']}")
+        for artifact in ("ecrf", "cdash"):
+            out[artifact].append(dict(mapping, id=_id(artifact, study, ob["id"])))
+        if mapping["form_oid"]:
+            form_rows.setdefault(mapping["form_oid"], []).append((ob, mapping))
+    out["collation"] = [_collate(study, oid, form_rows[oid]) for oid in sorted(form_rows)]
+    return out
