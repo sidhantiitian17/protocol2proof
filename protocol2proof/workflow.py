@@ -34,6 +34,26 @@ def _envelope(build):
             "library": build.get("library", {}), "dependencies": build.get("dependencies", {})}
 
 
+def _projection_inputs(env, family, row):
+    """Bind the exact source rows consumed by aggregate form/report/SDTM drafts."""
+    refs = set(row.get("obligation_ids", []))
+    source_family, matches = None, []
+    if family == "collation":
+        source_family = "ecrf"
+        matches = [r for r in env["artifacts"][source_family] if r.get("form_oid") == row.get("form_oid")]
+    elif family == "reports":
+        source_family = "dmp"
+        matches = [r for r in env["artifacts"][source_family]
+                   if r.get("report_id") == row.get("report_id") and r.get("report_link_status") == "matched"]
+    elif family == "sdtm":
+        source_family = "cdash"
+        wanted = set(row.get("source_row_ids", []))
+        matches = [r for r in env["artifacts"][source_family] if r.get("id") in wanted]
+    if source_family in {"ecrf","dmp"} and refs != {oid for r in matches for oid in r.get("obligation_ids", [])}:
+        raise ValueError("Incomplete aggregation inputs")
+    return {r["id"]: {"row":r, "dependencies":dependencies_for(env, source_family, r)} for r in matches}
+
+
 def _assess(env):
     issues = verify(env["ledger"], env["artifacts"])["issues"]
     rows = {}
@@ -49,6 +69,7 @@ def _assess(env):
                 blockers.add("NOT_A_GENERATED_DRAFT")
             try:
                 deps = dependencies_for(env, family, r)
+                deps["projection_inputs"] = _projection_inputs(env, family, r)
                 approval_record(r, "validation", "draft eligibility only", deps)
             except ValueError:
                 blockers.add("UNRESOLVED_OR_MISSING_DEPENDENCY")
@@ -57,7 +78,7 @@ def _assess(env):
                              "dependencies":deps, "blockers":sorted(blockers)})
             rows[family,rid] = {"family":family, "row_id":rid, "persona":PERSONA[family],
                               "classification":r.get("classification"), "evidence":r.get("evidence",[]),
-                              "blockers":sorted(blockers), "binding":binding}
+                              "blockers":sorted(blockers), "binding":binding, "preview":r}
     return rows
 
 

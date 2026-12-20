@@ -101,3 +101,22 @@ class WorkflowTest(unittest.TestCase):
             store.decide(study, **choice(q,r))
         with self.assertRaisesRegex(workflow.WorkflowError, "CLASSIFICATION"):
             store.decide(study, **choice(q,r,"reclassify",classification="Clinically approved"))
+
+    def test_review_preview_and_form_collation_bind_actual_library_contributors(self):
+        store, old = workflow.ReviewStore(), build()
+        q = store.queue(old)
+        r = next(x for x in q["rows"] if x["family"] == "collation")
+        self.assertEqual(old["artifacts"]["collation"][0],r.get("preview"))
+        store.decide(old,**choice(q,r))
+        new = copy.deepcopy(old)
+        new["library"]["collection"][0]["evidence"].append("fixture:library/revision/B")
+        result = store.amend(old,new)
+        self.assertEqual([r["row_id"]],[x["row_id"] for x in result["stale"]])
+        self.assertEqual([],store.history(new))
+
+    def test_amend_does_not_treat_cross_study_reuse_as_human_approval(self):
+        store, old = workflow.ReviewStore(), build()
+        new = copy.deepcopy(old)
+        new["study"]["study_id"] = "OTHER"
+        with self.assertRaisesRegex(workflow.WorkflowError,"DIFFERENT_STUDY"):
+            store.amend(old,new)
