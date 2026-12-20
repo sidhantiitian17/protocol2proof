@@ -8,7 +8,7 @@ export function rowsFor(data,key){
 export function summaries(data){
   const sets=families.map(([key])=>rowsFor(data,key)).filter(Array.isArray);
   return {obligations:Array.isArray(data?.study?.obligations)?data.study.obligations.length:null,
-    artifacts:sets.length?sets.reduce((n,s)=>n+s.length,0):null,available:sets.length};
+    artifacts:sets.length===families.length?sets.reduce((n,s)=>n+s.length,0):null,available:sets.length};
 }
 export const pretty=v=>v===null||v===undefined?'Not supplied':typeof v==='object'?JSON.stringify(v,null,2):String(v);
 export const stateOf=r=>String(r?.review_state??r?.state??'Not supplied');
@@ -32,4 +32,43 @@ export function impactRows(delta){
     }
   }
   return result;
+}
+const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if']);
+export function endpoint(route,study,version,extra={}){
+ if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
+ const params=new URLSearchParams({study,version});
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ return '/api/'+route+'?'+params.toString();
+}
+export function makeDecision(build,row,values){
+ const out={build_id:build,family:row?.family,row_id:row?.row_id,expected_token:row?.expected_token,
+  decision:values?.decision,reviewer:values?.reviewer?.trim(),reason:values?.reason?.trim()};
+ if(Object.values(out).some(v=>typeof v!=='string'||!v.trim())||!['accept','reject','reclassify'].includes(out.decision))throw Error('Select a current queue item, decision, reviewer, and reason.');
+ if(out.decision==='reclassify'){if(!['New','Modified','Reused'].includes(values.classification))throw Error('Choose a classification.');out.classification=values.classification}
+ return out;
+}
+export function comparisonStats(delta){
+ const c=delta?.cross_study;if(!c||!['shared','only_before','only_after'].every(k=>Array.isArray(c[k])))return null;
+ return Object.fromEntries(['shared','only_before','only_after'].map(k=>[k,c[k].length]));
+}
+export function studyChoices(payload){
+ return Array.isArray(payload?.studies)?payload.studies.filter(s=>typeof s?.id==='string'&&Array.isArray(s.versions)&&s.versions.length>0):[];
+}
+
+export function nextVersion(versions,current){const i=versions.indexOf(current);return i>=0&&i+1<versions.length?versions[i+1]:null}
+
+// The compiler's artifact warning stream includes ledger warnings. Count each
+// exact warning once and preserve where it appeared, not an inferred origin.
+export function warningSummary(data){
+ const entries=new Map();let supplied=0;
+ for(const [label,rows] of [['Study ledger',data?.study?.warnings],['Combined artifact output',data?.artifacts?.warnings]]){
+   if(!Array.isArray(rows))continue;supplied++;
+   for(const warning of rows){
+     const key=JSON.stringify(warning,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)?
+       Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0)):value);
+     if(!entries.has(key))entries.set(key,{warning,sources:[]});
+     const item=entries.get(key);if(!item.sources.includes(label))item.sources.push(label);
+   }
+ }
+ return {count:supplied?entries.size:null,supplied,entries:[...entries.values()]};
 }

@@ -6,6 +6,6 @@ test('review desk exposes labeled controls, keyboard destination, and live statu
  const html=await read('index.html');
  for (const pattern of [/<html lang="en">/,/<main id="desk"/,/<label for="search"/,/<label for="version"/,/role="status"/,/id="inspector-title" tabindex="-1"/,/href="#desk"/])assert.match(html,pattern);
 });
-test('frontend restricts fetch to read-only same-origin demo records and safely renders text',async()=>{
- const js=await read('app.js');assert.match(js,/\/api\/demo/); assert.match(js,/textContent/);assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|document\.write|method:\s*['"](?:POST|PUT|PATCH|DELETE)/);
+test('study reader restricts fetch to same-origin study records and safely renders text',async()=>{
+ const js=await read('app.js');assert.match(js,/endpoint\('study'/); assert.match(js,/textContent/);assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|document\.write|method:\s*['"](?:POST|PUT|PATCH|DELETE)/);
 });

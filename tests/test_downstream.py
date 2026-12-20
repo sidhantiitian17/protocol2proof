@@ -153,3 +153,48 @@ class LimitsAndLineage(unittest.TestCase):
         from protocol2proof.downstream import evaluate_visit_window
         row, = build([obligation()])["edit_checks"]
         self.assertEqual([False,True,True,False],[evaluate_visit_window(row,d) for d in [177,178,188,189]])
+
+
+class DefensiblePlanLinks(unittest.TestCase):
+    def draft(self, item, report=None, obs=None):
+        base = {"id": "item1", "concept": "Dummy analyte", "unit": "u/L", "threshold": 42,
+                "report_id": "r", "evidence": ["fixture:/limit"]}
+        catalogue = {"dmp": [{**base, **item}],
+                     "reports": [{"id": "r", "label": "Fixture", "evidence": ["fixture:/r"], **(report or {})}]}
+        return build(obs or [obligation()], catalogue)
+
+    def test_incompatible_obligation_never_inherits_report_or_report_evidence(self):
+        out = self.draft({"specimen": "plasma"}, obs=[obligation(), obligation("plasma", specimen="plasma")])
+        self.assertEqual(["unresolved", "matched"], [r["report_link_status"] for r in out["dmp"]])
+        r, = out["reports"]
+        self.assertEqual(["plasma"], r["obligation_ids"])
+        self.assertNotIn("fixture:/soa/o1", r["evidence"])
+
+    def test_incompatible_unit_domain_or_source_blocks_link_even_if_id_exists(self):
+        for patch in ({"unit":"mg/L"}, {"domain":"VS"}, {"source":"Different lab"}):
+            with self.subTest(patch=patch):
+                out = self.draft(patch)
+                self.assertEqual("unresolved", out["dmp"][0]["report_link_status"])
+                self.assertEqual([], out["reports"])
+
+    def test_invalid_limit_cannot_support_limit_or_report(self):
+        for value in (True, False, "N/A", "42", {"not":"numeric"}, [42], float("nan"),
+                      float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                out = self.draft({"threshold":value})
+                row, = out["dmp"]
+                self.assertIsNone(row["threshold"])
+                self.assertIsNone(row["threshold_unit"])
+                self.assertIsNone(row["classification"])
+                self.assertEqual(("pending","unresolved"),(row["review_state"],row["report_link_status"]))
+                self.assertEqual([],out["reports"])
+
+    def test_optional_limit_is_not_malformed_and_finite_limits_are_exact(self):
+        for value in (None, 0, -2, 2.75):
+            with self.subTest(value=value):
+                out = self.draft({"threshold":value})
+                row, = out["dmp"]
+                self.assertEqual(value, row["threshold"])
+                self.assertEqual(type(value), type(row["threshold"]))
+                self.assertEqual("matched",row["report_link_status"])
+                self.assertEqual(["o1"],out["reports"][0]["obligation_ids"])

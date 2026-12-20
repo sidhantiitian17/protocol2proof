@@ -32,3 +32,75 @@ unsupported mappings and missing vendor codes must remain visible for review.
 A successful structural check is **not** proof that clinical rules are valid,
 a document is submission-ready, or a human has signed off. Do not use the demo
 as a validated clinical system or put confidential participant data in it.
+
+## Optional private participant kit
+
+The application also supports a **local** participant ZIP. Do not upload it, add
+it to Git, forward the output to a public host, or expose this server on a LAN.
+The server reads only protocol/companion DOCX entries in the participant
+protocol directory and the seven recognized participant library workbooks.
+It never extracts the archive or reads organizer-only answer workbooks. The
+ZIP stays outside this repository. Start a new process if its contents change.
+
+```sh
+export P2P_LOCAL_KIT='/absolute/path/to/participant-kit.zip'
+# Optional: persist review decisions in a private local directory you control.
+export P2P_REVIEW_DB='/absolute/path/to/private-directory/decisions.sqlite'
+python -m protocol2proof.service --list
+python -m uvicorn protocol2proof.api:app --host 127.0.0.1 --port 8000
+```
+
+Use the exact study and version keys returned by `--list`. For example, to export
+the bundled synthetic amendment without starting a server:
+
+```sh
+python -m protocol2proof.service --study lantern --version 2 --xlsx lantern-draft.xlsx
+```
+
+This writes only a **new** local file. The workbook includes one sheet per output
+family plus Manifest, Evidence and Issues; it is not the official sponsor template.
+Keep private outputs and the optional DB outside Git. Do not enter personal health
+information in review rationale.
+
+### Local API
+
+* `GET /api/studies`: allowed study/version keys, origin (synthetic vs private).
+* `GET /api/study?study=…&version=…`: ledger, eight draft row families, structural
+  verification, library diagnostics, and a read-only amendment diff when available.
+  If a matching M11 document exists, reconciliation reports observed scheduled
+  activity × encounter cell evidence. It does not validate all narrative rules.
+* `GET /api/export?study=…&version=…`: download the local draft workbook.
+* `GET /api/question?q=…`: exact, case-insensitive obligation ID, activity ID,
+  concept, test code, or visit-label search with source pointers. Not a general
+  clinical question-answering model. `GET /api/source?pointer=…` reads an exact
+  protocol pointer cited in the selected ledger. Both accept study/version.
+* `GET /api/queue` (optional persona) and `GET /api/history` accept study/version.
+  `POST /api/decision` accepts the current build ID and row token, the family,
+  row ID, reviewer label, reason, and accept/reject/reclassify decision. No
+  approval is inferred from a view or a download. An obsolete token must be
+  refreshed; unresolved rows cannot be accepted. Reviewer labels are **not
+  authenticated**; without a local DB path history disappears on restart.
+* `GET /api/compare?study=…&version=…&other_study=…&other_version=…`: read-only
+  comparison. `POST /api/amend?study=…&version=…&other_version=…`, JSON
+  `{"confirm": true}`, separately evaluates previous human decisions for carry
+  to the immediately following version. Stale decisions need fresh review.
+
+The single-user server is designed for **localhost** only, with no upload
+endpoint, external calls or hosted storage. It is not an authenticated service,
+GxP environment, certified standards implementation, or clinical decision system.
+
+`verification.ok` is a structural/evidence check over the generated families
+against the selected ledger and library. The independent `readiness` field lists
+draft blockers, unresolved rows by family, and M11 coverage separately. Even an
+all-matching schedule-cell comparison is not a clinical approval.
+
+### Hypothetical window preview
+
+From **Scenario lab**, select a fixed encounter and a different before/after
+window (integers, 0–365 days). `POST /api/what-if?study=lantern&version=1`
+accepts e.g. `{"encounter_id":"follow","window_before":2,"window_after":5}`.
+It copies the normalized ledger and rebuilds all eight draft families. Original
+source pointers remain, with a separate `hypothetical:` marker denoting the
+assumption. Inspect changed visit checks, affected rows/teams, unchanged row
+count, and affected existing decisions. It does not edit the source, update
+M11, save the preview, invalidate real decisions, or carry approvals forward.
