@@ -98,3 +98,38 @@ class ManagementPlan(unittest.TestCase):
             out = build([obligation()], {"dmp":[{"id":"item", "concept":"Dummy analyte",
                         "threshold":100, "unit":unit, "evidence":ev}]})
             self.assertIsNone(out["dmp"][0]["threshold"])
+
+class StandardsMetadata(unittest.TestCase):
+    def test_declared_domain_alone_is_not_a_mapping(self):
+        r, = build([obligation(domain="FA")])["sdtm"]
+        self.assertEqual("FA", r["declared_domain"])
+        self.assertIsNone(r["sdtm_target"])
+        self.assertIsNone(r["classification"])
+        self.assertEqual("pending", r["review_state"])
+
+    def test_approved_mapping_is_a_proposal_with_origin_method_value_level_and_lineage(self):
+        cat={"sdtm":[{"id":"map1","concept":"Dummy analyte","domain":"LB","variable":"LBORRES",
+                      "approved":True,"origin":"Vendor transfer","method":"Direct transfer",
+                      "evidence":["fixture:/catalog/map1"]}]}
+        c={"cdash":[{"id":"src1","obligation_ids":["o1"],"evidence":["fixture:/cdash/x"]},
+                    {"id":"decoy","obligation_ids":["another"],"evidence":["fixture:/decoy"]}]}
+        r, = build([obligation()], cat, c)["sdtm"]
+        self.assertEqual(("LB.LBORRES","Vendor transfer","Direct transfer","fasting","pending"),
+                         tuple(r[k] for k in ("sdtm_target","origin","method","condition","review_state")))
+        self.assertEqual(["src1"], r["source_row_ids"])
+        self.assertIn("fixture:/catalog/map1",r["evidence"])
+        self.assertNotIn("fixture:/decoy",r["evidence"])
+        for changed in ({"approved":False},{"domain":"VS"},{"variable":"VSORRES"},{"method":None},
+                        {"evidence":[]}, {"unit":"wrong"}):
+            with self.subTest(changed=changed):
+                x=build([obligation()],{"sdtm":[{**cat["sdtm"][0],**changed}]})["sdtm"][0]
+                self.assertIsNone(x["sdtm_target"])
+
+    def test_uncertain_mapping_is_explained_but_never_called_validated(self):
+        res = build([obligation()])
+        self.assertTrue(res["warnings"])
+        for family in ("dta","edit_checks","sdtm","dmp"):
+            row, = res[family]
+            self.assertEqual("pending",row["review_state"])
+            self.assertTrue(row["review_reason"])
+            self.assertEqual(["o1"],row["obligation_ids"])

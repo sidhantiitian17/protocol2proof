@@ -3,6 +3,8 @@
 Catalogue inputs are normalized JSON dictionaries with explicit IDs and evidence
 pointers. Unknown values remain JSON null, not fallback codes or fabricated limits.
 """
+import re
+from collections import defaultdict
 from urllib.parse import quote
 
 
@@ -89,14 +91,51 @@ def _management(o, lib, out, linked):
                 target[key] = list(dict.fromkeys(target[key] + additions))
 
 
+def _mapping(o, source_rows, library):
+    def eligible(c):
+        domain, variable = c.get("domain"), c.get("variable")
+        return (
+            c.get("approved") is True and c.get("id") and _tokens(c.get("evidence"))
+            and _key(c.get("concept")) and _key(c["concept"]) == _key(o.get("concept"))
+            and isinstance(domain, str) and re.fullmatch(r"[A-Z]{2}", domain)
+            and isinstance(variable, str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", variable)
+            and (variable.startswith(domain) or variable in {"STUDYID", "DOMAIN", "USUBJID"})
+            and _key(c.get("origin")) and _key(c.get("method"))
+            and (not o.get("domain") or o["domain"] == domain)
+            and all(not c.get(k) or c[k] == o.get(k) for k in ("unit", "specimen", "test_code", "source"))
+        )
+
+    candidates = [c for c in library.get("sdtm", []) if eligible(c)]
+    mapping = candidates[0] if len(candidates) == 1 else {}
+    row = _row("SDTM", o, mapping, classification="Reused" if mapping else None,
+               declared_domain=o.get("domain"), mapping_id=mapping.get("id"),
+               sdtm_target=f"{mapping['domain']}.{mapping['variable']}" if mapping else None,
+               origin=mapping.get("origin"), method=mapping.get("method"), condition=o.get("condition"),
+               source_row_ids=[r["id"] for r in source_rows], concept=o.get("concept"),
+               source_target_proposals=sorted({r["sdtm_target"] for r in source_rows
+                                               if isinstance(r.get("sdtm_target"), str) and r["sdtm_target"]}),
+               review_reason="Review catalogued variable, origin, derivation and terminology." if mapping else
+               "No unique approved catalog mapping; protocol claims and collection proposals are not validation.")
+    row["evidence"] = list(dict.fromkeys(row["evidence"] + [
+        ptr for field in source_rows for ptr in _tokens(field.get("evidence"))]))
+    return row
+
+
 def build_downstream(ledger: dict, collection: dict, library: dict) -> dict:
     """Compile review proposals only; do not treat these as validation or submission metadata."""
     out = {name: [] for name in ("dta", "edit_checks", "dmp", "reports", "sdtm", "warnings")}
     linked = {}
+    by_source = defaultdict(list)
+    for r in collection.get("cdash", []):
+        for oid in r.get("obligation_ids", []):
+            by_source[oid].append(r)
     for o in ledger.get("obligations", []):
         if _key(o.get("route")) in {"vendor", "both"}:
             out["dta"].append(_vendor(o, library))
         out["edit_checks"].append(_check(o))
         _management(o, library, out, linked)
+        out["sdtm"].append(_mapping(o, by_source[o["id"]], library))
     out["reports"] = list(linked.values())
+    if out["sdtm"]:
+        out["warnings"].append("Draft metadata only: domain suitability, controlled terminology and study applicability require review.")
     return out
