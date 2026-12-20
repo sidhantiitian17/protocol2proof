@@ -1,4 +1,5 @@
-import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows} from './logic.js';
+import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint} from './logic.js';
 const $=id=>document.getElementById(id);
 const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 let data=null,selected=null,family='ecrf',seq=0;
@@ -13,7 +14,7 @@ function openDetail(row,kind,focus){
  if(context.length)panel.append(make('h4','Review context'),meta(context.map(k=>[k,row[k]])));
  panel.append(make('h4','Source evidence'));const evidence=evidenceFor(row);
  if(!evidence.length)panel.append(make('p','No evidence pointer supplied for this record.','mini'));
- for(const item of evidence){const q=make('div',undefined,'evidence');if(entries(item).length)q.append(meta(entries(item)));else q.textContent=pretty(item);panel.append(q)}
+ for(const item of evidence){const q=make('div',undefined,'evidence');if(entries(item).length)q.append(meta(entries(item)));else q.textContent=pretty(item);sourceAction(q,item);panel.append(q)}
  const raw=make('details');raw.append(make('summary','Inspect full record'),make('pre',pretty(row)));panel.append(raw);
  for(const btn of document.querySelectorAll('.rowbtn'))btn.setAttribute('aria-pressed',String(btn.dataset.id===String(row.id)&&btn.dataset.kind===kind));
  if(focus)$('inspector-title').focus();
@@ -63,12 +64,13 @@ function render(){
  const states=Array.from(new Set(all.map(stateOf).filter(v=>v!=='Not supplied'))).sort();const picker=$('state');picker.replaceChildren(new Option('All states',''));for(const v of states)picker.add(new Option(v,v));
  selected=null;$('detail').replaceChildren(make('p','Select a record to inspect.','mini'));if(all[0])openDetail(all[0],'Protocol obligation',false);obligations();artifacts();checks();
 }
-async function load(){
- const current=++seq,version=$('version').value;data=null;render();$('retry').hidden=true;$('notice').textContent='Loading study records…';$('desk').setAttribute('aria-busy','true');
- try{const r=await fetch(version==='1'?'/api/demo':'/api/demo?version=2',{headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
+let activeScope=null;
+async function load(scope){
+ activeScope=scope;const current=++seq;data=null;render();$('retry').hidden=true;$('notice').textContent='Loading study records…';$('desk').setAttribute('aria-busy','true');
+ try{const r=await fetch(endpoint('study',scope.study,scope.version),{headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
  const payload=await r.json();if(!payload?.study||typeof payload.study!=='object')throw Error('Invalid study response');
- if(current!==seq)return;data=payload;render();$('notice').textContent='Showing '+String(payload.study.study_id??'study')+' · version '+String(payload.study.version??'not supplied')+'.';
- }catch(err){if(current!==seq)return;data=null;render();$('notice').textContent='Could not load this study ('+String(err.message)+'). No records are shown.';$('retry').hidden=false}
+ if(current!==seq)return;data=payload;render();showTools(data);$('notice').textContent='Showing '+String(payload.study.study_id??'study')+' · version '+String(payload.study.version??'not supplied')+'.';
+ }catch(err){if(current!==seq)return;data=null;render();showTools(null);$('notice').textContent='Could not load this study ('+String(err.message)+'). No records are shown.';$('retry').hidden=false}
  finally{if(current===seq)$('desk').removeAttribute('aria-busy')}
 }
-$('version').addEventListener('change',()=>{$('search').value='';load()});$('retry').addEventListener('click',load);$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);load();
+$('retry').addEventListener('click',()=>activeScope?load(activeScope):discover());$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);startWorkbench(load);
