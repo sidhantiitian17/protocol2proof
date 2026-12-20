@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -38,7 +38,7 @@ function chooseStudy(){
  const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
 }
 function switchVersion(){
- resetScenario(null);
+ resetScenario(null);resetCrosswalk();
  epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
  for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
  for(const id of ['decision-status','lookup-status','comparison-status','amend-status'])note(id,'');
@@ -46,23 +46,24 @@ function switchVersion(){
 }
 export function showTools(payload){
  $('export').hidden=!payload||!scope;if(!$('export').hidden)$('export').href=endpoint('export',scope.study,scope.version);
- showReconciliation(payload?.reconciliation);
+ showReconciliation(payload?.reconciliation,payload?.source_binding);
  resetScenario(payload);
  const next=nextVersion(studies.find(s=>s.id===scope?.study)?.versions??[],scope?.version);$('amend-form').hidden=!payload||!next;if(next)note('carry-label','Confirm carry-forward from '+scope.version+' to '+next+'.');
- if(payload)loadQueue();else note('queue-status','No study build available.');
+ if(payload){loadQueue();loadCrosswalk()}else note('queue-status','No study build available.');
 }
-function showReconciliation(r){
+function showReconciliation(r,binding){
  const root=$('reconciliation');root.replaceChildren();
  if(!r||r.status==='not_provided'){root.append(el('p','No comparable M11 document was supplied for this version.','mini'));return}
- const summary=[r.readiness??r.status,r.scope].filter(Boolean).join(' · ');root.append(el('p',summary||'No reconciliation status supplied.','mini'));
- const counts=Object.entries(r.counts??{});if(counts.length)root.append(el('p',counts.map(([k,v])=>k.replaceAll('_',' ')+': '+v).join('  ·  ')));
+ const coverage=reviewReadiness({reconciliation:r,source_binding:binding}).coverage;
+ const summary=[coverage,r.scope].filter(Boolean).join(' · ');root.append(el('p',summary||'No reconciliation status supplied.','mini'));
+ const counts=Object.entries(r.counts??{});if(counts.length&&coverage!=='Not evaluated: companion identity conflict')root.append(el('p',counts.map(([k,v])=>k.replaceAll('_',' ')+': '+v).join('  ·  ')));
  const issues=asArray(r.issues);if(issues.length){const ul=el('ul');for(const i of issues.slice(0,12)){ul.append(el('li',[i.code,i.docx_ref,i.message].filter(Boolean).join(' · ')))}root.append(ul);if(issues.length>12)root.append(el('p','Showing 12 of '+issues.length+' issues.','mini'))}
  root.append(rawDisclosure('Inspect all discrepancy and source evidence',r));
 }
 function drawQueue(){
  const list=$('queue');list.replaceChildren();
- for(const r of queue.slice(0,pageSize)){const li=el('li'),b=el('button',undefined,'queue-pick');b.type='button';b.setAttribute('aria-pressed',String(chosen===r));b.append(el('strong',String(r.family??'Unknown family')+' · '+String(r.state??'State not supplied')),el('span',String(r.row_id??'ID not supplied')));
- b.addEventListener('click',()=>{resetDecision();chosen=r;showDraftChoices(r);note('decision-status','');note('chosen',[r.family,r.row_id,r.state].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
+ for(const r of queue.slice(0,pageSize)){const li=el('li'),b=el('button',undefined,'queue-pick');b.type='button';b.setAttribute('aria-pressed',String(chosen===r));b.append(el('strong',String(r.family??'Unknown family')+' · '+draftStateLabel(r)),el('span',String(r.row_id??'ID not supplied')));
+ b.addEventListener('click',()=>{resetDecision();chosen=r;showDraftChoices(r);note('decision-status','');note('chosen',[r.family,r.row_id,draftStateLabel(r)].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
  if(queue.length>pageSize){const li=el('li'),b=el('button','Show more queue items','secondary');b.type='button';b.addEventListener('click',()=>{pageSize+=30;drawQueue()});li.append(b);list.append(li)}
 }
 async function loadQueue(){
@@ -97,7 +98,45 @@ function resetScenario(payload){
  $('whatif-output').replaceChildren();$('whatif-before').value='';$('whatif-after').value='';
  note('whatif-status',visits.size?'Enter the proposed window.':'No fixed, comparable encounter available.');
 }
+let mappingData=null,mappingSerial=0;
+function resetCrosswalk(){
+ mappingSerial++;mappingData=null;$('crosswalk-form').hidden=true;$('crosswalk-form').reset();
+ for(const id of ['crosswalk-report','crosswalk-evidence','crosswalk-save-status'])$(id).replaceChildren();
+ note('crosswalk-status','Loading mapping status…');
+}
+function selectedMapping(){
+ return mappingData?.rows.find(row=>row.review_key===$('crosswalk-row').value);
+}
+function showMapping(){
+ const row=selectedMapping();$('crosswalk-confirm').checked=false;$('crosswalk-reason').value='';
+ $('crosswalk-save-status').replaceChildren();$('crosswalk-evidence').replaceChildren();
+ if(row){const d=rawDisclosure('Review mapping and its source evidence',row);d.open=true;$('crosswalk-evidence').append(d);}
+}
+async function loadCrosswalk(){
+ const at=epoch,t=++mappingSerial;
+ try{
+  const result=await request('crosswalk');if(at!==epoch||t!==mappingSerial)return;
+  if(!Array.isArray(result.rows))throw Error('No mapping data supplied.');
+  mappingData=result;const eligible=result.rows.filter(canAttestCrosswalk);
+  note('crosswalk-status',result.scope==='not_configured'?'No crosswalk configured for this study.':result.rows.length+' mappings reported · '+eligible.length+' available for local attestation.');
+  $('crosswalk-report').replaceChildren();if(result.rows.length)$('crosswalk-report').append(rawDisclosure('Inspect mapping states and evidence',result.rows));
+  $('crosswalk-form').hidden=!eligible.length;
+  if(eligible.length){opts('crosswalk-row',eligible.map(r=>[r.review_key,r.review_key]));showMapping();}
+ }catch(e){if(at===epoch&&t===mappingSerial){mappingData=null;$('crosswalk-form').hidden=true;note('crosswalk-status','Mapping review unavailable: '+e.message);}}
+}
 function wire(){
+ $('crosswalk-row').addEventListener('change',showMapping);
+ $('crosswalk-form').addEventListener('submit',async e=>{
+  e.preventDefault();const at=epoch,go=$('crosswalk-save');
+  if(!$('crosswalk-confirm').checked||go.disabled)return;go.disabled=true;
+  try{
+   const body=crosswalkAttestation(mappingData?.build_id,selectedMapping(),$('crosswalk-reviewer').value,$('crosswalk-reason').value);
+   await request('crosswalk-review',{}, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   if(at!==epoch)return;
+   $('crosswalk-form').reset();await loadCrosswalk();if(at===epoch)note('crosswalk-status','Local review recorded. '+$('crosswalk-status').textContent);
+  }catch(err){if(at===epoch)note('crosswalk-save-status','Not confirmed: '+err.message+'. Refresh the study before retrying.');}
+  finally{go.disabled=false;}
+ });
  const clearView=(output,status,message)=>{ $(output).replaceChildren();note(status,message) };
  const compare=watchResultInputs([[$('other-study'),'change'],[$('other-version'),'change']],()=>clearView('comparison-result','comparison-status','Selection changed. Compare again.'));
  const lookup=watchResultInputs([[$('question'),'input']],()=>clearView('lookup-result','lookup-status','Query changed. Find evidence again.'));

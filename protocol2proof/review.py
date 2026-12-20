@@ -89,7 +89,51 @@ def _assertion_supported(family, row, source, item):
 ASSERTIONS = {"dmp":("threshold","item_id"), "sdtm":("sdtm_target","mapping_id")}
 
 
-def _check_assertions(obligations, artifacts, library, issue):
+def _typed_dmp_bindings(ledger, obligations, artifacts, library, issue):
+    """Replay a typed per-obligation decision from original inputs, not row labels."""
+    items = defaultdict(list)
+    for item in (library or {}).get("dmp", []):
+        items[item.get("id")].append(item)
+    bound = {}
+    for row in artifacts.get("dmp", []):
+        item_id = row.get("item_id")
+        matches = items.get(item_id, [])
+        if not item_id or not any("applicability_links" in item for item in matches):
+            continue
+        oids = _ids(row)
+        oid = oids[0] if len(oids)==1 else None
+        ob = obligations.get(oid)
+        item = matches[0] if len(matches)==1 else {}
+        link = None
+        if item.get("applicability_links") and ob:
+            from .dmp_scope import resolve_link, threshold_context
+            link = resolve_link(item, ob, ledger.get("study_id"), ledger.get("version"))
+        valid = bool(link and _scope_matches(item, ob, VISIT_RESTRICTIONS+("domain","specimen","source","test_code","unit"))
+                     and row.get("applicability_basis")==link["basis"]
+                     and row.get("applicability_evidence")==link["evidence"]
+                     and set(link["evidence"]).issubset(row.get("evidence") or [])
+                     and set(item["evidence"]).issubset(row.get("evidence") or []))
+        if valid:
+            if row.get("report_id") != item.get("report_id"):
+                valid = False
+            elif not item.get("report_id"):
+                status = "not_required" if link.get("null_report_reason") == "not_required" else "unspecified"
+                valid = row.get("report_link_status") == status
+        if valid and row.get("threshold") is not None:
+            ctx=threshold_context(item)
+            valid=ctx is not None and row.get("threshold_context")==ctx
+        elif valid and row.get("threshold_context") is not None:
+            valid=False
+        if valid:
+            bound[item_id,oid] = {**item,"concept":link["concept"],
+                                  "evidence":list(dict.fromkeys(item["evidence"]+link["evidence"]))}
+        else:
+            bound[item_id,oid] = {}
+            issue("UNSUPPORTED_DMP_APPLICABILITY","dmp",row.get("id"),oid)
+    return bound
+
+
+def _check_assertions(obligations, artifacts, library, issue, typed):
     for family, (field, reference) in ASSERTIONS.items():
         by_id = defaultdict(list)
         for record in (library or {}).get(family, []):
@@ -101,11 +145,14 @@ def _check_assertions(obligations, artifacts, library, issue):
             oid = links[0] if len(links)==1 else None
             ref = row.get(reference)
             matches = by_id.get(ref, [])
-            if not ref or len(matches)!=1 or not _assertion_supported(family, row, obligations.get(oid), matches[0]):
+            record = matches[0] if len(matches)==1 else {}
+            if family=="dmp":
+                record = typed.get((ref,oid),record)
+            if not ref or not record or not _assertion_supported(family, row, obligations.get(oid), record):
                 issue("UNSUPPORTED_CATALOG_ASSERTION",family,row.get("id"),oid,field=field)
 
 
-def _check_link_scopes(obligations, artifacts, library, issue):
+def _check_link_scopes(obligations, artifacts, library, issue, typed):
     if library is None:
         return
     indexes = {}
@@ -137,7 +184,7 @@ def _check_link_scopes(obligations, artifacts, library, issue):
                     if valid and report.get("concept"):
                         valid=_text(report["concept"])==_text(ob.get("concept"))
                     if family=="dmp":
-                        item=original("dmp",row.get("item_id"))
+                        item=typed.get((row.get("item_id"),oid),original("dmp",row.get("item_id")))
                         valid=(valid and _scope_matches(item,ob,fields)
                                and item.get("report_id")==row.get("report_id")
                                and _text(item.get("concept"))==_text(ob.get("concept"))
@@ -206,7 +253,140 @@ def _projection_checks(ledger, artifacts, library, issue):
             issue("COLLATION_FIELD_MISMATCH","collation",None,form_oid=form)
 
 
-def verify(ledger: dict, artifacts: dict, library: dict | None = None) -> dict:
+def _pointer_exists(document, pointer):
+    """Resolve an RFC 6901 string against this document only; no I/O or URI resolution."""
+    node = document
+    for token in pointer[1:].split("/"):
+        if re.search(r"~(?![01])", token):
+            return False
+        token = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and token in node:
+            node = node[token]
+        elif isinstance(node, list) and re.fullmatch(r"0|[1-9][0-9]*", token):
+            if len(token) > len(str(len(node))) or int(token) >= len(node):
+                return False
+            node = node[int(token)]
+        else:
+            return False
+    return True
+
+
+def _check_citations(obligations, artifacts, library, source_payload, issue, typed):
+    """Validate provenance edges, not that a cited passage clinically entails a claim.
+
+    Authority: the pinned input ledger (with raw JSON if supplied) and exact catalogue
+    records. Derived rows may inherit citations only along their projection edges.
+    Never open a file or URL named by a citation.
+    """
+    def strings(values):
+        return {v for v in values if isinstance(v, str) and v} if isinstance(values,list) else set()
+    sources = {oid:strings(ob.get("evidence")) for oid,ob in obligations.items()}
+    # Retrieval can additionally cite typed source metadata. It is support for
+    # this obligation, not permission to cite arbitrary descendant JSON fields.
+    typed_source = {}
+    for oid,ob in obligations.items():
+        refs=set()
+        for key,component in (("concept_properties","properties"),("concept_synonyms","synonyms")):
+            for item in ob.get(key) or []:
+                if isinstance(item,dict):
+                    for ref in strings(item.get("evidence")):
+                        if ref.startswith("/"):
+                            anchor, slash, index = ref.rpartition("/"+component+"/")
+                            if not slash or anchor not in sources[oid] or not re.fullmatch(r"0|[1-9][0-9]*",index):
+                                continue
+                        refs.add(ref)
+        typed_source[oid]=refs
+    if source_payload is not None:
+        valid_paths = {}
+        for oid in sources:
+            refs = sources[oid] | typed_source[oid]
+            for ref in refs:
+                if ref.startswith("/"):
+                    if ref not in valid_paths:
+                        valid_paths[ref] = _pointer_exists(source_payload,ref)
+                    if not valid_paths[ref]:
+                        issue("DANGLING_PROTOCOL_POINTER",oid=oid,pointer=ref)
+    tables = {}
+    forms = defaultdict(set)
+    form_records = defaultdict(list)
+    for table in set(CATALOG_FIELDS.values()):
+        index = defaultdict(set)
+        for rec in (library or {}).get(table, []):
+            refs = strings(rec.get("evidence"))
+            if rec.get("id"):
+                index[rec["id"]].update(refs)
+            if table=="collection" and rec.get("form_oid"):
+                forms[rec["form_oid"]].update(refs)
+                # This importer metadata binds a real header-derived cell to one
+                # field row. Do not infer cell coordinates from a same-form prefix.
+                metadata = rec.get("field_metadata_evidence") or {}
+                cell = metadata.get("data_type_raw") if isinstance(metadata,dict) else None
+                cell = cell if rec.get("data_type_raw") and isinstance(cell,str) else None
+                form_records[rec["form_oid"]].append((refs,cell))
+        tables[table] = index
+
+    def linked(table, key):
+        return tables[table].get(key, set()) if isinstance(key,str) else set()
+    def collection(row):
+        refs = linked("collection",row.get("library_id"))
+        return refs | forms.get(row.get("form_oid"),set()) if row.get("proposal_only") else refs
+    by_form = defaultdict(set)
+    by_cdash = {}
+    by_report = defaultdict(set)
+    for row in artifacts.get("ecrf", []):
+        by_form[row.get("form_oid")].update(collection(row))
+    for row in artifacts.get("cdash", []):
+        by_cdash[row.get("id")] = collection(row)
+    def dmp_witnesses(row):
+        refs = linked("dmp",row.get("item_id"))
+        return refs.union(*(strings(typed.get((row.get("item_id"),oid),{}).get("evidence")) for oid in _ids(row)))
+    for row in artifacts.get("dmp", []):
+        if row.get("report_link_status")=="matched":
+            by_report[row.get("report_id")].update(dmp_witnesses(row))
+
+    def check(refs, allowed, family, rid, field):
+        for ref in sorted(strings(refs) - allowed):
+            code = ("CITATION_AUTHORITY_UNAVAILABLE" if library is None and not ref.startswith("/")
+                    else "UNSUPPORTED_CITATION")
+            issue(code,family,rid,pointer=ref,field=field)
+    for family in sorted(FAMILIES):
+        for row in artifacts.get(family, []):
+            rid=row.get("id")
+            local = set().union(*(sources.get(oid,set()) for oid in _ids(row)))
+            semantic = set().union(*(typed_source.get(oid,set()) for oid in _ids(row)))
+            catalogue = set()
+            if family in COLLECTION - {"collation"}:
+                catalogue = collection(row)
+                for hint in row.get("candidate_forms") or []:
+                    claimed=strings(hint.get("evidence"))
+                    matches=False
+                    for base,cell in form_records.get(hint.get("form_oid"),[]):
+                        if base and (claimed <= base or
+                                (cell and base <= claimed and claimed <= base | {cell})):
+                            matches=True
+                            break
+                    if not matches:
+                        check(hint.get("evidence"),set(),family,rid,"candidate_forms.evidence")
+                    check(hint.get("query_evidence"), local | semantic,family,rid,"candidate_forms.query_evidence")
+                    check(hint.get("query_support"), semantic,family,rid,"candidate_forms.query_support")
+                if row.get("proposal_only"):
+                    local = local | semantic
+            elif family=="dta":
+                catalogue=linked("vendor_tests",row.get("vendor_test_id"))
+            elif family=="dmp":
+                catalogue=dmp_witnesses(row)
+            elif family=="collation":
+                local = local | semantic
+                catalogue=by_form.get(row.get("form_oid"),set())
+            elif family=="reports":
+                catalogue=linked("reports",row.get("report_id")) | by_report.get(row.get("report_id"),set())
+            elif family=="sdtm":
+                local = local | semantic
+                catalogue=linked("sdtm",row.get("mapping_id")).union(*(by_cdash.get(x,set()) for x in row.get("source_row_ids") or []))
+            check(row.get("evidence"),local | catalogue,family,rid,"evidence")
+
+
+def verify(ledger: dict, artifacts: dict, library: dict | None = None, *, source_payload=None) -> dict:
     """Check draft consistency. ok=True never signifies approval, submission, or clinical validity."""
     issues, counts = [], {}
     covered = defaultdict(set)
@@ -267,8 +447,10 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None) -> dict:
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
                 if family == "collation" and "visits" in row:
                     _verify_slot(ob, row, issue)
-    _check_link_scopes(obligations, artifacts, library, issue)
-    _check_assertions(obligations, artifacts, library, issue)
+    typed = _typed_dmp_bindings(ledger, obligations, artifacts, library, issue)
+    _check_citations(obligations, artifacts, library, source_payload, issue, typed)
+    _check_link_scopes(obligations, artifacts, library, issue, typed)
+    _check_assertions(obligations, artifacts, library, issue, typed)
     _projection_checks(ledger, artifacts, library, issue)
     for note, scope in _warning_scopes(ledger):
         for oid in sorted(scope) or [None]:

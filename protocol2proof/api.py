@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Request
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
-from .service import compile_demo, StudyCatalog
+from .service import compile_demo, StudyCatalog, configured_crosswalk
 
 PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js"}
 
@@ -21,7 +21,7 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     # Deliberately disallow public-host access and cross-origin mutation. This is
     # a local review application, not an authenticated shared deployment.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost","127.0.0.1","testserver"])
-    catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"))
+    catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"),crosswalk_inputs=configured_crosswalk(os.environ))
 
     # A cached function may execute twice on a concurrent first miss. Two
     # independent in-memory stores would then disagree about decision history.
@@ -60,7 +60,10 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def studies(): return catalog.list()
 
     @app.get("/api/study")
-    def study_view(study:str="lantern",version:str="1"): return catalog.view(study,version)
+    def study_view(study:str="lantern",version:str="1"):
+        out=catalog.view(study,version)
+        assessed=catalog.crosswalk(study,version)
+        return {**out,"crosswalk":{k:assessed[k] for k in ("scope","counts","build_id","blockers")}}
 
     @app.get("/api/export")
     def export(study:str="lantern",version:str="1",mode:str="draft"):
@@ -68,7 +71,8 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         if mode!="draft":
             raise HTTPException(400,"Only draft export is supported.")
         compiled=catalog.view(study,version)
-        return Response(build_workbook(compiled,mode=mode),
+        history=workflow().history(catalog.build(study,version))
+        return Response(build_workbook(compiled,mode=mode,review_history=history),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition":f'attachment; filename="{export_filename(compiled)}"',"Cache-Control":"no-store"})
 
@@ -104,6 +108,17 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
             data.extend(chunk)
         try: return json.loads(data)
         except (ValueError,RecursionError): raise HTTPException(400,"Invalid JSON.")
+
+    @app.get("/api/crosswalk")
+    def crosswalk(study:str="lantern",version:str="1"):
+        return workflow().crosswalk_view(catalog.crosswalk(study,version))
+
+    @app.post("/api/crosswalk-review")
+    async def crosswalk_review(request:Request,study:str="lantern",version:str="1"):
+        body=await local_json(request)
+        if not isinstance(body,dict) or set(body)!={"build_id","review_key","reviewer","reason","attest"}:
+            raise HTTPException(400,"Expected a build-bound reviewer attestation.")
+        return workflow().attest_crosswalk(catalog.crosswalk(study,version),**body)
 
     @app.post("/api/decision")
     async def decision(request:Request,study:str="lantern",version:str="1"):

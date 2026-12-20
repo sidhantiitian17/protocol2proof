@@ -33,7 +33,7 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if']);
+const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
@@ -90,4 +90,29 @@ export function warningSummary(data){
    }
  }
  return {count:supplied?entries.size:null,supplied,entries:[...entries.values()]};
+}
+
+export function reviewReadiness(data){
+ const rec=data?.reconciliation??{}, binding=data?.source_binding??{}, rd=data?.readiness??{};
+ const issues=Array.isArray(rec.issues)?rec.issues:[];
+ const conflict=binding.scope==='conflicting_companion'||issues.some(i=>['IDENTITY_MISMATCH','IDENTITY_UNVERIFIED'].includes(i?.code));
+ const status=rec.readiness??rec.status;
+ const structure=data?.verification?.ok;
+ return {structure:structure===true?'Passed structural checks only':structure===false?'Structural issues found':'Not supplied',
+  coverage:conflict?'Not evaluated: companion identity conflict':!status||status==='not_provided'?'Not supplied':status==='schedule_cells_match'?'Evaluated schedule cells match; narrative not validated':'Review required: '+String(status),
+  clinical:'Not clinically validated',unresolved:Number.isInteger(rd.unresolved_rows)?rd.unresolved_rows:null,
+  blockers:[...new Set([...(Array.isArray(rd.blockers)?rd.blockers:[]),...(Array.isArray(binding.blockers)?binding.blockers:[]),...issues.map(i=>i?.code).filter(Boolean)])]};
+}
+export function draftStateLabel(row){
+ if(row.state==='accepted'&&(!Array.isArray(row.blockers)||row.blockers.length))return 'Blocked draft · prior local decision exists';
+ return ({accepted:'Locally accepted draft',pending:'Pending draft',stale:'Stale draft decision',rejected:'Locally rejected draft',reclassified:'Locally reclassified draft'})[row.state]??'State not supplied';
+}
+
+export function canAttestCrosswalk(r){
+ return r?.state==='evidence_checked'&&r.review_status==='evidence_checked'&&!r.local_attestation&&typeof r.review_key==='string'&&!!r.review_key.trim();
+}
+export function crosswalkAttestation(build,row,reviewer,reason){
+ if(typeof build!=='string'||!build.trim()||!canAttestCrosswalk(row)||!reviewer?.trim()||!reason?.trim())
+   throw Error('Select an evidence-checked mapping and supply a reviewer and reason.');
+ return {build_id:build,review_key:row.review_key,reviewer:reviewer.trim(),reason:reason.trim(),attest:true};
 }

@@ -31,7 +31,8 @@ def _hash(value):
 def _envelope(build):
     return {"ledger": build.get("ledger", build.get("study", {})),
             "artifacts": {k:build["artifacts"].get(k, []) for k in sorted(FAMILIES)},
-            "library": build.get("library", {}), "dependencies": build.get("dependencies", {})}
+            "library": build.get("library", {}), "dependencies": build.get("dependencies", {}),
+            "source_binding":build.get("source_binding",{})}
 
 
 def _projection_inputs(env, family, row):
@@ -65,6 +66,8 @@ def _assess(env, env_hash):
             blockers = {i["code"] for i in issues if
                         (i["family"] == family and i["row_id"] == rid) or
                         (i["obligation_id"] in r.get("obligation_ids", []) and i["family"] in (None, family))}
+            source_binding=env.get("source_binding",{})
+            blockers.update(source_binding.get("blockers", []))
             if r.get("review_state") != "pending":
                 blockers.add("NOT_A_GENERATED_DRAFT")
             try:
@@ -74,6 +77,10 @@ def _assess(env, env_hash):
             except ValueError:
                 blockers.add("UNRESOLVED_OR_MISSING_DEPENDENCY")
                 deps = {"inputs": env_hash}  # a rejected unknown cannot carry on uncertainty
+            # Private packets retain byte-level identity. For pure synthetic USDM
+            # demos, unchanged obligations may still carry across versioned builds.
+            if source_binding.get("protocol_hash_basis")=="original_bytes":
+                deps["private_source_binding"]=source_binding
             binding = _hash({"study_id": env["ledger"].get("study_id"), "family": family, "row":r,
                              "dependencies":deps, "blockers":sorted(blockers)})
             rows[family,rid] = {"family":family, "row_id":rid, "persona":PERSONA[family],
@@ -91,6 +98,34 @@ class ReviewStore:
             seq INTEGER PRIMARY KEY, build_id TEXT NOT NULL, family TEXT NOT NULL, row_id TEXT NOT NULL,
             reviewer TEXT NOT NULL, reason TEXT NOT NULL, decision TEXT NOT NULL, classification TEXT,
             binding TEXT NOT NULL, carried_from TEXT, UNIQUE(build_id,family,row_id,binding,carried_from))""")
+
+        self._db.execute("""CREATE TABLE IF NOT EXISTS crosswalk_attestations (
+            build_id TEXT NOT NULL, review_key TEXT NOT NULL, reviewer TEXT NOT NULL, reason TEXT NOT NULL,
+            PRIMARY KEY(build_id,review_key))""")
+
+    def crosswalk_view(self, assessed):
+        with self._lock:
+            events = {r["review_key"]:dict(r) for r in self._db.execute(
+                "SELECT * FROM crosswalk_attestations WHERE build_id=?", (assessed["build_id"],))}
+        return {**assessed, "rows":[{**r, "local_attestation":events.get(r["review_key"]),
+                "review_status":"sme_accepted_local_attestation" if r["review_key"] in events else r["state"]}
+                for r in assessed["rows"]], "authenticated":False, "draft_only":True}
+
+    def attest_crosswalk(self, assessed, *, build_id,review_key,reviewer,reason,attest):
+        if not all(isinstance(v,str) and 0<len(v.strip())<=2048 for v in (build_id,review_key,reviewer,reason)) or attest is not True:
+            raise WorkflowError("EXPLICIT_ATTRIBUTED_ATTESTATION_REQUIRED")
+        if build_id!=assessed["build_id"]: raise WorkflowError("STALE_BUILD")
+        row=next((r for r in assessed["rows"] if r["review_key"]==review_key),None)
+        if not row or row["state"]!="evidence_checked" or assessed.get("blockers"):
+            raise WorkflowError("BLOCKED_EVIDENCE")
+        with self._transaction():
+            try:
+                self._db.execute("INSERT INTO crosswalk_attestations VALUES(?,?,?,?)",
+                                 (build_id,review_key,reviewer.strip(),reason.strip()))
+            except sqlite3.IntegrityError as exc:
+                raise WorkflowError("DUPLICATE_DECISION") from exc
+        return {"review_status":"sme_accepted_local_attestation","authenticated":False,"draft_only":True,
+                "review_key":review_key,"build_id":build_id}
 
     def close(self):
         with self._lock:
@@ -140,7 +175,7 @@ class ReviewStore:
             current = self._latest(bid)
             stale = {k:self._stale_marker(event) for k,event in current.items()}
         rows = [self._display(r, current.get(k), stale.get(k)) for k,r in _assess(env, bid).items()]
-        return {"build_id": bid, "draft_only": True, "personas": sorted({r["persona"] for r in rows}),
+        return {"build_id": bid, "draft_only": True, "source_binding":env["source_binding"], "personas": sorted({r["persona"] for r in rows}),
                 "rows": [r for r in rows if persona is None or r["persona"] == persona]}
 
     @contextmanager

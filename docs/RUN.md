@@ -104,3 +104,33 @@ source pointers remain, with a separate `hypothetical:` marker denoting the
 assumption. Inspect changed visit checks, affected rows/teams, unchanged row
 count, and affected existing decisions. It does not edit the source, update
 M11, save the preview, invalidate real decisions, or carry approvals forward.
+
+### Crosswalk evidence and attributed local review
+
+`GET /api/crosswalk?study=lantern&version=1` evaluates the included synthetic
+source package against a separate pinned source registry. The response distinguishes
+unresolved, ambiguous, documented-no-map and evidence-checked chains. It returns
+citations and digests, **not** clinical approval or auto-generated production mappings.
+No bundled authority package is assumed for other versions.
+
+A local operator can set **both** `P2P_CROSSWALK_PACKAGE` and
+`P2P_CROSSWALK_REGISTRY` to **separate local JSON files** before starting the
+server. The first file follows `protocol2proof.crosswalk.v1`; the second is a
+source-ID object with independently chosen `kind`, `authority`, `revision`,
+`sha256`, `synthetic` boolean and `data_utf8` (exact UTF-8 source document as a JSON
+string). Exactly five bounded sources are required. The operator is responsible
+for the provenance of those trust anchors and any applicable licenses.
+Do not commit private package/registry files. There is no HTTP upload.
+
+`POST /api/crosswalk-review` takes explicit boolean `attest`, `build_id`,
+`review_key`, `reviewer`, and `reason`. Only a checked chain without a conflicting
+companion can receive this local record. It is not an authenticated SME signature,
+is separate from ordinary draft decisions and never carries to another crosswalk
+build. Draft XLSX downloads from the API include only the selected build's ordinary
+local decision history; CLI exports do not query the review database.
+
+Private review build identity includes the original protocol JSON byte digest,
+the original companion DOCX byte digest (if present) and the digest of its
+reconciliation result. A different source snapshot needs new private review.
+Missing/inconclusive companions limit work to USDM-only drafts. Wrong or
+unverified companion identity and conflicting schedule cells block acceptance.

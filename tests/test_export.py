@@ -38,7 +38,7 @@ class ReviewWorkbook(unittest.TestCase):
         self.assertEqual(("DEMO-17","2","draft"),tuple(manifest[k] for k in ("study_id","version","mode")))
         self.assertIn("not",manifest["approval_notice"].lower())
         self.assertIn("prototype",manifest["template"].lower())
-        self.assertEqual(0,manifest["rows:ecrf"])
+        self.assertIsNone(manifest["rows:ecrf"])
         self.assertEqual(1,manifest["rows:dta"])
         self.assertEqual([],rows(b["eCRF"]))
         rec,=rows(b["DTA"])

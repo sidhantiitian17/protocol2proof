@@ -1,5 +1,7 @@
 """Local pipeline orchestration. An evidence issue is data, not a passing result."""
 import json
+from hashlib import sha256
+from inspect import signature
 import re
 from functools import lru_cache, partial
 from pathlib import Path
@@ -20,17 +22,20 @@ class Stages:
     compare: Callable
 
 
-def _production_stages(library):
+def _production_stages(library, source_payload=None):
     from .ingest import load_protocol
     from .collection import build_collection
     from .downstream import build_downstream
     from .review import verify, compare
-    return Stages(load_protocol, build_collection, build_downstream, partial(verify, library=library), compare)
+    kwargs = {"library":library}
+    if source_payload is not None and "source_payload" in signature(verify).parameters:
+        kwargs["source_payload"] = source_payload
+    return Stages(load_protocol, build_collection, build_downstream, partial(verify, **kwargs), compare)
 
 
 def compile_study(payload, library, *, stages=None):
     """Compile one nested protocol using a normalized local library, never issue approvals."""
-    ops = stages or _production_stages(library)
+    ops = stages or _production_stages(library, payload)
     return _compile_ledger(ops.ingest(payload), library, ops)
 
 
@@ -64,6 +69,7 @@ def _draft_readiness(compiled):
         blockers.append("M11_NOT_PROVIDED" if m11 == "not_provided" else "M11_COVERAGE_REQUIRES_REVIEW")
     if compiled["artifacts"].get("warnings"):
         blockers.append("GENERATION_WARNINGS")
+    blockers.extend(compiled.get("source_binding",{}).get("blockers",[]))
     if compiled.get("library_diagnostics"):
         blockers.append("LIBRARY_DIAGNOSTICS")
     return {"status":"draft_review_required", "structural_ok":bool(compiled["verification"].get("ok")),
@@ -76,9 +82,9 @@ def _draft_readiness(compiled):
 def compile_demo(version=1, *, stages=None):
     library = demo.library()
     ops = stages or _production_stages(library)
-    result = compile_study(demo.protocol(version), library, stages=ops)
+    result = compile_study(demo.protocol(version), library, stages=stages)
     if version == 2:
-        prior = compile_study(demo.protocol(1), library, stages=ops)
+        prior = compile_study(demo.protocol(1), library, stages=stages)
         def envelope(r):
             return {"ledger":r["study"], "artifacts":{k:r["artifacts"][k] for k in FAMILIES}}
         result["comparison"] = ops.compare(envelope(prior), envelope(result))
@@ -88,6 +94,45 @@ def compile_demo(version=1, *, stages=None):
 _PREFIX = "Protocols/Protocols/NEST3.0_Digital_Protocols/"
 _SOURCE = re.compile(r"([A-Z]{2,12}-[0-9]{2,8})_USDM_v4_Protocol_V([0-9]+\.[0-9]+)((?:_Amendment[0-9]+)?)\.json")
 _MAX_MEMBER = 32 * 1024 * 1024
+
+
+def configured_crosswalk(environ):
+    """Operator-only inputs: package pins are checked against a separately selected registry.
+
+    Registry supplies inline UTF-8 JSON documents. It cannot name files/URLs for
+    the process to follow. No HTTP endpoint can install a new trust source.
+    """
+    pkg, registry = (environ.get(k) for k in ("P2P_CROSSWALK_PACKAGE","P2P_CROSSWALK_REGISTRY"))
+    if not pkg and not registry: return {}
+    if not pkg or not registry: raise ValueError("Configure both crosswalk package and registry")
+    p, r = Path(pkg), Path(registry)
+    if p.resolve()==r.resolve(): raise ValueError("Use separate operator package and registry files")
+    def read(path,cap):
+        if path.suffix.lower()!=".json" or path.is_symlink() or not path.is_file():
+            raise ValueError("Expected a local JSON file")
+        with path.open("rb") as stream: raw=stream.read(cap+1)
+        if len(raw)>cap: raise ValueError("Operator JSON exceeds size limit")
+        def unique(pairs):
+            obj={}
+            for k,v in pairs:
+                if k in obj: raise ValueError("Ambiguous duplicate property in operator JSON")
+                obj[k]=v
+            return obj
+        obj=json.loads(raw,object_pairs_hook=unique)
+        if not isinstance(obj,dict): raise ValueError("Expected JSON object")
+        return obj
+    package, entries=read(p,128*1024),read(r,32*1024*1024)
+    ident=package.get("study_id"),package.get("version")
+    if not all(isinstance(k,str) and k.strip() for k in ident) or len(entries)!=5:
+        raise ValueError("Incomplete operator crosswalk configuration")
+    pinned={}
+    for key, entry in entries.items():
+        if not isinstance(entry,dict) or not isinstance(entry.get("data_utf8"),str) or "data" in entry:
+            raise ValueError("Registry entries need inline data_utf8")
+        raw=entry["data_utf8"].encode()
+        if len(raw)>4*1024*1024: raise ValueError("Crosswalk source exceeds limit")
+        pinned[key]={**{k:v for k,v in entry.items() if k!="data_utf8"},"data":raw}
+    return {ident:(package,pinned)}
 
 
 def _library_from_zip(path):
@@ -102,7 +147,7 @@ def _reconcile_docx(raw, ledger):
 
 def _envelope(result, library):
     return {"ledger":result["study"], "artifacts":{k:result["artifacts"][k] for k in FAMILIES},
-            "library":library}
+            "library":library,"source_binding":result.get("source_binding",{})}
 
 
 def _version_sort(v):
@@ -115,11 +160,13 @@ class StudyCatalog:
     No client file paths, arbitrary archive member reads, archive extraction, or remote URLs.
     Restart the server after replacing the operator's kit.
     """
-    def __init__(self, kit=None, *, library_reader=_library_from_zip, reconciler=_reconcile_docx):
+    def __init__(self, kit=None, *, library_reader=_library_from_zip, reconciler=_reconcile_docx, crosswalk_inputs=None):
         self._kit = Path(kit) if kit else None
         self._library_reader, self._reconcile = library_reader, reconciler
         self._members = {}
         self._private_library = None
+        self._crosswalk_inputs = crosswalk_inputs or {}
+        self._crosswalk_cache = lru_cache(maxsize=12)(self._evaluate_crosswalk)
         if self._kit:
             self._identity=self._signature()
             with ZipFile(self._kit) as archive:
@@ -161,9 +208,9 @@ class StudyCatalog:
 
     def _read_inputs(self, study, version):
         if study=="lantern" and version in {"1","2"}:
-            return demo.protocol(int(version)),demo.library(),None
+            return demo.protocol(int(version)),demo.library(),None,None
         if study=="orbit" and version=="1":
-            return demo.other_protocol(),demo.library(),None
+            return demo.other_protocol(),demo.library(),None,None
         names=self._members[study,version]
         with ZipFile(self._kit) as archive:
             def read(name):
@@ -175,19 +222,29 @@ class StudyCatalog:
                     raw=f.read(_MAX_MEMBER+1)
                 if len(raw)>_MAX_MEMBER: raise ValueError("Protocol member exceeds limit")
                 return raw
-            payload, doc = json.loads(read(names[0])),read(names[1])
+            raw,doc=read(names[0]),read(names[1])
+            payload=json.loads(raw)
         if self._private_library is None:
             self._private_library=self._library_reader(self._kit)
         self._unchanged()
-        return payload,self._private_library,doc
+        return payload,self._private_library,doc,sha256(raw).hexdigest()
 
     def _compile(self,study,version):
-        payload,library,doc=self._inputs(study,version)
+        payload,library,doc,raw_sha=self._inputs(study,version)
         out=compile_study(payload,library)
         if (study,version) in self._members and (str(out["study"]["study_id"])!=study or
             str(out["study"]["version"])!=version):
             raise ValueError("Private filename does not match the study identity inside it")
         out["reconciliation"] = self._reconcile(doc,out["study"]) if doc else {"status":"not_provided"}
+        recon=out["reconciliation"]
+        digest=lambda obj:sha256(json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        severe={"IDENTITY_MISMATCH","IDENTITY_UNVERIFIED","MISSING_IN_LEDGER","EXTRA_IN_LEDGER"}
+        blockers=sorted({i["code"] for i in recon.get("issues",[]) if i.get("code") in severe})
+        scope="conflicting_companion" if blockers else ("protocol_and_m11_draft" if doc and recon.get("readiness")=="schedule_cells_match" else "usdm_only_draft")
+        out["source_binding"]={"protocol_sha256":raw_sha or digest(payload),
+            "protocol_hash_basis":"original_bytes" if raw_sha else "canonical_synthetic_json",
+            "companion_sha256":sha256(doc).hexdigest() if doc else None,"reconciliation_sha256":digest(recon),
+            "scope":scope,"blockers":blockers}
         out["library_diagnostics"]=library.get("diagnostics",[])
         out["readiness"] = _draft_readiness(out)
         return out
@@ -203,6 +260,32 @@ class StudyCatalog:
     def build(self,study,version):
         self._unchanged()
         return _envelope(self._compiled(study,version),self._inputs(study,version)[1])
+
+    def crosswalk(self, study, version):
+        self._unchanged()
+        return self._crosswalk_cache(study, version)
+
+    def _evaluate_crosswalk(self, study, version):
+        build = self.build(study, version)
+        ledger = build["ledger"]
+        key = ledger["study_id"], ledger["version"]
+        if key in self._crosswalk_inputs:
+            package, registry = self._crosswalk_inputs[key]
+        elif study=="lantern" and version=="1":
+            from .crosswalk import synthetic_crosswalk
+            package, registry = synthetic_crosswalk()
+        else:
+            return {"scope":"not_configured", "counts":{}, "rows":[], "build_id":None, "blockers":[]}
+        from .crosswalk import evaluate_crosswalk
+        evaluated=evaluate_crosswalk(ledger,package,registry)
+        # Never mix acquisition candidates or status flags into generated / approved artifacts.
+        public={k:v for k,v in evaluated.items() if k!="library"}
+        def digest(v):
+            return sha256(json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        bid=digest({"design":build,"package":package,"evaluation":public})
+        return {**public,"scope":"synthetic_example" if public["synthetic"] else "operator_pinned",
+                "blockers":build["source_binding"].get("blockers", []),"build_id":bid,
+                "rows":[{**row,"review_key":digest([bid,row])} for row in public["rows"]]}
 
     def compare(self,study,version,other_study,other_version):
         from .review import compare
@@ -239,7 +322,7 @@ if __name__ == "__main__":
     parser.add_argument("--list",action="store_true")
     parser.add_argument("--xlsx",type=Path,help="Write draft-only 8-sheet workbook")
     args=parser.parse_args()
-    catalog=StudyCatalog(os.environ.get("P2P_LOCAL_KIT"))
+    catalog=StudyCatalog(os.environ.get("P2P_LOCAL_KIT"),crosswalk_inputs=configured_crosswalk(os.environ))
     selected=("lantern",str(args.demo)) if args.demo else (args.study,args.version)
     if args.list:
         print(json.dumps(catalog.list(),indent=2))

@@ -8,6 +8,8 @@ import re
 from collections import Counter, defaultdict
 from urllib.parse import quote
 
+from .dmp_scope import resolve_link, threshold_context
+
 
 def _tokens(value):
     return [x for x in (value or []) if isinstance(x, str) and x.strip()] if isinstance(value, list) else []
@@ -42,7 +44,9 @@ VISIT_SCOPE = ("activity_id", "concept_id", "encounter_id", "visit_label", "targ
 
 
 def _grounded(candidate, obligation):
-    return bool(_tokens(obligation.get("evidence")) and _tokens(candidate.get("evidence"))
+    return bool(("crosswalk_obligation_id" not in candidate or
+                 candidate["crosswalk_obligation_id"] == obligation.get("id") and bool(obligation.get("id")))
+                and _tokens(obligation.get("evidence")) and _tokens(candidate.get("evidence"))
                 and _compatible(candidate, obligation, VISIT_SCOPE))
 
 
@@ -93,10 +97,18 @@ def evaluate_visit_window(check, actual_day):
     return lo <= actual_day <= hi if all(type(x) is int for x in (lo, hi, actual_day)) else None
 
 
-def _management(o, lib, out, linked):
-    proposals = [c for c in lib.get("dmp", []) if c.get("id") and _key(c.get("concept"))
-                 and _key(c["concept"]) == _key(o.get("concept"))]
-    for c in proposals or [{}]:
+def _management(o, lib, out, linked, study_id, version):
+    proposals = []
+    for item in lib.get("dmp", []):
+        if "applicability_links" in item:
+            link = resolve_link(item, o, study_id, version)
+            if not link or not _grounded(item,o) or not _compatible(item,o,("specimen","source","domain","unit","test_code")):
+                continue
+            proposals.append((item,link))
+        elif _key(item.get("concept")) and _key(item["concept"]) == _key(o.get("concept")):
+            # Legacy normalized catalogues explicitly bind concept; no inference from item prose.
+            proposals.append((item,None))
+    for c, link in proposals or [({},None)]:
         rid = c.get("report_id")   # An ItemID is never a fallback ReportID.
         matches = [r for r in lib.get("reports", []) if rid and r.get("id") == rid
                    and _grounded(r, o) and _compatible(r, o, ("unit","source","domain","specimen","test_code"))
@@ -107,7 +119,8 @@ def _management(o, lib, out, linked):
         applicable = _grounded(c, o) and _compatible(
             c, o, ("specimen", "source", "domain", "unit", "test_code")
         )
-        valid_limit = applicable and numeric and bool(unit)
+        context = threshold_context(c) if link else None
+        valid_limit = applicable and numeric and bool(unit) and (not link or context is not None)
         # A threshold is optional for some DMP items. Malformed asserted limits
         # are not equivalent to absent limits; exports must not promote the link.
         report_match = len(matches) == 1 and applicable and (threshold is None or valid_limit)
@@ -117,6 +130,15 @@ def _management(o, lib, out, linked):
                    report_link_status="unlinked" if not rid else "matched" if report_match else "unresolved",
                    review_reason="Confirm catalogued limit and study applicability." if valid_limit else
                    "No evidenced applicable limit. No threshold proposed.")
+        if link:
+            row["applicability_basis"] = link["basis"]
+            row["applicability_evidence"] = list(link["evidence"])
+            row["evidence"] = list(dict.fromkeys(row["evidence"] + link["evidence"]))
+            row["threshold_context"] = context if valid_limit else None
+            if not rid:
+                row["report_link_status"] = "not_required" if link.get("null_report_reason") == "not_required" else "unspecified"
+            if not valid_limit:
+                row["review_reason"] = "Study item linked by explicit evidence; no executable threshold proposed."
         if c.get("id"):
             row["id"] += ":" + quote(str(c["id"]), safe="")
         out["dmp"].append(row)
@@ -173,7 +195,7 @@ def build_downstream(ledger: dict, collection: dict, library: dict) -> dict:
         if _key(o.get("route")) in {"vendor", "both"}:
             out["dta"].append(_vendor(o, library))
         out["edit_checks"].append(_check(o))
-        _management(o, library, out, linked)
+        _management(o, library, out, linked, ledger.get("study_id"), ledger.get("version"))
         out["sdtm"].append(_mapping(o, by_source[o["id"]], library))
     out["reports"] = list(linked.values())
     if out["sdtm"]:

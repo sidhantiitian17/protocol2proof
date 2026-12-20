@@ -8,6 +8,7 @@ import re
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 SHEETS = {
     "eCRF_Specification": {"Forms": ("FormOID", "FormName"), "Fields": ("FormOID", "FieldOID")},
@@ -109,6 +110,10 @@ def _read_workbook(raw, name, wanted, diagnostics):
                 if number > 12000 or len(values)>64:
                     raise ValueError("Worksheet size limit exceeded")
                 row = {h: v for h, v in zip(header, values) if h and v is not None}
+                if row and title=="Fields":
+                    raw_headers={"Data Type":"data_type_raw","Codelist/Unit":"codelist_unit_raw"}
+                    row["_field_metadata_evidence"]={raw_headers[h]:f"{name}#{title}!{get_column_letter(col)}{number}"
+                        for col,h in enumerate(header,1) if h in raw_headers and h in row}
                 if row:
                     yield title, row, f"{name}#{title}!{number}"
     finally:
@@ -153,6 +158,8 @@ def _normalize(inputs):
             refs.append(aliases[0][1])
         out["collection"].append(dict(id=f"{oid}.{fid}",form_oid=oid,field_oid=fid,
             concept=label,question=question,route="EDC",domain=dom,specimen=None,unit=None,test_code=None,
+            data_type_raw=r.get("Data Type"),codelist_unit_raw=r.get("Codelist/Unit"),
+            field_metadata_evidence=r.get("_field_metadata_evidence",{}),
             form_name=f.get("FormName"),form_description=f.get("Description"),
             form_keywords=f.get("Keywords"),form_domain=f.get("Primary SDTM Domain"),
             cdash_variable=var,sdtm_target=qualified, library_level=r.get("LibraryLevel") or f.get("LibraryLevel"),

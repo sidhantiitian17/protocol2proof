@@ -1,5 +1,5 @@
 import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
-import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,warningSummary} from './logic.js';
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,warningSummary,reviewReadiness} from './logic.js';
 const $=id=>document.getElementById(id);
 const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 let data=null,selected=null,family='ecrf',seq=0;
@@ -42,7 +42,10 @@ function disclosure(title,summary,value){const d=make('details'),s=make('summary
 function checks(){
  const c=$('checks');c.replaceChildren();
  const v=data?.verification,delta=data?.comparison;
- c.append(disclosure('Integrity checks',v?.ok===true?'Verified for this build':v?.ok===false?'Issues reported':'Not supplied',v));
+ const r=reviewReadiness(data);
+ const unresolved=r.unresolved===null?'unresolved count not supplied':r.unresolved+' unresolved draft rows';
+ c.append(disclosure('Draft readiness',r.clinical+' · '+unresolved,{status:data?.readiness?.status??'Not supplied',unresolved_draft_rows:r.unresolved,hold_reasons:r.blockers,source_binding:data?.source_binding??'Not supplied',m11_coverage:r.coverage}));
+ c.append(disclosure('Structural and evidence checks',r.structure,v));
  const changed=Array.isArray(delta?.modified)?delta.modified.length:null;
  const impact=disclosure('Amendment impact',changed!==null?changed+' modified · inspect change list':(data&&$('version').value==='1'?'Original · no prior version':'Not supplied'),null);
  if(actual(delta)){

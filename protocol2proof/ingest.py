@@ -45,17 +45,67 @@ def _ext(obj, name):
     return matches[0] if len(matches) == 1 else None
 
 
+# Controlled noun phrases may describe who enters EDC data. Free prose, policy changes,
+# unrecognized roles and any unparsed residue must not turn into a destination.
+_ROLE = (r"(?:(?:local|site|trained|accredited|blinded|occupational|physical|speech and language) )*"
+         r"(?:rater|reader|technician|clinician|investigator|physiotherapist|therapist|dietitian|microscopist)s?")
+_SPECIALTY = r"(?:internal|nuclear|general|emergency|family) medicine"
+_LOCAL = r"local(?: (?:read|[a-z]+(?: laboratory)? report|ophthalmologist|radiology|neurophysiology|point-of-care test))?"
+_REPORT = r"(?:accredited|local) (?:genetic|pathology|histology|clinical) laboratory report"
+_DESCRIPTOR = rf"(?:{_ROLE}|{_SPECIALTY}|{_LOCAL}|{_REPORT}|site-administered|participant-completed(?: tablet)?|participant device, site entry)"
+_EDC_ATOM = re.compile(rf"edc(?:\s*\({_DESCRIPTOR}(?: / {_DESCRIPTOR})*\))?")
+_VENDOR_ATOM = re.compile(r"(?:external vendor|vendor|external|irt|(?:central|external|regional reference|reference|genotyping|immunology|core echocardiography|central dosimetry core) laborator(?:y|ies)|central over-read|clinical events committee|bicr)(?: \(external\))?")
+
+
+def _route_atom(value):
+    if _EDC_ATOM.fullmatch(value):
+        return "EDC"
+    if _VENDOR_ATOM.fullmatch(value):
+        return "vendor"
+    return None
+
+
 def _route(source):
+    """Recognize complete, affirmative declarations. Unparsed prose stays visible for human review."""
     if not isinstance(source, str):
         return "unknown"
-    edc = re.search(r"\bEDC\b", source, re.I)
-    vendor = re.search(r"\b(vendor|external|IRT|central laboratory|central over-read)\b",
-                       source, re.I)
-    if (edc or vendor) and re.search(r":|\b(if|unless|except|either|or|not|no|without|excluding|excluded|never|neither|nor)\b", source, re.I):
+    text = " ".join(source.casefold().split())
+    if text in {"site / edc", "edc / local laboratory"}:
+        return "EDC"
+    contrasted = re.split(r" (?:instead of|rather than) ",text)
+    if len(contrasted) == 2:
+        left,right = map(_route_atom,contrasted)
+        return left if left and right and left != right else "unknown"
+    parts = re.split(r"\s*(?:[;/+]|\band\b)\s*(?![^()]*\))",text)
+    routes = {_route_atom(part) for part in parts}
+    if None in routes or not routes:
         return "unknown"
-    if vendor and not edc and re.search(r"\b(site|local)\b", source, re.I):
-        return "unknown"
-    return "both" if edc and vendor else "EDC" if edc else "vendor" if vendor else "unknown"
+    return "both" if len(routes) == 2 else routes.pop()
+
+
+def _routed_specimen(source, specimen):
+    """Bounded '<qualifier>: <route>' list. Match only the protocol's entire explicit specimen."""
+    if not isinstance(source,str) or not isinstance(specimen,str) or ":" not in source:
+        return None
+    clauses={}
+    for clause in source.split(";"):
+        parts=clause.split(":")
+        if len(parts)!=2:
+            return None
+        key=" ".join(parts[0].casefold().split())
+        route=_route(parts[1]); raw_label=parts[0].strip()
+        if (key in clauses or not re.fullmatch(r"[A-Za-z][A-Za-z -]{0,48}",raw_label) or
+                route=="unknown"):
+            return None
+        clauses[key]=route
+    return clauses.get(" ".join(specimen.casefold().split()))
+
+
+def _extension_ref(obj,key,parent):
+    for i,a in enumerate(obj.get("extensionAttributes",[])):
+        if a.get("url") == f"https://nest3.0/usdm-ext/{key}":
+            return f"{parent}/extensionAttributes/{i}/valueString"
+    return None
 
 
 def _integer(value):
@@ -69,6 +119,39 @@ def _identity(*keys):
 
 def _label(obj):
     return obj.get("label") or obj.get("name")
+
+
+def _source_code(obj, pointer):
+    """Identity is always namespaced; placeholder codes are retained but never usable for joins."""
+    if not isinstance(obj, dict):
+        return None
+    if "standardCode" in obj:
+        return _source_code(obj["standardCode"], pointer + "/standardCode")
+    code, system = obj.get("code"), obj.get("codeSystem")
+    if not isinstance(code, str):
+        return None
+    return dict(code=code, system=system, version=obj.get("codeSystemVersion"), label=obj.get("decode"),
+                usable=bool(isinstance(system,str) and system.strip() and
+                            code.strip().casefold() not in {"","c17649","unknown","unk","n/a"}),
+                evidence=[pointer])
+
+
+def _concept_metadata(concept, cp):
+    synonyms = concept.get("synonyms", [])
+    if not isinstance(synonyms, list):
+        raise ValueError(f"{cp}/synonyms: expected array")
+    aliases=[dict(label=syn,evidence=[f"{cp}/synonyms/{i}"]) for i,syn in enumerate(synonyms)
+             if isinstance(syn,str) and syn.strip()]
+    properties=[]
+    for prop, ptr in _items(concept,"properties",cp):
+        responses=[dict(name=r.get("name"),label=r.get("label"),enabled=r.get("isEnabled"),
+                        code=_source_code(r.get("code"), rp+"/code"),evidence=[rp])
+                   for r,rp in _items(prop,"responseCodes",ptr)]
+        properties.append(dict(id=prop.get("id"),name=prop.get("name"),label=prop.get("label"),
+                        datatype=prop.get("datatype"),required=prop.get("isRequired"),enabled=prop.get("isEnabled"),
+                        code=_source_code(prop.get("code"),ptr+"/code"),response_codes=responses,evidence=[ptr]))
+    return dict(concept_synonyms=aliases,concept_properties=properties,
+                concept_code=_source_code(concept.get("code"),f"{cp}/code"))
 
 
 def _duration(value):
@@ -149,6 +232,7 @@ def load_protocol(payload: dict) -> dict:
     if not study_id or not version_id:
         raise ValueError("study identifier and versionIdentifier are required")
     concepts = _index(version, "biomedicalConcepts", vp)
+    metadata = {cid: _concept_metadata(obj, path) for cid,(obj,path) in concepts.items()}
     conditions = [(c, p, _refs(c, "appliesToIds", p))
                   for c, p in _index(version, "conditions", vp).values()]
     linked_targets = set()
@@ -162,21 +246,30 @@ def load_protocol(payload: dict) -> dict:
             if not ap:
                 warnings.append(f"{ip}: unresolved activity {aid}")
             source = _ext(act, "dataSource")
-            route = _route(source)
-            if route == "unknown":
-                warnings.append(f"{ap or ip}: unknown route; needs source review")
+            default_route = _route(source)
             for cid in _refs(act, "biomedicalConceptIds", ap) or [None]:
                 concept, cp = concepts.get(cid, ({}, None))
                 if cid and not cp:
                     warnings.append(f"{ap}: unresolved biomedical concept {cid}")
+                specimen=_ext(concept,"specimen")
+                scoped_route=_routed_specimen(source,specimen) if default_route=="unknown" else None
+                route=scoped_route or default_route
+                route_refs=[ref for ref in [_extension_ref(act,"dataSource",ap),
+                           _extension_ref(concept,"specimen",cp) if scoped_route else None] if ref]
+                if route=="unknown":
+                    warnings.append(f"{cp or ap or ip}: unknown route; needs source review")
                 targets = {aid, eid, instance_id, cid} - {None}
                 linked_targets.update(targets)
                 linked = [(c, p) for c, p, ref_ids in conditions if targets.intersection(ref_ids)]
                 rows.append(dict(
                     id=_identity(study_id, design_id, timeline_id, instance_id, aid, cid),
+                    design_id=design_id,timeline_id=timeline_id,instance_id=instance_id,
+                    condition_scopes=[dict(id=c.get("id"),text=c.get("text"),applies_to=list(c.get("appliesToIds") or []),
+                                           context_ids=_refs(c,"contextIds",p),evidence=[p]) for c,p in linked],
+                    **metadata.get(cid,dict(concept_synonyms=[],concept_code=None,concept_properties=[])),
                     activity_id=aid, activity_name=_label(act), concept_id=cid,
                     concept=_label(concept) if cid else _label(act),
-                    description=act.get("description"), source=source, route=route,
+                    description=act.get("description"), source=source, route=route, route_evidence=route_refs,
                     encounter_id=eid, visit_label=_label(enc),
                     target_day=timing[0], window_before=timing[1], window_after=timing[2],
                     timing_description=enc.get("description"),

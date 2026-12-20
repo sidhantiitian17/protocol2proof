@@ -1,7 +1,8 @@
 """Evidence-linked collection proposals; never auto-approve or convert values."""
 
 import re
-from .candidates import make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions
+from .candidates import (make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions,
+                         sourced_aliases, property_signatures, typed_form_support)
 from functools import lru_cache
 from hashlib import sha256
 from json import dumps
@@ -40,6 +41,8 @@ def _match(ob, items):
         return None, None, [], "Missing collection-library evidence"
     matches, incomplete, conflicts = [], [], []
     for item in items:
+        if "crosswalk_obligation_id" in item and item["crosswalk_obligation_id"] != ob["id"]:
+            continue
         if _code(item.get("concept")) != concept:
             continue
         route = _label(item.get("route"))
@@ -130,6 +133,8 @@ def _words(value):
 
 
 def _compatible_proposal(ob, c):
+    if "crosswalk_obligation_id" in c and c["crosswalk_obligation_id"] != ob["id"]:
+        return False
     if (_label(c.get("route")) not in {"edc", "both"} or not c.get("form_oid")
             or not c.get("form_name") or not _evidence(c)):
         return False
@@ -154,16 +159,27 @@ def _form_proposals(ob, items, index):
     text = _words(ob.get("description"))
     if not direct or not _evidence(ob) or excluded_activity(ob):
         return [], None
-    by_form, explicit = {}, {}
+    by_form, explicit, typed = {}, {}, {}
+    aliases = sourced_aliases(ob)
+    properties = property_signatures(ob,_words)
+    expanded = direct.union(*(_words(a["label"]) for a in aliases))
     for c in items:
         if not _compatible_proposal(ob, c):
             continue
         name = _words(c["form_name"])
         literal_reason = explicit_form_reason(ob, c, name)
+        typed_reason, support = typed_form_support(ob,c,_words,aliases,properties)
+        if typed_reason and typed_reason.startswith("literal"):
+            literal_reason = typed_reason
+        elif typed_reason:
+            h=dict(form_oid=c["form_oid"],form_name=c["form_name"],rank_basis=typed_reason,
+                   shared_terms=sorted(_words(c.get("concept"))),query_support=support,
+                   evidence=sorted(set(_evidence(c) + [c["field_metadata_evidence"]["data_type_raw"]])))
+            typed.setdefault(c["form_oid"],[]).append(h)
         if literal_reason:
             oid = c["form_oid"]
             if oid not in explicit or str(c.get("id") or "") < str(explicit[oid][0].get("id") or ""):
-                explicit[oid] = (c,literal_reason)
+                explicit[oid] = (c,literal_reason,support if typed_reason == literal_reason else [])
         overlap = direct & name
         if not overlap:
             continue
@@ -182,14 +198,21 @@ def _form_proposals(ob, items, index):
                   shared_terms=terms,evidence=_evidence(c))
              for oid,(rank,c,terms) in ranked]
     # Preserve conservative assignment logic. Weaker alternate matches only enter a reading queue.
-    extra = search(index, direct, text, lambda c: _compatible_proposal(ob,c), _evidence)
+    extra = search(index, expanded, text, lambda c: _compatible_proposal(ob,c), _evidence)
+    for hint in extra:
+        matched = set(hint["shared_terms"]) - direct
+        hint["query_support"] = sorted({ref for a in aliases if matched.intersection(_words(a["label"]))
+                                        for ref in a["evidence"]})
     ids = {h['form_oid'] for h in hints}
-    queue = (hints + [h for h in extra if h['form_oid'] not in ids])[:3]
+    typed_hints = [min(group,key=lambda h:(h["evidence"],h["query_support"]))
+                   for oid,group in sorted(typed.items()) if oid not in ids]
+    ids.update(h["form_oid"] for h in typed_hints)
+    queue = (hints + typed_hints + [h for h in extra if h['form_oid'] not in ids])[:3]
     if explicit:
         # Multiple literal identities are a review conflict, not a sorted-OID tie-break.
         top = [dict(form_oid=oid,form_name=c["form_name"],rank_basis=reason,
                     shared_terms=sorted(direct & (_words(c["form_name"]) | _words(c.get("form_keywords")))),
-                    evidence=_evidence(c)) for oid,(c,reason) in sorted(explicit.items())]
+                    evidence=_evidence(c),query_support=refs) for oid,(c,reason,refs) in sorted(explicit.items())]
         return (top + [h for h in queue if h["form_oid"] not in explicit])[:3], (next(iter(explicit.values()))[0] if len(explicit)==1 and not alternatives_in_scope(ob) else None)
     if not alternatives_in_scope(ob) and hints and hints[0]["lexical_score"] >= 0.55 and (len(hints)==1 or
             hints[0]["lexical_score"] - hints[1]["lexical_score"] >= 0.08):
@@ -240,6 +263,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
     study = ledger.get("study_id")
     items = library.get("collection") or []
     form_rows, hint_cache = {}, {}
+    scoped_items = any("crosswalk_obligation_id" in c for c in items)
     index = make_index(items,_words) if library.get("collection_semantics_partial") else None
     for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
         route = _label(ob.get("route"))
@@ -251,14 +275,15 @@ def build_collection(ledger: dict, library: dict) -> dict:
         mapping.update(proposal_only=False, candidate_forms=[])
         if mapping["classification"] is None and library.get("collection_semantics_partial"):
             cache_key = tuple(ob.get(k) for k in ("concept", "activity_name", "description", "domain",
-                         "specimen","unit","test_code","purpose","modality","timing","condition")) + (bool(_evidence(ob)),)
+                         "specimen","unit","test_code","purpose","modality","timing","condition")) + (bool(_evidence(ob)),ob["id"] if scoped_items else None,
+                         dumps([ob.get("concept_synonyms"),ob.get("concept_properties")],sort_keys=True))
             if cache_key not in hint_cache:
                 hint_cache[cache_key] = _form_proposals(ob, items, index)
             candidates, suggestion = hint_cache[cache_key]
-            mapping["candidate_forms"] = [dict(h,query_evidence=_evidence(ob)) for h in candidates]
+            mapping["candidate_forms"] = [dict(h,query_evidence=sorted(set(_evidence(ob) + (h.get("query_support") or [])))) for h in candidates]
             if suggestion:
                 mapping.update(form_oid=suggestion["form_oid"],is_log=suggestion.get("is_log"),
-                    evidence=sorted(set(mapping["evidence"]+_evidence(suggestion))),
+                    evidence=sorted(set(mapping["evidence"]+_evidence(suggestion)+(candidates[0].get("query_support") or []))),
                     proposal_only=True,reason="Lexical form suggestion only; field and clinical mapping remain unverified")
         if mapping["classification"] is None:
             out["warnings"].append(f"{ob['id']}: {mapping['reason']}")

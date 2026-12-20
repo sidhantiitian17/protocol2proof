@@ -49,6 +49,17 @@ class LibraryTests(unittest.TestCase):
         self.assertIsNone(c["unit"])  # codelist identifier is not unit evidence
         self.assertTrue(lib["collection_semantics_partial"])
 
+    def test_preserves_raw_metadata_with_resolvable_cells_without_creating_a_unit(self):
+        self.write("eCRF_Specification", {"Forms":[["FormOID","FormName"],["F","Fixture"]],
+                   "Fields":[["Codelist/Unit","FieldOID","Data Type","FormOID"],
+                             ["A | B; mg?","X","numeric","F"]]})
+        c,=load_library(self.root)["collection"]
+        self.assertEqual(("numeric","A | B; mg?",None),
+                         (c.get("data_type_raw"),c.get("codelist_unit_raw"),c["unit"]))
+        self.assertEqual({"data_type_raw":"Library_eCRF_Specification.xlsx#Fields!C2",
+                          "codelist_unit_raw":"Library_eCRF_Specification.xlsx#Fields!A2"},
+                         c["field_metadata_evidence"])
+
     def test_read_only_exact_allowlisted_members_never_open_other_workbooks(self):
         p = self.root/"data.zip"
         with zipfile.ZipFile(p,"w") as z:

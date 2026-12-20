@@ -90,3 +90,50 @@ def alternatives_in_scope(ob):
     labels = (ob.get("activity_name") or "", ob.get("concept") or "")
     return any(re.search(r"\beither\b.+?\bor\b", label, re.I) or
                len(editions(label)) > 1 for label in labels)
+
+def sourced_aliases(ob):
+    """Only names explicitly supplied for this biomedical concept, not model expansions."""
+    return [s for s in ob.get("concept_synonyms",[]) if isinstance(s,dict) and
+            isinstance(s.get("label"),str) and isinstance(s.get("evidence"),list) and
+            any(isinstance(x,str) and x for x in s["evidence"]) and
+            not excluded_activity({"concept":s["label"]}) and not alternatives_in_scope({"concept":s["label"]})]
+
+
+_TYPES = {"decimal":"real","float":"real","integer":"integer","date":"date","time":"time",
+          "datetime":"datetime","text":"text","string":"text","codelist":"codelist"}
+
+
+def typed_form_support(ob, row, words, aliases, properties):
+    """Exact sourced name + domain can propose a form. Property compatibility only queues a review."""
+    domain = _phrase(ob.get("domain"))
+    if not domain or domain != _phrase(row.get("form_domain")):
+        return None,None
+    title=_phrase(row.get("form_name"))
+    for a in aliases:
+        phrase=_phrase(a["label"])
+        if (len(words(a["label"])) >= 2 or re.fullmatch(r"[A-Z][A-Z0-9]{2,9}",a["label"])) and phrase in _declared_aliases(row.get("form_keywords")):
+            return "literal sourced concept synonym matches same-domain complete catalogue keyword",a["evidence"]
+        if (len(words(a["label"])) >= 2 and phrase == title):
+            return "literal sourced concept synonym matches same-domain catalogue title",a["evidence"]
+    field_type=_TYPES.get(_phrase(row.get("data_type_raw")))
+    ptr=(row.get("field_metadata_evidence") or {}).get("data_type_raw")
+    if not field_type or not isinstance(ptr,str) or not ptr:
+        return None,None
+    field_label=_phrase(row.get("concept"))
+    for p in properties:
+        if (p["type"] == field_type and field_label in p["labels"]):
+            return "exact property-role label plus compatible datatype; review hint only",p["evidence"]
+    return None,None
+
+
+def property_signatures(ob,words):
+    out=[]
+    for prop in ob.get("concept_properties",[]):
+        if not isinstance(prop,dict) or prop.get("enabled") is not True or not prop.get("evidence"):
+            continue
+        datatype=_TYPES.get(_phrase(prop.get("datatype")))
+        labels={_phrase(s) for s in (prop.get("label"),prop.get("name")) if
+                isinstance(s,str) and len(words(s)) >= 2}
+        if labels and datatype:
+            out.append(dict(labels=labels,type=datatype,evidence=prop["evidence"]))
+    return out
