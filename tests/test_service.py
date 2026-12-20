@@ -59,3 +59,29 @@ class SeparateStudyTests(unittest.TestCase):
         a = primary["study"]["versions"][0]; b = other["study"]["versions"][0]
         self.assertNotEqual(a["studyDesigns"][0]["scheduleTimelines"],b["studyDesigns"][0]["scheduleTimelines"])
         self.assertNotEqual(a["biomedicalConcepts"],b["biomedicalConcepts"])
+
+class IntegratedDemoTests(unittest.TestCase):
+    def test_compiler_families_review_and_amendment_against_actual_modules(self):
+        # A feature-only checkout lacks sibling implementations; never silently
+        # skip tests in a merged checkout merely because a module fails to import.
+        from importlib.util import find_spec
+        required = ("ingest","collection","downstream","review")
+        missing = [name for name in required if find_spec(f"protocol2proof.{name}") is None]
+        if missing:
+            self.skipTest("requires other feature branches: " + ", ".join(missing))
+        before = service.compile_demo(1)
+        after = service.compile_demo(2)
+        self.assertEqual((4,5),tuple(len(s["study"]["obligations"]) for s in (before,after)))
+        for result in (before,after):
+            self.assertEqual([],result["verification"]["issues"])
+            self.assertTrue(result["verification"]["draft_only"])
+            self.assertTrue(all(result["artifacts"][k] for k in service.FAMILIES))
+            dta=result["artifacts"]["dta"]
+            self.assertEqual(1,sum(r["vendor_code"] is None and r["review_state"]=="pending" for r in dta))
+        for key in ("added","modified","unchanged"):
+            self.assertGreater(after["comparison"]["counts"][key],0)
+        # Separate study uses a distinct design, not a cloned ledger with a new ID.
+        other = service.compile_study(demo.other_protocol(),demo.library())
+        self.assertNotEqual(other["study"]["study_id"],before["study"]["study_id"])
+        self.assertTrue({r["id"] for r in other["study"]["obligations"]}.isdisjoint(
+                        {r["id"] for r in before["study"]["obligations"]}))
