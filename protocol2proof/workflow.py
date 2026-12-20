@@ -55,7 +55,8 @@ def _projection_inputs(env, family, row):
 
 
 def _assess(env):
-    issues = verify(env["ledger"], env["artifacts"])["issues"]
+    issues = verify(env["ledger"], env["artifacts"], env["library"])["issues"]
+    env_hash = None
     rows = {}
     for family, items in env["artifacts"].items():
         for r in items:
@@ -73,7 +74,8 @@ def _assess(env):
                 approval_record(r, "validation", "draft eligibility only", deps)
             except ValueError:
                 blockers.add("UNRESOLVED_OR_MISSING_DEPENDENCY")
-                deps = {"inputs": _hash(env)}  # a rejected unknown cannot carry on uncertainty
+                env_hash = env_hash or _hash(env)
+                deps = {"inputs": env_hash}  # a rejected unknown cannot carry on uncertainty
             binding = _hash({"study_id": env["ledger"].get("study_id"), "family": family, "row":r,
                              "dependencies":deps, "blockers":sorted(blockers)})
             rows[family,rid] = {"family":family, "row_id":rid, "persona":PERSONA[family],

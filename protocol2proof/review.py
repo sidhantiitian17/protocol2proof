@@ -24,7 +24,80 @@ def _digest(value):
     return sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def verify(ledger: dict, artifacts: dict) -> dict:
+def _warning_scopes(ledger):
+    if not ledger.get("warnings"):
+        return
+    evidence = defaultdict(set)
+    for ob in ledger.get("obligations", []):
+        for path in ob.get("evidence") or []:
+            evidence[path].add(ob.get("id"))
+    for note in ledger.get("warnings", []):
+        # Ingest prefixes each integrity warning with the exact input JSON pointer.
+        # Unknown scopes are blocking for all, not silently attributed to no one.
+        path = str(note).partition(": ")[0]
+        yield str(note), evidence.get(path, set())
+
+
+CATALOG_FIELDS = {"library_id":"collection", "vendor_test_id":"vendor_tests",
+                  "mapping_id":"sdtm", "item_id":"dmp", "report_id":"reports"}
+
+
+def _projection_checks(ledger, artifacts, library, issue):
+    grouped = defaultdict(list)
+    maps = defaultdict(set)
+    collated = defaultdict(set)
+    catalog = defaultdict(list)
+    vendors = defaultdict(list)
+    if library is not None:
+        for item in library.get("vendor_tests", []):
+            vendors[item.get("id")].append(item)
+        for item in library.get("collection", []):
+            catalog[item.get("id")].append(item)
+    for family in ("ecrf","cdash","edit_checks","dta","sdtm","collation"):
+        for r in artifacts.get(family, []):
+            refs = _ids(r)
+            for oid in refs:
+                grouped[oid,family].append(r)
+            if family=="dta" and library is not None and (r.get("vendor_code") or r.get("vendor_test_id")):
+                matches = vendors.get(r.get("vendor_test_id"), [])
+                if (len(matches)!=1 or not r.get("vendor_test_id") or not matches[0].get("evidence")
+                    or matches[0].get("vendor_code")!=r.get("vendor_code")
+                    or not set(matches[0].get("evidence") or []).issubset(r.get("evidence") or [])):
+                    issue("CATALOG_PROJECTION_MISMATCH",family,r.get("id"),refs[0] if len(refs)==1 else None)
+            if family not in ("ecrf","cdash","collation"):
+                continue
+            if family=="collation":
+                collated[r.get("form_oid")].update(r.get("field_oids", []))
+                continue
+            if len(refs) != 1:
+                issue("INVALID_PROJECTION_ARITY", family, r.get("id"))
+                continue
+            oid = refs[0]
+            expected_id = family + "-" + _digest([ledger.get("study_id"), oid])[:20]
+            if r.get("id") != expected_id:
+                issue("UNEXPECTED_PROJECTION_ID",family,r.get("id"),oid)
+            if family=="ecrf" and r.get("form_oid") and r.get("field_oid"):
+                maps[r["form_oid"]].add(r["field_oid"])
+            if library is not None and r.get("library_id"):
+                candidates = catalog.get(r["library_id"], [])
+                fields = ("question","form_oid","field_oid","cdash_variable","sdtm_target")
+                if len(candidates)!=1 or any(r.get(k)!=candidates[0].get(k) for k in fields) or not set(candidates[0].get("evidence") or []).issubset(r.get("evidence") or []):
+                    issue("CATALOG_PROJECTION_MISMATCH",family,r.get("id"),oid)
+    for (oid,family), rows in grouped.items():
+        if len(rows)!=1 and family!="collation":
+            issue("EXTRA_PROJECTION",family,None,oid)
+        if family=="ecrf" and len(rows)==1:
+            partners = grouped.get((oid,"cdash"), [])
+            if len(partners)==1 and any(rows[0].get(k)!=partners[0].get(k) for k in
+                    ("question","field_oid","form_oid","library_id","classification","evidence")):
+                issue("INCONSISTENT_COLLECTION_MAPPING","ecrf",rows[0]["id"],oid)
+                issue("INCONSISTENT_COLLECTION_MAPPING","cdash",partners[0]["id"],oid)
+    for form in maps.keys() | collated.keys():
+        if maps[form]!=collated[form]:
+            issue("COLLATION_FIELD_MISMATCH","collation",None,form_oid=form)
+
+
+def verify(ledger: dict, artifacts: dict, library: dict | None = None) -> dict:
     """Check draft consistency. ok=True never signifies approval, submission, or clinical validity."""
     issues, counts = [], {}
     covered = defaultdict(set)
@@ -85,6 +158,10 @@ def verify(ledger: dict, artifacts: dict) -> dict:
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
                 if family == "collation" and "visits" in row:
                     _verify_slot(ob, row, issue)
+    _projection_checks(ledger, artifacts, library, issue)
+    for note, scope in _warning_scopes(ledger):
+        for oid in sorted(scope) or [None]:
+            issue("SOURCE_INTEGRITY_WARNING", oid=oid, detail=note)
     _verify_report_links(artifacts, issue)
     for oid, ob in obligations.items():
         if not ob.get("evidence"):
@@ -92,7 +169,8 @@ def verify(ledger: dict, artifacts: dict) -> dict:
         expected = ROUTES.get(str(ob.get("route", "")).casefold())
         if expected is None:
             issue("UNRESOLVED_ROUTE", oid=oid)
-            continue
+            expected = set()
+        expected = expected | {"edit_checks","dmp","sdtm"}
         for family in sorted(expected - covered[oid]):
             issue("MISSING_ARTIFACT", family, oid=oid)
     return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True}
@@ -167,6 +245,8 @@ def dependencies_for(build: dict, family: str, row: dict) -> dict:
     obs = ledger.get("obligations", [])
     source = {}
     refs = _ids(row)
+    if any(not scope or scope.intersection(refs) for _,scope in _warning_scopes(ledger)):
+        raise ValueError("Source integrity warning applies to this row")
     if not study or family not in FAMILIES or not refs:
         raise ValueError("Missing study, family or source links")
     for oid in refs:
@@ -185,9 +265,7 @@ def dependencies_for(build: dict, family: str, row: dict) -> dict:
         external[dep] = value
     # Bind explicitly consumed catalogue records, not the entire unrelated library.
     catalog = {}
-    mapping = {"library_id": "collection", "vendor_test_id": "vendor_tests", "mapping_id": "sdtm",
-               "item_id": "dmp", "report_id": "reports"}
-    for field, table in mapping.items():
+    for field, table in CATALOG_FIELDS.items():
         rid = row.get(field)
         if not rid:
             continue
@@ -219,6 +297,19 @@ def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | 
         set(dependencies.get("source", {})) != set(_ids(row)) or
         set(dependencies.get("external", {})) != set(row.get("dependency_ids", []))):
         raise ValueError("Provide a complete dependency bundle from dependencies_for()")
+    expected = {f:row[f] for f in CATALOG_FIELDS if row.get(f)}
+    catalog = dependencies.get("catalog", {})
+    cited = set(row["evidence"])
+    if any(not isinstance(ob,dict) or ob.get("id")!=oid or not ob.get("evidence") or
+           not set(ob["evidence"]).issubset(cited) or str(ob.get("route","")).casefold() not in ROUTES
+           for oid,ob in dependencies["source"].items()):
+        raise ValueError("Invalid or uncited source dependency")
+    if (set(catalog) != set(expected) or
+            any(not isinstance(catalog[f], dict) or catalog[f].get("id") != rid or
+                not catalog[f].get("evidence") or not set(catalog[f]["evidence"]).issubset(cited)
+                for f,rid in expected.items()) or
+            set(dependencies.get("upstream", {})) != set(row.get("source_row_ids", []))):
+        raise ValueError("Incomplete referenced catalogue or upstream dependencies")
     return {"row_id": row["id"], "family": dependencies["family"], "study_id": dependencies["study_id"],
             "reviewer": reviewer.strip(), "reason": reason.strip(), "row_sha256": _digest(row),
             "dependency_sha256": _digest(dependencies)}
