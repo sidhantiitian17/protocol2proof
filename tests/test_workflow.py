@@ -1,0 +1,72 @@
+import copy
+from pathlib import Path
+import tempfile
+import unittest
+
+from protocol2proof import demo, workflow
+from protocol2proof.service import compile_study
+
+
+def build(version=1):
+    lib = demo.library()
+    return {**compile_study(demo.protocol(version), lib), "library": lib}
+
+
+def choice(q, row, decision="accept", **updates):
+    return dict({"build_id": q["build_id"], "family": row["family"], "row_id": row["row_id"],
+            "expected_token": row["expected_token"], "reviewer": "Synthetic reviewer",
+            "reason": "Compared fixture sources", "decision": decision}, **updates)
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_queue_provides_non_approving_draft_personas_and_stable_build(self):
+        study = build()
+        self.assertTrue(hasattr(workflow,"ReviewStore"), "review queue is required")
+        store = workflow.ReviewStore()
+        q = store.queue(study)
+        self.assertTrue(q["draft_only"])
+        self.assertTrue(all(r["state"] == "pending" for r in q["rows"]))
+        self.assertEqual(q["build_id"], store.queue(copy.deepcopy(study))["build_id"])
+        for persona in q["personas"]:
+            selected = store.queue(study, persona=persona)["rows"]
+            self.assertTrue(selected and all(r["persona"] == persona for r in selected))
+
+    def test_accept_persists_per_build_without_modifying_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            filename = Path(tmp)/"review.db"
+            store = workflow.ReviewStore(filename)
+            study = build()
+            original = copy.deepcopy(study)
+            q = store.queue(study)
+            r = next(r for r in q["rows"] if r["family"]=="ecrf" and not r["blockers"])
+            event = store.decide(study, **choice(q,r))
+            self.assertEqual("accept", event["decision"])
+            store.close()
+            restored = workflow.ReviewStore(filename)
+            self.assertEqual([event], restored.history(study))
+            self.assertEqual("accepted", next(x for x in restored.queue(study)["rows"] if x["row_id"]==r["row_id"])["state"])
+            self.assertEqual(original, study)
+            restored.close()
+
+    def test_stale_token_double_click_invalid_identity_and_unknowns_fail_closed(self):
+        store, study = workflow.ReviewStore(), build()
+        q = store.queue(study)
+        r = next(r for r in q["rows"] if not r["blockers"])
+        uncertain = next(r for r in q["rows"] if r["blockers"])
+        for updates, code in [({"reviewer":"   "}, "REVIEWER_REQUIRED"),
+                              ({"reason":""}, "REASON_REQUIRED"),
+                              ({"row_id":"no such id"}, "UNKNOWN_ROW"),
+                              ({"expected_token":"stale"}, "STALE_TOKEN"),
+                              ({"build_id":"other"}, "STALE_BUILD")]:
+            with self.subTest(code=code), self.assertRaisesRegex(workflow.WorkflowError, code):
+                store.decide(study, **choice(q,r,**updates))
+        with self.assertRaisesRegex(workflow.WorkflowError, "BLOCKED"):
+            store.decide(study, **choice(q,uncertain))
+        store.decide(study, **choice(q,uncertain, "reject"))
+        store.decide(study, **choice(q,r))
+        with self.assertRaisesRegex(workflow.WorkflowError,"STALE_TOKEN"):
+            store.decide(study, **choice(q,r))
+        now = next(x for x in store.queue(study)["rows"] if x["family"]==r["family"] and x["row_id"]==r["row_id"])
+        with self.assertRaisesRegex(workflow.WorkflowError,"DUPLICATE_DECISION"):
+            store.decide(study, **choice(q,now))
+        self.assertEqual(2,len(store.history(study)))
