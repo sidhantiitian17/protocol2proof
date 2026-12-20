@@ -69,12 +69,22 @@ def _visit_key(label):
 
 def _visit(header, visits):
     key = _visit_key(header)
+    cycle_day = re.fullmatch(r"c(\d+)d(\d+)", _norm(header))
+    # A coordinate is evidence only when it describes the whole encounter.
+    # Additional qualifiers may encode a different population or time.
+    expanded = (re.compile(rf"(?:visit \d+\s*[-–—:]\s*)?cycle {cycle_day[1]} day {cycle_day[2]}"
+                           r"(?: \(both arms\))?") if cycle_day else None)
+    coordinate = re.compile(rf"\bcycle {cycle_day[1]} day {cycle_day[2]}\b") if cycle_day else None
     ids = set()
     for eid, label in visits:
         normalized = _norm(label)
         v = _visit_key(label)
+        if coordinate and coordinate.search(normalized) and not expanded.fullmatch(normalized):
+            # An additional time/arm alternative also makes a bare shorthand ambiguous.
+            return None
         if (_norm(header) in {_norm(eid), normalized} or
                 (key and v and key[1] == v[1]) or
+                (expanded and expanded.fullmatch(normalized)) or
                 re.search(r"\(" + re.escape(_norm(header)) + r"\)", normalized)):
             ids.add(eid)
     return next(iter(ids)) if len(ids) == 1 else None
@@ -145,7 +155,10 @@ def compare_docx(docx_bytes_or_path, ledger):
                 mark = _norm(cells[col]) if len(cells) > col else "?"
                 ref = f"table:{ti}/row:{ri}/col:{col + 1}"
                 if not aliases:
-                    if mark in {"x", "✓"} or (mark and mark.startswith("x")):
+                    # These explicitly labelled grid bands describe columns, not assessments.
+                    if _norm(cells[0]) in {"epoch", "day / window"}:
+                        continue
+                    if mark not in {"", "-", "–", "—"}:
                         issue("UNRESOLVED_ACTIVITY", ref, "Marked activity has no DOCX appendix match.")
                         out["counts"]["unevaluated"] += 1
                     continue

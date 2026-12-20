@@ -7,7 +7,7 @@ test('endpoints keep study/version and query inside a fixed local API allowlist'
  assert.throws(()=>endpoint('question','','1'));
 });
 test('decision requires a real queue token and build, explicit reviewer, reason, and choice',()=>{
- const bind={family:'ecrf',row_id:'X',expected_token:'T'};
+ const bind={family:'ecrf',row_id:'X',expected_token:'T',blockers:[]};
  const intent={decision:'accept',reviewer:' Reviewer ',reason:' Confirmed against excerpt '};
  assert.deepEqual(makeDecision('build',bind,intent),{build_id:'build',family:'ecrf',row_id:'X',expected_token:'T',decision:'accept',reviewer:'Reviewer',reason:'Confirmed against excerpt'});
  assert.throws(()=>makeDecision('build',{},intent)); assert.throws(()=>makeDecision('build',bind,{...intent,reason:' '}));assert.throws(()=>makeDecision('build',bind,{...intent,decision:''}));

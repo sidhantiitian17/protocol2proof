@@ -100,12 +100,37 @@ class ReviewStore:
         rows = self._db.execute("SELECT * FROM draft_decisions WHERE build_id=? ORDER BY seq", (bid,))
         return {(r["family"],r["row_id"]):dict(r) for r in rows}
 
+    def _stale_marker(self, current):
+        """A later review upstream breaks inherited consent, even after another carry.
+
+        Sequence numbers are database-wide. Every valid source event predates
+        its carry, so following an intact chain strictly decreases the sequence.
+        Caller holds the store lock or a decision transaction.
+        """
+        while current and current["carried_from"]:
+            source = self._db.execute(
+                "SELECT seq, carried_from, family, row_id FROM draft_decisions "
+                "WHERE build_id=? AND family=? AND row_id=? ORDER BY seq DESC LIMIT 1",
+                (current["carried_from"], current["family"], current["row_id"]),
+            ).fetchone()
+            if source is None:
+                return "missing-source"
+            if source["seq"] >= current["seq"]:
+                return source["seq"]
+            current = source
+        return None
+
     @staticmethod
-    def _display(data, current=None):
+    def _display(data, current=None, stale_marker=None):
         d = {k:v for k,v in data.items() if k != "binding"}
         status = {"accept":"accepted", "reject":"rejected", "reclassify":"reclassified"}
-        d.update(expected_token=_hash([data["binding"], current["seq"] if current else 0]),
+        token_input = [data["binding"], current["seq"] if current else 0]
+        if stale_marker is not None:
+            token_input.append(stale_marker)
+        d.update(expected_token=_hash(token_input),
                  state=status[current["decision"]] if current else "pending", record=current)
+        if stale_marker is not None:
+            d.update(state="stale",stale_reason="SOURCE_REVIEW_CHANGED")
         return d
 
     def queue(self, build, persona=None):
@@ -113,7 +138,8 @@ class ReviewStore:
         bid = _hash(env)
         with self._lock:
             current = self._latest(bid)
-        rows = [self._display(r, current.get(k)) for k,r in _assess(env, bid).items()]
+            stale = {k:self._stale_marker(event) for k,event in current.items()}
+        rows = [self._display(r, current.get(k), stale.get(k)) for k,r in _assess(env, bid).items()]
         return {"build_id": bid, "draft_only": True, "personas": sorted({r["persona"] for r in rows}),
                 "rows": [r for r in rows if persona is None or r["persona"] == persona]}
 
@@ -160,9 +186,10 @@ class ReviewStore:
             raise WorkflowError("UNSUPPORTED_REUSE")
         with self._transaction():
             current = self._latest(build_id).get(key)
-            if expected_token != self._display(row, current)["expected_token"]:
+            stale = self._stale_marker(current)
+            if expected_token != self._display(row, current, stale)["expected_token"]:
                 raise WorkflowError("STALE_TOKEN")
-            if current and (decision, classification) == (current["decision"], current["classification"]):
+            if current and stale is None and (decision, classification) == (current["decision"], current["classification"]):
                 raise WorkflowError("DUPLICATE_DECISION")
             return self._insert(build_id, row, reviewer.strip(), reason.strip(), decision, classification)
 
@@ -193,6 +220,8 @@ class ReviewStore:
                     out["stale"].append({**detail, "reason":"EVIDENCE_OR_DEPENDENCY_CHANGED"})
                 elif key in existing and existing[key]["carried_from"] != prior_id:
                     out["superseded"].append({**detail, "reason":"TARGET_HAS_LOCAL_DECISION"})
+                elif self._stale_marker(event) is not None or self._stale_marker(existing.get(key)) is not None:
+                    out["stale"].append({**detail,"reason":"SOURCE_REVIEW_CHANGED"})
                 else:
                     if key not in existing:
                         self._insert(bid,b,event["reviewer"],event["reason"],event["decision"],

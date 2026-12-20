@@ -51,7 +51,7 @@ def _route(source):
     edc = re.search(r"\bEDC\b", source, re.I)
     vendor = re.search(r"\b(vendor|external|IRT|central laboratory|central over-read)\b",
                        source, re.I)
-    if (edc or vendor) and re.search(r":|\b(if|unless|except|either|or|not)\b", source, re.I):
+    if (edc or vendor) and re.search(r":|\b(if|unless|except|either|or|not|no|without|excluding|excluded|never|neither|nor)\b", source, re.I):
         return "unknown"
     if vendor and not edc and re.search(r"\b(site|local)\b", source, re.I):
         return "unknown"
@@ -92,24 +92,25 @@ def _timing(instance_id, enc, ep, instances, encounters, timings, notes):
     evidence = [path]
     label = re.fullmatch(r"Day\s+([+-]?\d+)", str(timing.get("valueLabel")), re.I)
     labelled = int(label[1]) if label else None
-    target = nominal if nominal is not None else labelled
-    if nominal is not None and labelled is not None and nominal != labelled:
-        notes.append(f"{path}: conflicting named study days")
-        target = None
-    elif target is None:
-        anchor, anchor_path = instances.get(timing.get("relativeToScheduledInstanceId"), ({}, None))
-        anchor_enc, anchor_ep = encounters.get(anchor.get("encounterId"), ({}, None))
-        day = _integer(_ext(anchor_enc, "nominalStudyDay"))
-        direction = (timing.get("type") or {}).get("decode", "").casefold()
-        days = _duration(timing.get("value"))
-        if day is not None and days is not None and direction in {"before", "after"}:
-            derived = day + days * (1 if direction == "after" else -1)
-            # Across day 0, protocols use different numbering conventions. No guess.
-            if day == 0 or day * derived > 0:
-                target = derived
-                evidence.extend([anchor_path, anchor_ep])
-        if target is None:
-            notes.append(f"{path}: relative day lacks an unambiguous study-day anchor")
+    # Compare independently available sources. A display label is not an override
+    # for a computable anchor relationship (nor is a nominal-day extension).
+    anchor, anchor_path = instances.get(timing.get("relativeToScheduledInstanceId"), ({}, None))
+    anchor_enc, anchor_ep = encounters.get(anchor.get("encounterId"), ({}, None))
+    day = _integer(_ext(anchor_enc, "nominalStudyDay"))
+    direction = (timing.get("type") or {}).get("decode", "").casefold()
+    interval = _duration(timing.get("value"))
+    days = {n for n in (nominal, labelled) if n is not None}
+    if day is not None and interval is not None and direction in {"before", "after"}:
+        derived = day + interval * (1 if direction == "after" else -1)
+        # Do not assume the numbering convention through day zero.
+        if day == 0 or day * derived > 0:
+            days.add(derived)
+            evidence.extend([anchor_path, anchor_ep])
+    target = next(iter(days)) if len(days) == 1 else None
+    if len(days) > 1:
+        notes.append(f"{path}: conflicting named or relative study days")
+    if not days:
+        notes.append(f"{path}: relative day lacks an unambiguous study-day anchor")
     return target, _duration(timing.get("windowLower")), _duration(timing.get("windowUpper")), evidence
 
 

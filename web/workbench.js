@@ -1,19 +1,26 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
 const opts=(target,values,selected)=>{const select=$(target);select.replaceChildren(...values.map(([key,label])=>new Option(label,key)));if(values.some(([key])=>key===selected))select.value=selected;select.disabled=!values.length};
 const asArray=v=>Array.isArray(v)?v:[];
 let scenarioSerial=0;
-let studies=[],build=null,queue=[],chosen=null,epoch=0,qSeq=0,compareSeq=0,lookupSeq=0,loadStudy=null,scope=null,pageSize=30;
+let studies=[],build=null,queue=[],chosen=null,epoch=0,qSeq=0,loadStudy=null,scope=null,pageSize=30;
 async function response(url,init={}){
  const r=await fetch(url,{...init,headers:{Accept:'application/json',...init.headers}});
- if(!r.ok){let detail='';try{const d=(await r.json()).detail;if(typeof d==='string')detail=': '+d}catch{}const e=Error('HTTP '+r.status+detail);e.status=r.status;throw e}
+ if(!r.ok){let detail='';try{const d=(await r.json()).detail;if(typeof d==='string')detail=d}catch{}const e=Error('HTTP '+r.status+(detail?': '+detail:''));e.status=r.status;e.code=detail;throw e}
  return r.json();
 }
 function request(route,extra={},init={}){if(!scope)throw Error('Select an available study.');return response(endpoint(route,scope.study,scope.version,extra),init)}
 function versions(id,kind){const s=studies.find(s=>s.id===id);opts(kind,(s?.versions??[]).map(v=>[String(v),String(v)]));}
-function resetDecision(){chosen=null;$('queue-evidence').replaceChildren();$('record-decision').disabled=true;note('chosen','Select a current queue item.');$('decision-form').reset();$('class-field').hidden=true}
+function resetDecision(){chosen=null;$('queue-evidence').replaceChildren();$('record-decision').disabled=true;note('chosen','Select a current queue item.');note('choice-guidance','');$('decision-form').reset();$('class-field').hidden=true}
+function showDraftChoices(row){
+ const allowed=draftChoices(row);
+ for(const [id,permitted] of [['decision',allowed.decisions],['classification',allowed.classifications]]){
+   for(const option of $(id).options)option.disabled=!!option.value&&!permitted.includes(option.value);
+ }
+ note('choice-guidance',allowed.decisions.length===1?'Only rejection is available: evidence is missing or blocked.':'A local draft decision is not clinical approval.');
+}
 function rawDisclosure(title,v){const d=el('details');d.append(el('summary',title),el('pre',pretty(v)));return d}
 export async function startWorkbench(onLoad){
  loadStudy=onLoad;wire();
@@ -55,7 +62,7 @@ function showReconciliation(r){
 function drawQueue(){
  const list=$('queue');list.replaceChildren();
  for(const r of queue.slice(0,pageSize)){const li=el('li'),b=el('button',undefined,'queue-pick');b.type='button';b.setAttribute('aria-pressed',String(chosen===r));b.append(el('strong',String(r.family??'Unknown family')+' · '+String(r.state??'State not supplied')),el('span',String(r.row_id??'ID not supplied')));
- b.addEventListener('click',()=>{resetDecision();chosen=r;note('decision-status','');note('chosen',[r.family,r.row_id,r.state].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
+ b.addEventListener('click',()=>{resetDecision();chosen=r;showDraftChoices(r);note('decision-status','');note('chosen',[r.family,r.row_id,r.state].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
  if(queue.length>pageSize){const li=el('li'),b=el('button','Show more queue items','secondary');b.type='button';b.addEventListener('click',()=>{pageSize+=30;drawQueue()});li.append(b);list.append(li)}
 }
 async function loadQueue(){
@@ -91,15 +98,20 @@ function resetScenario(payload){
  note('whatif-status',visits.size?'Enter the proposed window.':'No fixed, comparable encounter available.');
 }
 function wire(){
+ const clearView=(output,status,message)=>{ $(output).replaceChildren();note(status,message) };
+ const compare=watchResultInputs([[$('other-study'),'change'],[$('other-version'),'change']],()=>clearView('comparison-result','comparison-status','Selection changed. Compare again.'));
+ const lookup=watchResultInputs([[$('question'),'input']],()=>clearView('lookup-result','lookup-status','Query changed. Find evidence again.'));
+ const scenario=watchResultInputs([[$('whatif-visit'),'change'],[$('whatif-before'),'input'],[$('whatif-after'),'input']],()=>clearView('whatif-output','whatif-status','Inputs changed. Preview the new scenario.'));
+
  $('whatif-form').addEventListener('submit',async ev=>{
-  ev.preventDefault();const at=epoch,t=++scenarioSerial,out=$('whatif-output');
+  ev.preventDefault();const at=epoch,t=++scenarioSerial,input=scenario.begin(),out=$('whatif-output');
   out.replaceChildren();note('whatif-status','Rebuilding hypothetical draft…');
   try{const body={encounter_id:$('whatif-visit').value,window_before:$('whatif-before').valueAsNumber,window_after:$('whatif-after').valueAsNumber};
    const r=await request('what-if',{}, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-   if(at!==epoch||t!==scenarioSerial)return;
+   if(at!==epoch||t!==scenarioSerial||!scenario.current(input))return;
    note('whatif-status',r.affected_rows.length+' affected rows · '+r.changes.unchanged+' rows with identical contents · '+r.review_indicators.length+' existing decisions flagged for review.');
    out.append(el('p','Affected teams: '+(r.affected_teams.join(', ')||'none')),rawDisclosure('Changed window checks',r.changed_checks),rawDisclosure('Affected rows and review indicators',{rows:r.affected_rows,review:r.review_indicators}));
-  }catch(error){if(at===epoch&&t===scenarioSerial)note('whatif-status','No scenario applied. Select a fixed encounter and a different valid window. '+error.message)}
+  }catch(error){if(at===epoch&&t===scenarioSerial&&scenario.current(input))note('whatif-status','No scenario applied. Select a fixed encounter and a different valid window. '+error.message)}
  });
  $('history').addEventListener('click',async()=>{const at=epoch,out=$('history-output');out.textContent='Reading local history…';try{const r=await request('history');if(at!==epoch)return;if(!Array.isArray(r.history))throw Error('History unavailable');out.replaceChildren(rawDisclosure(r.history.length+' local decision event(s)',r.history))}catch(e){if(at===epoch)out.textContent=e.message}});
  $('amend-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,go=ev.currentTarget.querySelector('button'),next=nextVersion(studies.find(s=>s.id===scope?.study)?.versions??[],scope?.version);if(!next||!$('carry-confirm').checked||go.disabled)return;go.disabled=true;$('carry-confirm').checked=false;
@@ -113,17 +125,17 @@ function wire(){
  const result=await request('decision',{}, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(at!==epoch)return;
  if(!result||!Object.hasOwn(result,'decision'))throw Error('Decision receipt missing; check current queue before resubmitting.');
  note('decision-status','Local draft decision recorded: '+body.decision+' · '+body.row_id+'.');await loadQueue();
- }catch(e){if(at!==epoch)return;if(e.status===409){note('decision-status','Conflict: this row or build changed. Your decision was not applied. Select the refreshed record before retrying.');await loadQueue()}else{note('decision-status','Decision not confirmed: '+e.message);if(chosen)submit.disabled=false}}
+ }catch(e){if(at!==epoch)return;if(e.status===409){note('decision-status',conflictText(e.code));await loadQueue()}else{note('decision-status','Decision not confirmed: '+e.message);if(chosen)submit.disabled=false}}
  });
- $('comparison-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=++compareSeq,out=$('comparison-result');out.replaceChildren();note('comparison-status','Comparing study components…');
- try{const r=await request('compare',{other_study:$('other-study').value,other_version:$('other-version').value});if(at!==epoch||t!==compareSeq)return;
+ $('comparison-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=compare.begin(),out=$('comparison-result');out.replaceChildren();note('comparison-status','Comparing study components…');
+ try{const r=await request('compare',{other_study:$('other-study').value,other_version:$('other-version').value});if(at!==epoch||!compare.current(t))return;
  const counts=comparisonStats(r);note('comparison-status',counts?'Shared: '+counts.shared+' · only in selected study: '+counts.only_before+' · only in comparison: '+counts.only_after:'Component counts not supplied.');
  out.append(rawDisclosure('Inspect comparison evidence',r));
- }catch(e){if(at===epoch&&t===compareSeq)note('comparison-status','Comparison unavailable: '+e.message)}});
- $('lookup-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=++lookupSeq,out=$('lookup-result');out.replaceChildren();note('lookup-status','Looking for supporting records…');
- try{const r=await request('question',{q:$('question').value.trim()});if(at!==epoch||t!==lookupSeq)return;
+ }catch(e){if(at===epoch&&compare.current(t))note('comparison-status','Comparison unavailable: '+e.message)}});
+ $('lookup-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=lookup.begin(),out=$('lookup-result');out.replaceChildren();note('lookup-status','Looking for supporting records…');
+ try{const r=await request('question',{q:$('question').value.trim()});if(at!==epoch||!lookup.current(t))return;
  const evidence=asArray(r.evidence),supported=r.status==='supported'&&evidence.length>0;
  note('lookup-status',supported?'Supported by cited study evidence.':'No supported answer for this query.');
  if(supported){if(r.answer)out.append(el('p',pretty(r.answer)));const ul=el('ul');for(const p of evidence){const li=el('li',pretty(p));sourceAction(li,p);ul.append(li)}out.append(ul);if(asArray(r.rows).length)out.append(rawDisclosure('Matching rows',r.rows))}
- }catch(e){if(at===epoch&&t===lookupSeq)note('lookup-status','Lookup unavailable: '+e.message)}});
+ }catch(e){if(at===epoch&&lookup.current(t))note('lookup-status','Lookup unavailable: '+e.message)}});
 }

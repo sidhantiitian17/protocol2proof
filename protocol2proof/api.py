@@ -1,7 +1,7 @@
 """Read-only local demo HTTP API; no uploads, default external docs, or outbound calls."""
 import json
 import os
-from functools import lru_cache
+from threading import Lock
 from urllib.parse import urlsplit
 from zipfile import BadZipFile
 from pathlib import Path
@@ -23,11 +23,16 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost","127.0.0.1","testserver"])
     catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"))
 
-    @lru_cache(maxsize=1)
+    # A cached function may execute twice on a concurrent first miss. Two
+    # independent in-memory stores would then disagree about decision history.
+    store_lock = Lock()
     def workflow():
-        if store is not None: return store
-        from .workflow import ReviewStore
-        return ReviewStore(os.environ.get("P2P_REVIEW_DB") or ":memory:")
+        nonlocal store
+        with store_lock:
+            if store is None:
+                from .workflow import ReviewStore
+                store = ReviewStore(os.environ.get("P2P_REVIEW_DB") or ":memory:")
+            return store
 
     @app.middleware("http")
     async def private_headers(request, call_next):
@@ -58,10 +63,12 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def study_view(study:str="lantern",version:str="1"): return catalog.view(study,version)
 
     @app.get("/api/export")
-    def export(study:str="lantern",version:str="1"):
+    def export(study:str="lantern",version:str="1",mode:str="draft"):
         from .export import build_workbook,export_filename
+        if mode!="draft":
+            raise HTTPException(400,"Only draft export is supported.")
         compiled=catalog.view(study,version)
-        return Response(build_workbook(compiled,mode="draft"),
+        return Response(build_workbook(compiled,mode=mode),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition":f'attachment; filename="{export_filename(compiled)}"',"Cache-Control":"no-store"})
 
@@ -118,7 +125,8 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     @app.post("/api/amend")
     async def amend(request:Request,study:str,version:str,other_version:str):
         body=await local_json(request)
-        if body!={"confirm":True} or version==other_version:
+        if (not isinstance(body,dict) or set(body)!={"confirm"} or
+            body["confirm"] is not True or version==other_version):
             raise HTTPException(400,"Confirm carry-forward to a different study version.")
         versions=next((s["versions"] for s in catalog.list()["studies"] if s["id"]==study),[])
         if version not in versions or other_version not in versions or versions.index(other_version)!=versions.index(version)+1:

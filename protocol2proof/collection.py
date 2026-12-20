@@ -1,7 +1,7 @@
 """Evidence-linked collection proposals; never auto-approve or convert values."""
 
 import re
-from .candidates import make_index, search
+from .candidates import make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions
 from functools import lru_cache
 from hashlib import sha256
 from json import dumps
@@ -85,7 +85,13 @@ def _match(ob, items):
 
 def _mapping(study, ob, items, partial=False):
     classification, item, candidates, reason = _match(ob, items)
-    if partial and classification == 'New':
+    if excluded_activity(ob):
+        classification, item, candidates, reason = None, None, [], "Explicit exclusion in source label; requires scope review"
+    elif alternatives_in_scope(ob):
+        classification, item, candidates, reason = None, None, [], "Source specifies alternatives; reviewer must select applicable scope"
+    elif partial and classification in {"Reused", "Modified"}:
+        classification, item, reason = None, None, "Partial catalogue has no validated concept-to-field crosswalk"
+    elif partial and classification == 'New':
         classification = None
         reason = 'Partial clinical library coverage: reviewer must verify absence before proposing New'
     c = item or {}
@@ -131,6 +137,10 @@ def _compatible_proposal(ob, c):
         a, b = _code(ob.get(key)), _code(c.get(key))
         if a and b and a != b:
             return False
+    source_editions = editions(ob.get("concept")) | editions(ob.get("activity_name"))
+    form_editions = editions(c.get("form_name"))
+    if source_editions and form_editions and source_editions.isdisjoint(form_editions):
+        return False
     form_domain = _code(c.get("form_domain"))
     if form_domain and _code(ob.get("domain")) and form_domain != _code(ob.get("domain")):
         return False
@@ -142,13 +152,18 @@ def _form_proposals(ob, items, index):
     """Return cited lexical retrieval hints only: never classify or map a sponsor field."""
     direct = _words(ob.get("concept")) | _words(ob.get("activity_name"))
     text = _words(ob.get("description"))
-    if not direct or not _evidence(ob):
+    if not direct or not _evidence(ob) or excluded_activity(ob):
         return [], None
-    by_form = {}
+    by_form, explicit = {}, {}
     for c in items:
         if not _compatible_proposal(ob, c):
             continue
         name = _words(c["form_name"])
+        literal_reason = explicit_form_reason(ob, c, name)
+        if literal_reason:
+            oid = c["form_oid"]
+            if oid not in explicit or str(c.get("id") or "") < str(explicit[oid][0].get("id") or ""):
+                explicit[oid] = (c,literal_reason)
         overlap = direct & name
         if not overlap:
             continue
@@ -170,7 +185,13 @@ def _form_proposals(ob, items, index):
     extra = search(index, direct, text, lambda c: _compatible_proposal(ob,c), _evidence)
     ids = {h['form_oid'] for h in hints}
     queue = (hints + [h for h in extra if h['form_oid'] not in ids])[:3]
-    if hints and hints[0]["lexical_score"] >= 0.55 and (len(hints)==1 or
+    if explicit:
+        # Multiple literal identities are a review conflict, not a sorted-OID tie-break.
+        top = [dict(form_oid=oid,form_name=c["form_name"],rank_basis=reason,
+                    shared_terms=sorted(direct & (_words(c["form_name"]) | _words(c.get("form_keywords")))),
+                    evidence=_evidence(c)) for oid,(c,reason) in sorted(explicit.items())]
+        return (top + [h for h in queue if h["form_oid"] not in explicit])[:3], (next(iter(explicit.values()))[0] if len(explicit)==1 and not alternatives_in_scope(ob) else None)
+    if not alternatives_in_scope(ob) and hints and hints[0]["lexical_score"] >= 0.55 and (len(hints)==1 or
             hints[0]["lexical_score"] - hints[1]["lexical_score"] >= 0.08):
         return queue, ranked[0][1][1]
     return queue, None

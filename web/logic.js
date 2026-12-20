@@ -40,12 +40,31 @@ export function endpoint(route,study,version,extra={}){
  for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
+// A local draft choice can never substitute for the server's current evidence check.
+export function draftChoices(row){
+ if(!Array.isArray(row?.blockers)||row.blockers.length)return {decisions:['reject'],classifications:[]};
+ return {decisions:['accept','reject','reclassify'],classifications:row.classification==='Reused'?['New','Modified','Reused']:['New','Modified']};
+}
+export function watchResultInputs(inputs,clear){
+ let generation=0;
+ const invalidate=()=>{generation++;clear()};
+ for(const [input,event] of inputs)input.addEventListener(event,invalidate);
+ return {begin:()=>++generation,current:token=>token===generation};
+}
 export function makeDecision(build,row,values){
  const out={build_id:build,family:row?.family,row_id:row?.row_id,expected_token:row?.expected_token,
   decision:values?.decision,reviewer:values?.reviewer?.trim(),reason:values?.reason?.trim()};
  if(Object.values(out).some(v=>typeof v!=='string'||!v.trim())||!['accept','reject','reclassify'].includes(out.decision))throw Error('Select a current queue item, decision, reviewer, and reason.');
- if(out.decision==='reclassify'){if(!['New','Modified','Reused'].includes(values.classification))throw Error('Choose a classification.');out.classification=values.classification}
+ const allowed=draftChoices(row);
+ if(!allowed.decisions.includes(out.decision))throw Error('Incomplete or blocked evidence. Only rejection is available for this draft.');
+ if(out.decision==='reclassify'){if(!allowed.classifications.includes(values.classification))throw Error('Choose a supported classification; reuse needs an existing source match.');out.classification=values.classification}
  return out;
+}
+export function conflictText(code){
+ if(code==='BLOCKED_EVIDENCE')return 'Evidence is blocked. Review the cited inputs before making a new decision.';
+ if(code==='DUPLICATE_DECISION')return 'This decision is already recorded. Inspect local history before taking further action.';
+ if(code==='STALE_TOKEN'||code==='STALE_BUILD')return 'The row or build changed. Inspect the refreshed record before deciding.';
+ return 'The server reported a conflict. Inspect local history and the refreshed queue before retrying.';
 }
 export function comparisonStats(delta){
  const c=delta?.cross_study;if(!c||!['shared','only_before','only_after'].every(k=>Array.isArray(c[k])))return null;

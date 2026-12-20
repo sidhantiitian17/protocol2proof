@@ -52,8 +52,20 @@ def _finite_number(value):
     return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
+VISIT_RESTRICTIONS = ("activity_id","concept_id","encounter_id","visit_label","condition","target_day")
+
+
+def _scope_matches(record, source, fields=VISIT_RESTRICTIONS):
+    """Compare original catalogue constraints to ledger facts, not generated row labels."""
+    if not record or not source:
+        return False
+    return all(record.get(k) is None or
+               (type(source.get(k)) is type(record[k]) and source.get(k)==record[k])
+               for k in fields)
+
+
 def _assertion_supported(family, row, source, item):
-    if not item or not source or not _text(item.get("concept")) or _text(item["concept"]) != _text(source.get("concept")):
+    if not _scope_matches(item, source) or not _text(item.get("concept")) or _text(item["concept"]) != _text(source.get("concept")):
         return False
     evidence = item.get("evidence")
     if (not isinstance(evidence, list) or not evidence or
@@ -91,6 +103,52 @@ def _check_assertions(obligations, artifacts, library, issue):
             matches = by_id.get(ref, [])
             if not ref or len(matches)!=1 or not _assertion_supported(family, row, obligations.get(oid), matches[0]):
                 issue("UNSUPPORTED_CATALOG_ASSERTION",family,row.get("id"),oid,field=field)
+
+
+def _check_link_scopes(obligations, artifacts, library, issue):
+    if library is None:
+        return
+    indexes = {}
+    for name in ("dmp","reports","vendor_tests"):
+        by_id = defaultdict(list)
+        for rec in library.get(name, []):
+            by_id[rec.get("id")].append(rec)
+        indexes[name] = by_id
+
+    def original(name, key):
+        matches = indexes[name].get(key, [])
+        return matches[0] if key and len(matches)==1 and matches[0].get("evidence") else {}
+
+    valid_report_links = set()
+    for family in ("dta","dmp","reports"):
+        for row in artifacts.get(family, []):
+            if family=="dmp" and row.get("report_link_status")!="matched":
+                continue
+            if family=="dta" and not (row.get("vendor_code") or row.get("vendor_test_id")):
+                continue
+            for oid in _ids(row):
+                ob=obligations.get(oid)
+                if family=="dta":
+                    valid=_scope_matches(original("vendor_tests",row.get("vendor_test_id")),ob)
+                else:
+                    report=original("reports",row.get("report_id"))
+                    fields=VISIT_RESTRICTIONS + ("specimen","unit","test_code","source","domain")
+                    valid=_scope_matches(report,ob,fields)
+                    if valid and report.get("concept"):
+                        valid=_text(report["concept"])==_text(ob.get("concept"))
+                    if family=="dmp":
+                        item=original("dmp",row.get("item_id"))
+                        valid=(valid and _scope_matches(item,ob,fields)
+                               and item.get("report_id")==row.get("report_id")
+                               and _text(item.get("concept"))==_text(ob.get("concept"))
+                               and set(item["evidence"]).issubset(row.get("evidence") or []))
+                    if family == "dmp" and valid:
+                        valid_report_links.add((row["report_id"],oid))
+                    if family == "reports" and valid:
+                        valid=((row["report_id"],oid) in valid_report_links and
+                               set(report["evidence"]).issubset(row.get("evidence") or []))
+                if not valid:
+                    issue("CATALOG_LINK_OUT_OF_SCOPE",family,row.get("id"),oid)
 
 
 def _projection_checks(ledger, artifacts, library, issue):
@@ -209,6 +267,7 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None) -> dict:
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
                 if family == "collation" and "visits" in row:
                     _verify_slot(ob, row, issue)
+    _check_link_scopes(obligations, artifacts, library, issue)
     _check_assertions(obligations, artifacts, library, issue)
     _projection_checks(ledger, artifacts, library, issue)
     for note, scope in _warning_scopes(ledger):

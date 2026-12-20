@@ -1,5 +1,6 @@
 """Non-persistent counterfactual over one normalized, fixed encounter."""
 from copy import deepcopy
+import re
 from .service import _compile_ledger, _production_stages, _envelope
 from .workflow import PERSONA
 
@@ -15,6 +16,13 @@ def preview_window(base, body, history=()):
         raise ValueError("Invalid window")
     ledger=deepcopy(base["ledger"])
     selected=[o for o in ledger["obligations"] if o.get("encounter_id")==encounter]
+    # Encounter identifiers are local to a design. Equal day/window values in
+    # different designs do not establish that the user selected both designs.
+    design_pointer = re.compile(r"^(/study/versions/\d+/studyDesigns/\d+)/")
+    scopes = [{match[1] for p in row["evidence"] if (match := design_pointer.match(p))}
+              for row in selected]
+    if selected and (any(len(scope) != 1 for scope in scopes) or len(set.union(*scopes)) != 1):
+        raise ValueError("Select an encounter from a single study design")
     timing={tuple(o.get(k) for k in ("target_day","window_before","window_after")) for o in selected}
     if len(timing)!=1 or any(type(v) is not int for v in next(iter(timing),())):
         raise ValueError("Encounter does not have one fixed supported window")

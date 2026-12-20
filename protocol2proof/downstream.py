@@ -5,7 +5,7 @@ pointers. Unknown values remain JSON null, not fallback codes or fabricated limi
 """
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from urllib.parse import quote
 
 
@@ -32,7 +32,31 @@ def _row(prefix, obligation, catalogue=None, *, key=None, classification=None, *
 
 def _compatible(candidate, obligation, keys):
     """A supplied catalogue constraint must match; absence is not a conversion."""
-    return all(not candidate.get(k) or candidate[k] == obligation.get(k) for k in keys)
+    def same(k):
+        expected, actual = candidate.get(k), obligation.get(k)
+        return expected is None or (type(expected) is type(actual) and expected == actual)
+    return all(same(k) for k in keys)
+
+
+VISIT_SCOPE = ("activity_id", "concept_id", "encounter_id", "visit_label", "target_day", "condition")
+
+
+def _grounded(candidate, obligation):
+    return bool(_tokens(obligation.get("evidence")) and _tokens(candidate.get("evidence"))
+                and _compatible(candidate, obligation, VISIT_SCOPE))
+
+
+def _identifiable_library(library, warnings):
+    """An ID is resolved against the whole namespace, not just the eligible subset."""
+    clean = {}
+    for family in ("vendor_tests", "dmp", "reports", "sdtm"):
+        items = library.get(family, [])
+        identified = [r for r in items if isinstance(r,dict) and _key(r.get("id"))]
+        counts = Counter(r["id"] for r in identified)
+        clean[family] = [r for r in identified if counts[r["id"]] == 1]
+        if len(clean[family]) != len(items):
+            warnings.append(f"{family}: omitted {len(items)-len(clean[family])} records with missing or ambiguous IDs.")
+    return clean
 
 
 def _vendor(o, library):
@@ -41,7 +65,7 @@ def _vendor(o, library):
         return (all(_key(c.get(k)) and (c[k] == o.get(k) if k == "unit" else
                                         _key(c[k]) == _key(o.get(k))) for k in required)
                 and all(not o.get(k) or c.get(k) == o[k] for k in ("domain", "test_code"))
-                and c.get("vendor_code") and c.get("id") and _tokens(c.get("evidence")))
+                and _key(c.get("vendor_code")) and _grounded(c, o))
     candidates = [c for c in library.get("vendor_tests", []) if matches(c)]
     c = candidates[0] if len(candidates) == 1 else {}
     return _row("DTA", o, c, classification="Reused" if c else None,
@@ -55,7 +79,7 @@ def _vendor(o, library):
 
 def _check(o):
     day, before, after = (o.get(k) for k in ("target_day", "window_before", "window_after"))
-    valid = all(type(x) is int for x in (day, before, after)) and min(before, after) >= 0
+    valid = bool(_tokens(o.get("evidence"))) and all(type(x) is int for x in (day, before, after)) and min(before, after) >= 0
     return _row("WINDOW", o, classification="New" if valid else None,
                 kind="visit_window", encounter_id=o.get("encounter_id"), condition=o.get("condition"),
                 lower_day=day - before if valid else None, upper_day=day + after if valid else None,
@@ -75,12 +99,13 @@ def _management(o, lib, out, linked):
     for c in proposals or [{}]:
         rid = c.get("report_id")   # An ItemID is never a fallback ReportID.
         matches = [r for r in lib.get("reports", []) if rid and r.get("id") == rid
-                   and _tokens(r.get("evidence"))]
+                   and _grounded(r, o) and _compatible(r, o, ("unit","source","domain","specimen","test_code"))
+                   and (not r.get("concept") or _key(r["concept"]) == _key(o.get("concept")))]
         unit = c.get("unit")
         threshold = c.get("threshold")
         numeric = type(threshold) is int or (type(threshold) is float and math.isfinite(threshold))
-        applicable = bool(_tokens(c.get("evidence"))) and _compatible(
-            c, o, ("specimen", "source", "domain", "unit")
+        applicable = _grounded(c, o) and _compatible(
+            c, o, ("specimen", "source", "domain", "unit", "test_code")
         )
         valid_limit = applicable and numeric and bool(unit)
         # A threshold is optional for some DMP items. Malformed asserted limits
@@ -109,7 +134,7 @@ def _mapping(o, source_rows, library):
     def eligible(c):
         domain, variable = c.get("domain"), c.get("variable")
         return (
-            c.get("approved") is True and c.get("id") and _tokens(c.get("evidence"))
+            c.get("approved") is True and _grounded(c, o)
             and _key(c.get("concept")) and _key(c["concept"]) == _key(o.get("concept"))
             and isinstance(domain, str) and re.fullmatch(r"[A-Z]{2}", domain)
             and isinstance(variable, str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", variable)
@@ -138,6 +163,7 @@ def _mapping(o, source_rows, library):
 def build_downstream(ledger: dict, collection: dict, library: dict) -> dict:
     """Compile review proposals only; do not treat these as validation or submission metadata."""
     out = {name: [] for name in ("dta", "edit_checks", "dmp", "reports", "sdtm", "warnings")}
+    library = _identifiable_library(library, out["warnings"])
     linked = {}
     by_source = defaultdict(list)
     for r in collection.get("cdash", []):

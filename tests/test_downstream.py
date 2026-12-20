@@ -198,3 +198,64 @@ class DefensiblePlanLinks(unittest.TestCase):
                 self.assertEqual(type(value), type(row["threshold"]))
                 self.assertEqual("matched",row["report_link_status"])
                 self.assertEqual(["o1"],out["reports"][0]["obligation_ids"])
+
+
+class GroundedCatalogAssertions(unittest.TestCase):
+    def library(self):
+        return {
+            "vendor_tests": [lib_test()],
+            "dmp": [{"id":"d1", "concept":"Dummy analyte", "threshold":7, "report_id":"r1",
+                     "unit":"u/L", "evidence":["fixture:dmp"]}],
+            "reports": [{"id":"r1","label":"Fixture report","evidence":["fixture:report"]}],
+            "sdtm": [{"id":"m1","concept":"Dummy analyte","domain":"LB","variable":"LBORRES",
+                      "approved":True,"origin":"Test fixture","method":"Direct","evidence":["fixture:map"]}],
+        }
+
+    @staticmethod
+    def assertions(out):
+        return (out["dta"][0]["vendor_code"], out["dmp"][0]["threshold"],
+                bool(out["reports"]),out["sdtm"][0]["sdtm_target"])
+
+    def test_registry_cannot_replace_missing_protocol_evidence(self):
+        lib=self.library()
+        self.assertEqual(("FAKE01",7,True,"LB.LBORRES"),self.assertions(build([obligation()],lib)))
+        self.assertEqual((None,None,False,None),self.assertions(build([obligation(evidence=[])],lib)))
+
+    def test_explicit_condition_visit_and_day_are_scope_not_decoration(self):
+        for field, bad in (("condition","fed"),("encounter_id","different"),("target_day",0)):
+            lib=self.library()
+            for family in lib:
+                lib[family][0][field]=bad
+            with self.subTest(field=field):
+                self.assertEqual((None,None,False,None),self.assertions(build([obligation()],lib)))
+                self.assertEqual(("FAKE01",7,True,"LB.LBORRES"),
+                                 self.assertions(build([obligation(**{field:bad})],lib)))
+
+    def test_report_own_applicability_and_dmp_code_are_checked_separately(self):
+        lib=self.library()
+        lib["reports"][0]["specimen"]="plasma"
+        self.assertEqual(("FAKE01",7,False,"LB.LBORRES"),self.assertions(build([obligation()],lib)))
+        self.assertEqual("unresolved",build([obligation()],lib)["dmp"][0]["report_link_status"])
+        lib=self.library()
+        lib["dmp"][0]["test_code"]="OTHER"
+        self.assertIsNone(build([obligation(test_code="S1")],lib)["dmp"][0]["threshold"])
+
+    def test_referenced_id_must_be_unique_even_if_other_entry_is_ineligible(self):
+        lib=self.library()
+        for entries in lib.values():
+            entries.append({**entries[0],"evidence":[]})
+        out=build([obligation()],lib)
+        self.assertEqual((None,None,False,None),self.assertions(out))
+        self.assertEqual(1,len({r["id"] for r in out["dmp"]}))
+        self.assertEqual(1,len(out["dmp"]))
+
+    def test_vendor_code_must_be_nonblank_text(self):
+        for code in ("  ", True, 52, {"code":"not textual"}):
+            lib=self.library()
+            lib["vendor_tests"][0]["vendor_code"]=code
+            with self.subTest(code=code):
+                self.assertIsNone(build([obligation()],lib)["dta"][0]["vendor_code"])
+
+    def test_missing_timing_source_cannot_become_an_evaluable_window(self):
+        row,=build([obligation(evidence=[])])["edit_checks"]
+        self.assertEqual((None,None,None),(row["classification"],row["lower_day"],row["upper_day"]))
