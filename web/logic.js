@@ -19,4 +19,4 @@ export function findRows(rows,query,state=''){
 export function evidenceFor(r){
   const v=r?.evidence; return v===null||v===undefined?[]:Array.isArray(v)?v:[v];
 }
-export const titleOf=r=>[r?.title,r?.description,r?.label,r?.name,r?.field_name,r?.requirement,r?.activity,r?.rule,r?.statement,r?.text,r?.form_name,r?.variable,r?.domain].find(x=>typeof x==='string'&&x.trim())??String(r?.id??'Untitled record');
+export const titleOf=r=>[r?.title,r?.activity_name,r?.question,r?.label,r?.description,r?.concept,r?.kind,r?.form_oid,r?.name,r?.field_name,r?.requirement,r?.activity,r?.rule,r?.statement,r?.text,r?.form_name,r?.variable,r?.domain].find(x=>typeof x==='string'&&x.trim())??String(r?.id??'Untitled record');

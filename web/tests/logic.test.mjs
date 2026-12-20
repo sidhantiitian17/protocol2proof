@@ -27,3 +27,9 @@ test('evidence preserves source fields and never invents a citation',()=>{
  assert.deepEqual(evidenceFor({id:'O1'}),[]);
  assert.equal(pretty(false),'false'); assert.equal(pretty(0),'0');
 });
+test('real compiler keys get human-readable titles rather than opaque record IDs',async()=>{
+ const {titleOf}=await import('../logic.js');
+ assert.equal(titleOf({id:'O-01',activity_name:'Study interview',visit_label:'Baseline'}),'Study interview');
+ assert.equal(titleOf({id:'artifact-02',question:'Date of interview?'}),'Date of interview?');
+ assert.equal(titleOf({id:'DTA-01',concept:'Interview date'}),'Interview date');
+});

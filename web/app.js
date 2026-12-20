@@ -9,6 +9,8 @@ function meta(fields){const dl=make('dl',undefined,'meta');for(const [k,v] of fi
 function openDetail(row,kind,focus){
  selected={row,kind};const panel=$('detail');panel.replaceChildren(make('p',kind,'eyebrow'),make('h3',titleOf(row)));
  panel.append(meta([['Record ID',row.id],['Classification',row.classification],['Review state',stateOf(row)],['Obligations',row.obligation_ids]]));
+ const context=['visit_label','source','route','target_day','condition','reason','review_reason'].filter(k=>actual(row[k]));
+ if(context.length)panel.append(make('h4','Review context'),meta(context.map(k=>[k,row[k]])));
  panel.append(make('h4','Source evidence'));const evidence=evidenceFor(row);
  if(!evidence.length)panel.append(make('p','No evidence pointer supplied for this record.','mini'));
  for(const item of evidence){const q=make('div',undefined,'evidence');if(entries(item).length)q.append(meta(entries(item)));else q.textContent=pretty(item);panel.append(q)}
