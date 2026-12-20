@@ -47,3 +47,54 @@ class VendorTransmission(unittest.TestCase):
                 self.assertIsNone(row["vendor_code"])
                 self.assertEqual("pending", row["review_state"])
                 self.assertTrue(row["review_reason"])
+
+class VisitWindows(unittest.TestCase):
+    def test_accepted_days_use_independent_both_boundaries(self):
+        from protocol2proof.downstream import evaluate_visit_window
+        row, = build([obligation(window_before=4, window_after=6)])["edit_checks"]
+        self.assertEqual((179, 189), (row["lower_day"], row["upper_day"]))
+        for day, expected in ((178, False), (179, True), (183, True), (189, True),
+                              (190, False), (None, None), (True, None)):
+            self.assertIs(evaluate_visit_window(row, day), expected)
+
+    def test_absent_malformed_and_negative_width_are_not_zero(self):
+        from protocol2proof.downstream import evaluate_visit_window
+        for patch in (dict(target_day=None), dict(window_before=None), dict(window_after=-1)):
+            with self.subTest(patch=patch):
+                row, = build([obligation(**patch)])["edit_checks"]
+                self.assertIsNone(evaluate_visit_window(row, 183))
+                self.assertIsNone(row["lower_day"])
+        row, = build([obligation(target_day=-14, window_before=0, window_after=0)])["edit_checks"]
+        self.assertIs(evaluate_visit_window(row, -14), True)
+
+
+class ManagementPlan(unittest.TestCase):
+    def test_reportid_join_not_itemid_and_no_unsupported_threshold(self):
+        catalog = {"dmp": [{"id":"item", "concept":"Dummy analyte", "report_id":"report",
+                            "unit":"u/L","evidence":["fixture:/item"]}],
+                   "reports": [{"id":"item", "label":"Decoy", "evidence":["fixture:/wrong"]},
+                               {"id":"report", "label":"Monitoring", "evidence":["fixture:/report"]}]}
+        out = build([obligation(), obligation("o2")], catalog)
+        self.assertEqual(2, len(out["dmp"]))
+        self.assertEqual("report", out["dmp"][0]["report_id"])
+        self.assertIsNone(out["dmp"][0]["threshold"])
+        report, = out["reports"]
+        self.assertEqual("report", report["report_id"])
+        self.assertEqual(["o1", "o2"], report["obligation_ids"])
+        self.assertIn("fixture:/item", report["evidence"])
+        self.assertNotIn("fixture:/wrong", report["evidence"])
+
+    def test_unlinked_or_unknown_report_preserves_item_and_no_fabricated_report(self):
+        for rid in (None,"not-in-library"):
+            catalog = {"dmp":[{"id":"item", "concept":"Dummy analyte","report_id":rid,
+                               "threshold":0, "unit":"u/L", "evidence":["fixture:/item"]}]}
+            out = build([obligation()], catalog)
+            self.assertEqual([], out["reports"])
+            self.assertEqual(0, out["dmp"][0]["threshold"])
+            self.assertEqual(rid, out["dmp"][0]["report_id"])
+
+    def test_threshold_incompatible_units_or_without_evidence_cannot_transfer(self):
+        for unit, ev in (("x/L",["fixture:/entry"]), ("u/L", [])):
+            out = build([obligation()], {"dmp":[{"id":"item", "concept":"Dummy analyte",
+                        "threshold":100, "unit":unit, "evidence":ev}]})
+            self.assertIsNone(out["dmp"][0]["threshold"])
