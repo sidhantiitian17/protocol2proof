@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {families, rowsFor, summaries, findRows, pretty, evidenceFor} from '../logic.js';
+
+const demo = {
+ study:{study_id:'FAKE-001',version:1,obligations:[{id:'O1',description:'Visit schedule',review_state:'pending',evidence:[{page:5,quote:'Sample only'}]},{id:'O2',description:'Diary entry',review_state:'stale'}]},
+ artifacts:{ecrf:[{id:'X1',obligation_ids:['O1']}],dta:[]}
+};
+test('all eight categories are addressable without silently inserting rows',()=>{
+ assert.deepEqual(families.map(x=>x[0]),['ecrf','cdash','collation','dta','edit_checks','dmp','reports','sdtm']);
+ assert.deepEqual(rowsFor(demo,'ecrf'),demo.artifacts.ecrf);
+ assert.deepEqual(rowsFor(demo,'dta'),[]);
+ assert.equal(rowsFor(demo,'sdtm'),null);
+});
+test('summary counts distinguish absent families from zero rows',()=>{
+ assert.deepEqual(summaries(demo),{obligations:2,artifacts:1,available:2});
+ assert.deepEqual(summaries({}),{obligations:null,artifacts:null,available:0});
+});
+test('filter considers identifier, meaningful nested fields, and review state',()=>{
+ assert.deepEqual(findRows(demo.study.obligations,'schedule','pending'),[demo.study.obligations[0]]);
+ assert.deepEqual(findRows(demo.study.obligations,'o2','stale'),[demo.study.obligations[1]]);
+ assert.deepEqual(findRows(demo.study.obligations,'','approved'),[]);
+});
+test('evidence preserves source fields and never invents a citation',()=>{
+ assert.deepEqual(evidenceFor(demo.study.obligations[0]),[{page:5,quote:'Sample only'}]);
+ assert.deepEqual(evidenceFor({evidence:{pointer:'FAKE source'}}),[{pointer:'FAKE source'}]);
+ assert.deepEqual(evidenceFor({id:'O1'}),[]);
+ assert.equal(pretty(false),'false'); assert.equal(pretty(0),'0');
+});
