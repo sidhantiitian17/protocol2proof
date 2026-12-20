@@ -1,4 +1,4 @@
-import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor} from './logic.js';
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows} from './logic.js';
 const $=id=>document.getElementById(id);
 const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 let data=null,selected=null,family='ecrf',seq=0;
@@ -43,7 +43,15 @@ function checks(){
  const v=data?.verification,delta=data?.comparison;
  c.append(disclosure('Integrity checks',v?.ok===true?'Verified for this build':v?.ok===false?'Issues reported':'Not supplied',v));
  const changed=Array.isArray(delta?.modified)?delta.modified.length:null;
- c.append(disclosure('Amendment impact',changed!==null?changed+' modified · expand for added and removed records':(data&&$('version').value==='1'?'Original · no prior version':'Not supplied'),delta));
+ const impact=disclosure('Amendment impact',changed!==null?changed+' modified · inspect change list':(data&&$('version').value==='1'?'Original · no prior version':'Not supplied'),null);
+ if(actual(delta)){
+   const changes=impactRows(delta),ul=make('ul',undefined,'impact-list');
+   impact.querySelector('p')?.remove();
+   if(!changes.length)impact.append(make('p','No change rows supplied.','mini'));
+   for(const r of changes){const li=make('li');li.append(make('strong',r.group+' · '+r.family),make('span',r.id),make('span',r.detail));ul.append(li)}if(changes.length)impact.append(ul);
+   const raw=make('details');raw.append(make('summary','Comparison record'),make('pre',pretty(delta)));impact.append(raw);
+ }
+ c.append(impact);
  const s=data?.study?.warnings,a=data?.artifacts?.warnings,w=Array.isArray(s)||Array.isArray(a)?{study:s??null,artifacts:a??null}:null;
  c.append(disclosure('Compiler warnings',w?((s?.length??0)+(a?.length??0))+' reported':'Not supplied',w));
 }

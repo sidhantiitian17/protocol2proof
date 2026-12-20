@@ -33,3 +33,12 @@ test('real compiler keys get human-readable titles rather than opaque record IDs
  assert.equal(titleOf({id:'artifact-02',question:'Date of interview?'}),'Date of interview?');
  assert.equal(titleOf({id:'DTA-01',concept:'Interview date'}),'Interview date');
 });
+test('amendment view lists exactly returned changes and review decisions',async()=>{
+ const {impactRows}=await import('../logic.js');
+ const comparison={added:[{family:'dta',id:'A',changed_fields:[]}],modified:[{family:'ecrf',id:'M',changed_fields:['target_day']}],removed:[],unchanged:[{id:'U'}],approvals:[{family:'ecrf',row_id:'M',status:'stale',reason:'timing changed'}]};
+ assert.deepEqual(impactRows(comparison),[
+  {group:'Added',id:'A',family:'dta',detail:'No fields listed'},
+  {group:'Modified',id:'M',family:'ecrf',detail:'target_day'},
+  {group:'Review',id:'M',family:'ecrf',detail:'stale: timing changed'}]);
+ assert.deepEqual(impactRows(null),[]);
+});
