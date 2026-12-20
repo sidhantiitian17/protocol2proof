@@ -33,6 +33,7 @@ def _add_sheet(book, name, columns, rows):
     _write_line(sheet, 1, columns)
     for index, row in enumerate(rows, 2):
         _write_line(sheet, index, (row.get(k) for k in columns))
+    sheet.sheet_format.defaultRowHeight = 20
     sheet.freeze_panes = "B2"
     sheet.auto_filter.ref = sheet.dimensions
     sheet.sheet_view.showGridLines = False
@@ -54,6 +55,19 @@ def export_filename(compiled):
         return re.sub(r"[^A-Za-z0-9_-]+", "-", str(value)).strip("-_")[:40] or "unknown"
     study = compiled["study"]
     return f"protocol2proof-{slug(study['study_id'])}-v{slug(study['version'])}-draft.xlsx"
+
+
+def _findings(verifier, artifacts):
+    index_keys = ("code","family","row_id","obligation_id")
+    for issue in verifier.get("issues", []):
+        if isinstance(issue, dict):
+            indices = {k:issue.get(k) for k in index_keys}
+            detail = {k:v for k,v in issue.items() if k not in indices}
+        else:
+            indices, detail = {}, issue
+        yield {"source":"verification", **indices, "detail":detail}
+    for warning in artifacts.get("warnings", []):
+        yield {"source":"warning", "detail":warning}
 
 
 def build_workbook(compiled: dict, *, mode="draft") -> bytes:
@@ -88,18 +102,8 @@ def build_workbook(compiled: dict, *, mode="draft") -> bytes:
             for ptr in pointers:
                 edges.append({"family":key,"row_id":r["id"],"pointer":ptr})
     _add_sheet(book, "Evidence", ["family","row_id","pointer"], edges)
-    issues = []
-    index_keys = ("code","family","row_id","obligation_id")
-    for issue in verifier.get("issues", []):
-        if isinstance(issue, dict):
-            indices = {k:issue.get(k) for k in index_keys}
-            detail = {k:v for k,v in issue.items() if k not in indices}
-        else:
-            indices, detail = {}, issue
-        issues.append({"source":"verification", **indices, "detail":detail})
-    for warning in artifacts.get("warnings", []):
-        issues.append({"source":"warning", "detail":warning})
-    _add_sheet(book, "Issues", ["source", *index_keys, "detail"], issues)
+    _add_sheet(book, "Issues", ["source","code","family","row_id","obligation_id","detail"],
+               _findings(verifier, artifacts))
     output = BytesIO()
     book.save(output)
     return output.getvalue()
