@@ -13,6 +13,22 @@ def records(book, sheet):
     return [dict(zip(header, r)) for r in body]
 
 
+def wait_for_review_transition(page, remaining):
+    # An HTTP response is not a rendered acknowledgement. The submit handler still
+    # resets fields, re-fetches the crosswalk, replaces options and restores Submit.
+    suffix = f"{len(remaining)} available for local attestation."
+    status = page.locator("#crosswalk-status")
+    expect(status).to_contain_text("Local review recorded.")
+    expect(status).to_contain_text(suffix)
+    if remaining:
+        options = page.locator("#crosswalk-row option")
+        expect(options).to_have_count(len(remaining))
+        assert set(options.evaluate_all("(items) => items.map(item => item.value)")) == {r["review_key"] for r in remaining}
+        expect(page.locator("#crosswalk-save")).to_be_enabled()
+    else:
+        expect(page.locator("#crosswalk-form")).to_be_hidden()
+
+
 def tutorial_journey(page, base, folder):
     page.goto(base, wait_until="domcontentloaded")
     expect(page.locator("#study-picker")).to_have_value("lantern")
@@ -55,9 +71,14 @@ def tutorial_journey(page, base, folder):
         page.locator("#crosswalk-reviewer").fill("Fictional CI reviewer")
         page.locator("#crosswalk-reason").fill("Checked fictional source and usage scope.")
         page.locator("#crosswalk-confirm").check()
+        assert page.locator("#crosswalk-form").evaluate("(form) => form.checkValidity()"), row["review_key"]
+        expect(page.locator("#crosswalk-save")).to_be_enabled()
         with page.expect_response(lambda r: urlsplit(r.url).path == "/api/crosswalk-review" and r.request.method == "POST") as post:
             page.locator("#crosswalk-save").click()
         assert post.value.ok and post.value.json()["authenticated"] is False
+        submitted = post.value.request.post_data_json
+        assert submitted["build_id"] == build and submitted["review_key"] == row["review_key"] and submitted["attest"] is True
+        wait_for_review_transition(page, allowed[i+1:])
         if i == 0:
             assert not all(read_download().values())
     expect(page.locator("#crosswalk-form")).to_be_hidden()
