@@ -21,7 +21,9 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     # Deliberately disallow public-host access and cross-origin mutation. This is
     # a local review application, not an authenticated shared deployment.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost","127.0.0.1","testserver"])
-    catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"),crosswalk_inputs=configured_crosswalk(os.environ))
+    from .reviewed_rule_export import configured_rule_inputs
+    catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"),crosswalk_inputs=configured_crosswalk(os.environ),
+                                    rule_inputs=configured_rule_inputs(os.environ))
 
     # A cached function may execute twice on a concurrent first miss. Two
     # independent in-memory stores would then disagree about decision history.
@@ -86,7 +88,17 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     @app.get("/api/compare")
     def compare(study:str,version:str,other_study:str,other_version:str):
-        return catalog.compare(study,version,other_study,other_version)
+        result=catalog.compare(study,version,other_study,other_version)
+        if result.get("family_impact") is not None:
+            from .family_impact import sponsor_review_impact
+            store=workflow()
+            reviewed={(e["family"],e["row_id"]) for e in store.history(catalog.build(study,version))}
+            for f, data in result["family_impact"]["families"].items():
+                for row in data["rows"]:
+                    row["requires_review"]=(f,row["id"]) in reviewed and (row["status"]!="unchanged" or not data["parity"])
+            result["sponsor_review_impact"]=sponsor_review_impact(
+                store.crosswalk_view(catalog.crosswalk(study,version)),catalog.crosswalk(other_study,other_version))
+        return result
 
     @app.get("/api/source")
     def source(pointer:Annotated[str,Query(max_length=2048)],study:str="lantern",version:str="1"):
@@ -129,6 +141,14 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
               "notice":"Private reviewer aid. Not a strict draft, sponsor mapping or clinical approval."}
         headers={"Content-Disposition":'attachment; filename="private-candidate-matrix.json"'} if download else {}
         return JSONResponse(data,headers=headers)
+
+    @app.get("/api/evidence-gaps")
+    def evidence_gaps(study:str="lantern",version:str="1"):
+        from .candidate_matrix import build_candidate_matrix
+        from .evidence_gaps import compile_gaps
+        build=catalog.build(study,version)
+        return compile_gaps(build,catalog.occurrence_graph(study,version),
+                            build_candidate_matrix(build["ledger"],build["library"]))
 
     @app.get("/api/occurrence-scope")
     def occurrence_scope(obligation_id:Annotated[str,Query(min_length=1,max_length=256)],
@@ -184,8 +204,7 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     @app.get("/api/sponsor-draft")
     def sponsor_draft(build_id:str,study:str="lantern",version:str="1"):
-        from .sponsor_usage import materialize
-        return materialize(workflow().crosswalk_view(catalog.crosswalk(study,version)),build_id)
+        return catalog.reviewed_sponsor_draft(study,version,workflow().crosswalk_view(catalog.crosswalk(study,version)),build_id)
 
     @app.get("/api/sponsor-draft.xlsx")
     def sponsor_workbook(build_id:str,study:str="lantern",version:str="1"):

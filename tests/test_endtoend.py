@@ -23,7 +23,7 @@ class StudyRoutes(unittest.TestCase):
 
     def test_study_catalog_baseline_amendment_crossstudy_and_bad_key(self):
         data=self.client.get("/api/studies").json()
-        self.assertEqual({"lantern","orbit"},{s["id"] for s in data["studies"]})
+        self.assertEqual({"lantern","orbit","lantern-workbook"},{s["id"] for s in data["studies"]})
         s=self.client.get("/api/study",params={"study":"lantern","version":"2"}).json()
         self.assertEqual("2.0",s["study"]["version"])
         self.assertTrue(s["comparison"]["modified"])

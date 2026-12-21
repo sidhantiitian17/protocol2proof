@@ -162,12 +162,20 @@ class StudyCatalog:
     No client file paths, arbitrary archive member reads, archive extraction, or remote URLs.
     Restart the server after replacing the operator's kit.
     """
-    def __init__(self, kit=None, *, library_reader=_library_from_zip, reconciler=_reconcile_docx, crosswalk_inputs=None):
+    def __init__(self, kit=None, *, library_reader=_library_from_zip, reconciler=_reconcile_docx, crosswalk_inputs=None, rule_inputs=None):
         self._kit = Path(kit) if kit else None
         self._library_reader, self._reconcile = library_reader, reconciler
         self._members = {}
         self._private_library = None
-        self._crosswalk_inputs = crosswalk_inputs or {}
+        self._crosswalk_inputs = dict(crosswalk_inputs or {})
+        from copy import deepcopy
+        self._rule_inputs = deepcopy(rule_inputs or {})
+        from . import workbook_tutorial
+        tutorial_crosswalk,tutorial_rules=workbook_tutorial.inputs()
+        if workbook_tutorial.KEY in self._crosswalk_inputs or workbook_tutorial.KEY in self._rule_inputs:
+            raise ValueError("Reserved synthetic workbook study identity")
+        self._crosswalk_inputs[workbook_tutorial.KEY]=tutorial_crosswalk
+        self._rule_inputs[workbook_tutorial.KEY]=tutorial_rules
         self._crosswalk_cache = lru_cache(maxsize=12)(self._evaluate_crosswalk)
         if self._kit:
             self._identity=self._signature()
@@ -200,18 +208,20 @@ class StudyCatalog:
             raise ValueError("The local kit changed. Restart to select a fresh snapshot.")
 
     def list(self):
-        studies={"lantern":["1","2"],"orbit":["1"]}
+        studies={"lantern":["1","2"],"orbit":["1"],"lantern-workbook":["1"]}
         for study,version in self._members:
             studies.setdefault(study,[]).append(version)
         return {"default_study":"lantern","studies":[
-            {"id":s, "label":{"lantern":"Lantern","orbit":"Orbit"}.get(s,s),
-             "source":"synthetic" if s in {"lantern","orbit"} else "private_participant_kit",
+            {"id":s, "label":{"lantern":"Lantern","orbit":"Orbit","lantern-workbook":"Lantern · Eight-family tutorial"}.get(s,s),
+             "source":"synthetic" if s in {"lantern","orbit","lantern-workbook"} else "private_participant_kit",
              "versions":sorted(versions,key=_version_sort)}
             for s,versions in studies.items()]}
 
     def _read_inputs(self, study, version):
         if study=="lantern" and version in {"1","2"}:
             return demo.protocol(int(version)),demo.library(),None,None
+        if study=="lantern-workbook" and version=="1":
+            return demo.protocol(study_id="SYNTH-LANTERN-WORKBOOK"),demo.library(),None,None
         if study=="orbit" and version=="1":
             return demo.other_protocol(),demo.library(),None,None
         names=self._members[study,version]
@@ -306,10 +316,25 @@ class StudyCatalog:
         public={k:v for k,v in evaluated.items() if k!="library"}
         def digest(v):
             return sha256(json.dumps(v,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        from .reviewed_rule_export import parse_source
+        pin,_=parse_source(self._rule_inputs.get(key),*key)
+        if pin:
+            public["source_manifest"]={**public["source_manifest"],"downstream_rules":pin}
         bid=digest({"design":build,"package":package,"evaluation":public})
         return {**public,"scope":"synthetic_example" if public["synthetic"] else "operator_pinned",
                 "blockers":build["source_binding"].get("blockers", []),"build_id":bid,
                 "rows":[{**row,"review_key":digest([bid,row])} for row in public["rows"]]}
+
+    def reviewed_sponsor_draft(self,study,version,view,build_id):
+        from .sponsor_usage import materialize
+        from .reviewed_rule_export import parse_source, project
+        draft=materialize(view,build_id)
+        build=self.build(study,version)
+        key=(build["ledger"]["study_id"],build["ledger"]["version"])
+        pin,rules=parse_source(self._rule_inputs.get(key),*key)
+        if key!=(draft["study_id"],draft["version"]) or pin!=draft["source_manifest"].get("downstream_rules"):
+            raise ValueError("Rule pin or study changed")
+        return project(draft,pin,rules,build["ledger"],build["library"])
 
     def compare(self,study,version,other_study,other_version):
         from .review import compare
@@ -322,6 +347,8 @@ class StudyCatalog:
         if study == other_study and version != other_version:
             from .selective_window import audit_window_patch
             result["selective_window_audit"] = audit_window_patch(before,after)
+            from .family_impact import audit_families
+            result["family_impact"] = audit_families(before,after)
         return result
 
     def source(self,study,version,pointer):

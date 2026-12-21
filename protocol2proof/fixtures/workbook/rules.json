@@ -1,0 +1,39 @@
+{
+  "revision": "1",
+  "rules": [
+    {
+      "id": "fictional-comfort-review",
+      "item_id": "plan-comfort",
+      "item_ref": "fixture:library/dmp/plan-comfort",
+      "mapping_id": "map-s-intake",
+      "null_report_reason": null,
+      "obligation_id": "obl-236f99aaa98249ed3b19b13db209c0918c00a1ce35bfcdefd837b4c899241505",
+      "report_id": "comfort-review",
+      "report_ref": "fixture:library/reports/comfort-review",
+      "reviewer_role": "Fictional data steward",
+      "scope": {
+        "acquisition": {
+          "channel": "EDC",
+          "field_oid": "SYN.COMFORT",
+          "form_oid": "SYN.QS"
+        },
+        "condition": null,
+        "encounter_id": "intake",
+        "measure": "Comfort score",
+        "population": "tutorial cohort only",
+        "timing": "at intake",
+        "unit": "points"
+      },
+      "source_ref": "/study/versions/0/biomedicalConcepts/0",
+      "source_revision": "1",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "threshold": {
+        "operator": ">",
+        "value": 91
+      },
+      "version": "1.0"
+    }
+  ],
+  "study_id": "SYNTH-LANTERN-WORKBOOK",
+  "version": "1.0"
+}

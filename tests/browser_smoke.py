@@ -54,7 +54,7 @@ def synthetic_origin(*, positive_controls=False):
             else:
                 raise RuntimeError("Local server did not become available.")
             assert {(s["id"], s["source"]) for s in catalog["studies"]} == {
-                ("lantern", "synthetic"), ("orbit", "synthetic")
+                ("lantern", "synthetic"), ("orbit", "synthetic"), ("lantern-workbook", "synthetic")
             }, "Non-synthetic or unexpected catalog"
             yield base
         finally:
@@ -317,7 +317,10 @@ def main():
                     page.on("pageerror",lambda error: errors.append(str(error)))
                     try:
                         if positive: positive_candidate_journey(page,base)
-                        else: exercise(page,base,tmp)
+                        else:
+                            exercise(page,base,tmp)
+                            from browser_tutorial import tutorial_journey
+                            tutorial_journey(page,base,tmp)
                         assert not foreign and not errors,(foreign,errors)
                     finally:
                         context.close()

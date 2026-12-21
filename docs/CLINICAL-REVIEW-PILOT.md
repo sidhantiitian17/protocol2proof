@@ -15,3 +15,18 @@
 5. For scoring the pilot only, use `clinical_edge_eval.predictions(pilot, actual_build)`; restrict each family's emitted edges to the pilot obligation IDs, then call `clinical_edge_eval.score(pilot, PILOT_PIN, reference, REF_PIN, selected_predictions)`. Report selected/unselected and unknown counts, selective precision, judged coverage, and required-edge recall separately. No cohort-wide performance from this purposive sample. A confirmatory assessment needs separate independent unseen study(s) and a prespecified denominator.
 
 **Feasibility, not accuracy.** In a private source-only run over seven protocol versions (six studies), there were 2,141 source occurrences and 2,141 distinct sampling clusters. With budget 3 per version, 21 selected occurrences produce 105 distinct tasks and 210 independent ballot entries, plus adjudications for actual disagreements. 10,600 tasks remain unreviewed; zero labels or approved links were generated. Full enumeration would require 21,410 independent ballot entries. For a single unseen version, start with 15 tasks × 2 ballots = 30 entries, not an estimated number of reviewer hours. The entire protocol and all versions of its study must stay outside tuning if it is used to claim held-out performance.
+
+### Issuing and evaluating private ballots (single study/version)
+Use an owner-controlled private directory **outside Git**. This interface does not upload data, create mappings, change approvals or authenticate people. Use only authorized redacted study metadata. A single study can start with three occurrences (15 tasks), not 105: the latter covered seven versions.
+
+    python -m protocol2proof.private_pilot issue --protocol protocol.json --library library.json --budget 3 --seed frozen-pilot-1 --reviewers reviewer-A reviewer-B --out private-issue
+
+Outputs are a source-only JSON pack, two blank ballots and an adjudication template. New private output directories are exclusive (0700); files are 0600. Privately retain the pack digest printed on issue. Give each reviewer **only** the pack and their own ballot. Do not show predictions, other ballots or expected labels. Design membership is context, not patient eligibility; unsupported scope is grounds to record unknown. Reviewers manually attest to reading source, blinding and independence, fill every task, and seal their separate ballot using:
+
+    python -m protocol2proof.private_pilot pin private-ballot.json
+
+A third person compares dispositions and target states after the two digests are independently received. Copy precisely one complete resolved ballot-row object per disagreement into the template's decisions array (empty for no disagreements), set the adjudicator alias, then independently pin the judgment JSON. Keep every pin outside the file it verifies. Use unchanged inputs and precommitted plan:
+
+    python -m protocol2proof.private_pilot evaluate --protocol protocol.json --library library.json --budget 3 --seed frozen-pilot-1 --pack-pin "$PILOT_PIN" --ballots first.json second.json --ballot-pins "$FIRST_PIN" "$SECOND_PIN" --judgment judgment.json --judgment-pin "$JUDGMENT_PIN" --out private-result
+
+The result reports five-family pilot-only scores, matched/missed required edges, unjudged emissions, selected, unselected, unknown and resolved tasks. Self-attestation is not independent expert credential verification. No confidence claim follows from an all-unknown pilot. To avoid post-hoc tuning, externally record the model/build revision before reviewing: this local command evaluates the installed code and does not attest the compiler binary.

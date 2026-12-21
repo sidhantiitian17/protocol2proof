@@ -33,7 +33,7 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','candidate-matrix','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence','occurrence-scope','sponsor-usage-template','sponsor-draft.xlsx']);
+const localRoutes=new Set(['study','question','queue','export','candidate-matrix','evidence-gaps','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence','occurrence-scope','sponsor-usage-template','sponsor-draft.xlsx']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
@@ -110,7 +110,15 @@ export function draftStateLabel(row){
 }
 
 export function canAttestCrosswalk(r){
- return r?.state==='evidence_checked'&&r.review_status==='evidence_checked'&&!r.local_attestation&&typeof r.review_key==='string'&&!!r.review_key.trim();
+ const text=v=>typeof v==='string'&&!!v.trim();
+ if(!r||r.review_status!==r.state||r.local_attestation||!text(r.review_key))return false;
+ if(r.state==='evidence_checked')return true;
+ // Only the GET endpoint validates source bytes; the POST never accepts client usage/target data.
+ const u=r.usage_fields,a=u?.anchor;
+ return r.state==='documented_no_map'&&r.channel==='EDC'&&r.target===null&&
+  /^[a-f0-9]{64}$/.test(r.review_key)&&[r.reason,r.obligation_id,r.mapping_id,r.component_id,r.decision_id,u?.form_oid,u?.field_oid,u?.cdash_variable,a?.design_id,a?.timeline_id,a?.instance_id].every(text)&&
+  ['encounter_id','condition','condition_scopes'].every(k=>Object.hasOwn(a,k))&&
+  typeof u.scheduled==='boolean'&&typeof u.log==='boolean'&&(u.scheduled||u.log)&&(!u.scheduled||text(a.encounter_id));
 }
 export function crosswalkAttestation(build,row,reviewer,reason){
  if(typeof build!=='string'||!build.trim()||!canAttestCrosswalk(row)||!reviewer?.trim()||!reason?.trim())
@@ -207,4 +215,20 @@ export function scopeCard(packet,id,protocolHash){
 export function sponsorLinks(scope,id){
  if(!scope?.study||!scope.version||!/^[a-f0-9]{64}$/.test(id??''))return null;
  return Object.fromEntries(['sponsor-draft.xlsx','sponsor-usage-template'].map(r=>[r,endpoint(r,scope.study,scope.version,{build_id:id})]));
+}
+
+export function gapPreview(r,active){
+ const fail=()=>{throw Error('Gap report does not match the current study or its counts.')};
+ if(r?.schema!=='evidence-gaps/1'||r.importable!==false||r.clinical_signoff!==false||r.review_only!==true||
+    !r.protocol_sha256||r.protocol_sha256!==active?.source_binding?.protocol_sha256||
+    r.study_id!==active?.study?.study_id||r.version!==active?.study?.version||
+    !Number.isSafeInteger(r.occurrence_count)||r.occurrence_count<0||!Array.isArray(r.requests))fail();
+ const keys=['missing_artifact','unknown','unknown_route','unresolved_draft','outside_declared_route','explicitly_not_required','draft_link_only'];
+ return families.map(([f,label])=>{
+  const raw=r.by_family?.[f];
+  if(!raw||Object.keys(raw).some(k=>!keys.includes(k)))fail();
+  const counts=keys.map(k=>raw[k]??0);
+  if(counts.some(n=>!Number.isSafeInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)!==r.occurrence_count)fail();
+  return [label,...counts];
+ });
 }

@@ -1,0 +1,50 @@
+{
+  "crosswalk": {
+    "schema": "protocol2proof.crosswalk.v1",
+    "sources": {
+      "form_dictionary": {
+        "authority": "Synthetic form_dictionary",
+        "id": "fixture-form_dictionary",
+        "revision": "workbook-fixture-1",
+        "sha256": "0ca06a49dfc430d9d658d3ebe1e1d55667c49a73c1ee76f69597e58a9fbe1a48"
+      },
+      "mapping_spec": {
+        "authority": "Synthetic mapping_spec",
+        "id": "fixture-mapping_spec",
+        "revision": "workbook-fixture-1",
+        "sha256": "05e1ac6ce501f97f85d37a39724c1c01386c724a5f42ebb6266fdae23011dd1a"
+      },
+      "standards": {
+        "authority": "Synthetic standards",
+        "id": "fixture-standards",
+        "revision": "workbook-fixture-1",
+        "sha256": "be8ef8612d6c6b141cc48a11b9b9ef77b5d92ca6c84312b7d18095211db64e87"
+      },
+      "terminology": {
+        "authority": "Synthetic terminology",
+        "id": "fixture-terminology",
+        "revision": "workbook-fixture-1",
+        "sha256": "95ded75d1af0dc8e65a45ffc9a8051f1b86f0a26ee8ee7b8dfe70a9c0502421e"
+      },
+      "vendor_registry": {
+        "authority": "Synthetic vendor_registry",
+        "id": "fixture-vendor_registry",
+        "revision": "workbook-fixture-1",
+        "sha256": "fe54052a5341ce498e4cc8c31f827634cc5696e15bf896651d03c5c42c2e514c"
+      }
+    },
+    "standards": {
+      "cdashig": "SYN-CDASH-1",
+      "ct_release": "SYN-CT-1",
+      "sdtmig": "SYN-SDTM-1"
+    },
+    "study_id": "SYNTH-LANTERN-WORKBOOK",
+    "version": "1.0"
+  },
+  "rule_source": {
+    "authority": "Fictional sponsor only",
+    "id": "synthetic-tutorial-rules",
+    "revision": "1",
+    "sha256": "d536f4395af7147d1edba67b72f305ce928ea22cafbabca5ca6e3924bfc47bd0"
+  }
+}

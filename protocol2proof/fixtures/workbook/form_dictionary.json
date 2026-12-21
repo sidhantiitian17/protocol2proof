@@ -1,0 +1,49 @@
+{
+  "kind": "form_dictionary",
+  "records": [
+    {
+      "cdash_ref": "cdash-field",
+      "cdash_variable": "QSORRES",
+      "field_oid": "SYN.COMFORT",
+      "form_oid": "SYN.QS",
+      "id": "source-s-intake",
+      "question": "Comfort score?",
+      "scope": {
+        "activity_id": "as",
+        "concept": "Comfort score",
+        "concept_id": "s",
+        "condition": null,
+        "domain": "QS",
+        "encounter_id": "intake",
+        "source": "EDC",
+        "specimen": "reported",
+        "test_code": "COMFORT",
+        "unit": "points"
+      },
+      "status": "released",
+      "type": "form_item"
+    },
+    {
+      "cdash_ref": "cdash-field",
+      "cdash_variable": "QSORRES",
+      "field_oid": "SYN.COMFORT",
+      "form_oid": "SYN.QS",
+      "id": "source-s-follow",
+      "question": "Comfort score?",
+      "scope": {
+        "activity_id": "as",
+        "concept": "Comfort score",
+        "concept_id": "s",
+        "condition": null,
+        "domain": "QS",
+        "encounter_id": "follow",
+        "source": "EDC",
+        "specimen": "reported",
+        "test_code": "COMFORT",
+        "unit": "points"
+      },
+      "status": "released",
+      "type": "form_item"
+    }
+  ]
+}

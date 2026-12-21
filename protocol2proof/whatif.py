@@ -35,11 +35,14 @@ def preview_window(base, body, history=()):
         o.update(window_before=before,window_after=after,evidence=[*o.get("evidence",[]),note])
     ops=_production_stages(base["library"])
     build=_compile_ledger(ledger,base["library"],ops)
-    delta=ops.compare(base,_envelope(build,base["library"]))
+    from .family_impact import audit_families
+    target=_envelope(build,base["library"])
+    delta=ops.compare(base,target)
+    impact=audit_families(base,target,history)
     affected=[r for group in ("modified","removed","added","unchanged") for r in delta[group]
               if group!="unchanged" or r["source_status"]!="source_unchanged"]
     saved={(r["family"],r["row_id"]) for r in history}
-    return {"hypothetical":True,"persisted":False,"scope":"Scenario only; not a protocol amendment or approval.",
+    return {"family_impact":impact,"hypothetical":True,"persisted":False,"scope":"Scenario only; not a protocol amendment or approval.",
             "change":{**body,"target_day":day,"original_before":old_before,"original_after":old_after,"evidence":note},
             "changes":delta["counts"],"affected_rows":affected,"affected_teams":sorted({PERSONA[r["family"]] for r in affected}),
             "review_indicators":[{"family":r["family"],"id":r["id"],"status":"would_require_re_review"}

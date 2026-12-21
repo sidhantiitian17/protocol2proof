@@ -1,4 +1,4 @@
-import {sponsorLinks,matrixPreview,comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
+import {gapPreview,sponsorLinks,matrixPreview,comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -38,6 +38,7 @@ function chooseStudy(){
  const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
 }
 function switchVersion(){
+ resetGaps();
  resetMatrix();resetScenario(null);resetCrosswalk();resetTriage();resetPreparation();
  epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
  for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
@@ -45,6 +46,7 @@ function switchVersion(){
  $('amend-form').hidden=true;$('carry-confirm').checked=false;note('queue-status','Loading review queue…');opts('persona',[['','All teams']]);$('search').value='';loadStudy(scope);
 }
 export function showTools(payload){
+ resetGaps(payload);
  $('export').hidden=!payload||!scope;if(!$('export').hidden)$('export').href=endpoint('export',scope.study,scope.version);
  studyObligations=asArray(payload?.study?.obligations);
  showReconciliation(payload?.reconciliation,payload?.source_binding);
@@ -121,7 +123,7 @@ function renderMaps(){
    const source=asArray(row.source_evidence);out.append(el('h4','Protocol source'));if(!source.length)out.append(el('p','No protocol pointer supplied.'));
    for(const ptr of source){const ev=el('div',String(ptr),'evidence');sourceAction(ev,ptr);out.append(ev);}
    out.append(rawDisclosure('Inspect mapping evidence and source identifiers',{mapping:row.mapping_id,component:row.component_id,obligation:row.obligation_id,references:row.evidence}));
-   if(canAttestCrosswalk(row)){
+   if(!mappingData?.blockers?.length&&canAttestCrosswalk(row)){
     const pick=el('button','Inspect local attestation form','secondary');pick.type='button';pick.onclick=()=>{$('crosswalk-row').value=row.review_key;showMapping();$('crosswalk-row').focus();};out.append(pick);
    }else{out.append(el('p','Read-only inspection. This mapping cannot receive a new local attestation.'));}
    const close=el('button','Leave unchanged','secondary');close.type='button';close.onclick=()=>{out.replaceChildren();note('map-count',pagedText(total,page,pages)+'. No decision recorded.');btn.focus();};out.append(close);out.focus();
@@ -243,7 +245,8 @@ function selectedMapping(){
 function showMapping(){
  const row=selectedMapping();$('crosswalk-confirm').checked=false;$('crosswalk-reason').value='';
  $('crosswalk-save-status').replaceChildren();$('crosswalk-evidence').replaceChildren();
- if(row){const d=rawDisclosure('Review mapping and its source evidence',row);d.open=true;$('crosswalk-evidence').append(d);}
+ if(row){if(row.state==='documented_no_map')$('crosswalk-evidence').append(el('p','Collection only: no SDTM target. Source rationale: '+row.reason+' This records a local draft review, not clinical approval.'));
+  const d=rawDisclosure('Review mapping and its source evidence',row);d.open=true;$('crosswalk-evidence').append(d);}
 }
 async function loadCrosswalk(){
  clearSponsorLinks();const at=epoch,t=++mappingSerial;
@@ -251,14 +254,40 @@ async function loadCrosswalk(){
   const result=await request('crosswalk');if(at!==epoch||t!==mappingSerial)return;
   if(!Array.isArray(result.rows))throw Error('No mapping data supplied.');
   const links=sponsorLinks(scope,result.build_id);if(links){$('sponsor-book').href=links['sponsor-draft.xlsx'];$('sponsor-intake').href=links['sponsor-usage-template'];$('sponsor-links').hidden=false;}
-  mappingData=result;const eligible=result.rows.filter(canAttestCrosswalk);
+  mappingData=result;const eligible=result.blockers?.length?[]:result.rows.filter(canAttestCrosswalk);
   opts('map-channel',[['','All channels'],...[...new Set(result.rows.map(r=>r.channel).filter(Boolean))].sort().map(x=>[x,x])],$('map-channel').value);
   $('mapping-triage').hidden=!result.rows.length;renderMaps();
   note('crosswalk-status',result.scope==='not_configured'?'No crosswalk configured for this study.':result.rows.length+' mappings reported · '+eligible.length+' available for local attestation.');
   $('crosswalk-report').replaceChildren();if(result.rows.length){const d=el('details');d.append(el('summary','Inspect all mapping records as JSON'));d.ontoggle=()=>{if(d.open&&!d.querySelector('pre'))d.append(el('pre',pretty(result.rows)))};$('crosswalk-report').append(d);}
   $('crosswalk-form').hidden=!eligible.length;
-  if(eligible.length){opts('crosswalk-row',eligible.map(r=>[r.review_key,r.review_key]));showMapping();}
+  if(eligible.length){opts('crosswalk-row',eligible.map(r=>[r.review_key,r.state==='documented_no_map'?'Collection only · '+r.usage_fields.form_oid+' / '+r.usage_fields.field_oid+' · no SDTM target':r.review_key]));showMapping();}
  }catch(e){if(at===epoch&&t===mappingSerial){mappingData=null;$('crosswalk-form').hidden=true;note('crosswalk-status','Mapping review unavailable: '+e.message);}}
+}
+let gapBuild=null,gapURL=null,gapSerial=0;
+function resetGaps(payload=null){
+ gapBuild=payload;++gapSerial;
+ if(gapURL){URL.revokeObjectURL(gapURL);gapURL=null}
+ $('gap-download').hidden=true;$('gap-download').removeAttribute('href');$('gap-output').replaceChildren();
+ $('gap-load').disabled=!payload;note('gap-status','');
+}
+async function loadGaps(){
+ if(!gapBuild)return;
+ const active=gapBuild,at=epoch,seq=++gapSerial,live=()=>at===epoch&&seq===gapSerial&&active===gapBuild;
+ $('gap-load').disabled=true;note('gap-status','Reading evidence for the selected version…');
+ try{
+  const r=await request('evidence-gaps');if(!live())return;const rows=gapPreview(r,active),out=$('gap-output');
+  const summary=el('div');for(const [family,missing,unknown,route,unresolved,outside,waived,draft] of rows){
+   const d=el('details');d.append(el('summary',family+': '+missing+' missing · '+(unknown+route+unresolved)+' unresolved'),
+    el('p','Unknown applicability: '+unknown+' · Unknown route: '+route+' · Unresolved draft: '+unresolved+
+    ' · Outside declared route: '+outside+' · Explicitly not required: '+waived+' · Draft links only: '+draft));summary.append(d);
+  }
+  out.replaceChildren(summary,el('h4','First evidence requests'));const list=el('ol');
+  for(const q of r.requests.slice(0,3))list.append(el('li',q.authority+' ('+q.occurrence_count+' occurrences): '+q.minimum_evidence));out.append(list);
+  if(gapURL)URL.revokeObjectURL(gapURL);gapURL=URL.createObjectURL(new Blob([JSON.stringify(r)],{type:'application/json'}));
+  $('gap-download').href=gapURL;$('gap-download').hidden=false;
+  note('gap-status',r.occurrence_count+' occurrences · '+r.study_id+' / '+r.version+' · private, read-only');
+ }catch(e){if(live())note('gap-status','Report unavailable: '+e.message)}
+ finally{if(live())$('gap-load').disabled=false}
 }
 function resetMatrix(){
  $('matrix-cells').replaceChildren();$('matrix-download').hidden=true;$('matrix-download').removeAttribute('href');
@@ -292,6 +321,7 @@ async function inspectMatrix(){
  finally{if(at===epoch)$('matrix-load').disabled=false}
 }
 function wire(){
+ $('gap-load').addEventListener('click',loadGaps);
  $('matrix-load').addEventListener('click',inspectMatrix);
  wireTriage();
  $('crosswalk-row').addEventListener('change',showMapping);

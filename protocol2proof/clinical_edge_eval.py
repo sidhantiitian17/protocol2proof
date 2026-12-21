@@ -26,7 +26,9 @@ FAMILIES = {
 SOURCE_SCOPE = ('study_id','study_version','version','encounter_id','encounter_ids',
                 'activity_id','concept_id','timeline_id','instance_id','design_id','visit_label',
                 'target_day','condition','test_code','specimen','unit','domain','source','where',
-                'origin','method','threshold_text','origin_method_text','source_cells')
+                'origin','method','threshold_text','origin_method_text','source_cells',
+                'population','population_id','population_ids','arm','arm_id','arm_ids','cohort','cohort_id','cohort_ids',
+                'epoch','epoch_id','epoch_ids','condition_id','acquisition_role')
 OB_SCOPE = ('instance_id','domain','test_code','route','condition_scopes','route_evidence',
             'description_evidence','target_day','window_before','window_after','timing_description')
 

@@ -1,0 +1,27 @@
+{
+  "kind": "standards",
+  "records": [
+    {
+      "id": "cdash-field",
+      "type": "cdash",
+      "variable": "QSORRES",
+      "version": "SYN-CDASH-1"
+    },
+    {
+      "domain": "QS",
+      "id": "QS",
+      "type": "sdtm",
+      "unit_codelist": "fixture-units",
+      "variable": "QSORRES",
+      "version": "SYN-SDTM-1"
+    },
+    {
+      "domain": "LB",
+      "id": "LB",
+      "type": "sdtm",
+      "unit_codelist": "fixture-units",
+      "variable": "LBORRES",
+      "version": "SYN-SDTM-1"
+    }
+  ]
+}

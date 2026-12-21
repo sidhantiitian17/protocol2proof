@@ -1,0 +1,13 @@
+{
+  "kind": "terminology",
+  "records": [
+    {
+      "id": "fixture-units",
+      "terms": [
+        "points",
+        "u/L"
+      ],
+      "version": "SYN-CT-1"
+    }
+  ]
+}

@@ -12,7 +12,7 @@ from protocol2proof.crosswalk import synthetic_crosswalk, _bytes, _digest
 from protocol2proof.sponsor_usage import anchor
 
 
-def fixture(change=None, *, payload=None, released=False, mixed=False):
+def fixture(change=None, *, payload=None, released=False, mixed=False, rule_inputs=None):
     pkg, reg = synthetic_crosswalk()
     docs = {k: json.loads(reg[p['id']]['data']) for k, p in pkg['sources'].items()}
     mappings = docs['mapping_spec']['records']
@@ -66,7 +66,7 @@ def fixture(change=None, *, payload=None, released=False, mixed=False):
     for k,p in pkg['sources'].items():
         entry=reg[p['id']]
         entry['data']=_bytes(docs[k]); entry['sha256']=p['sha256']=_digest(entry['data'])
-    catalog=StudyCatalog(crosswalk_inputs={(pkg['study_id'],pkg['version']):(pkg,reg)})
+    catalog=StudyCatalog(crosswalk_inputs={(pkg['study_id'],pkg['version']):(pkg,reg)},rule_inputs=rule_inputs)
     if payload is not None:
         original=catalog._inputs
         catalog._inputs=lambda s,v:(payload,*original(s,v)[1:])
