@@ -106,6 +106,9 @@ def _read_workbook(raw, name, wanted, diagnostics):
                 raise ValueError(f"{name}/{title}: worksheet limits exceeded")
             rows = sheet.iter_rows(values_only=True)
             header = next(rows, ())
+            from .scope_schema import unsupported_applicability
+            if any(unsupported_applicability(key) for key in header):
+                raise ValueError(f"{name}/{title}: unsupported applicability column; refusing lossy import")
             if not set(required).issubset(header) or len([h for h in header if h]) != len({h for h in header if h}):
                 diagnostics.append(f"{name}/{title}: missing or duplicate headers")
                 continue
@@ -118,7 +121,7 @@ def _read_workbook(raw, name, wanted, diagnostics):
                     row["_field_metadata_evidence"]={raw_headers[h]:f"{name}#{title}!{get_column_letter(col)}{number}"
                         for col,h in enumerate(header,1) if h in raw_headers and h in row}
                 if row and title in {"Fields","Variables"}:
-                    names={"Annotation","Collection rule / note","Controlled Terminology","Where Condition",
+                    names={"Question Text","Annotation","Collection rule / note","Controlled Terminology","Where Condition",
                            "SDTM Target Domain","SDTM Target Variable","Origin / Source / Method / Comment"}
                     row["_source_cells"]={h:f"{name}#{title}!{get_column_letter(col)}{number}"
                         for col,h in enumerate(header,1) if h in names and h in row}

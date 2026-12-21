@@ -119,7 +119,8 @@ class ReviewStore:
             raise WorkflowError("EXPLICIT_ATTRIBUTED_ATTESTATION_REQUIRED")
         if build_id!=assessed["build_id"]: raise WorkflowError("STALE_BUILD")
         row=next((r for r in assessed["rows"] if r["review_key"]==review_key),None)
-        if not row or row["state"]!="evidence_checked" or assessed.get("blockers"):
+        from .sponsor_usage import reviewable
+        if not row or not reviewable(row) or assessed.get("blockers"):
             raise WorkflowError("BLOCKED_EVIDENCE")
         with self._transaction():
             try:

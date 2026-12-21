@@ -122,6 +122,8 @@ def prepare_crosswalk(ledger,library):
     Synthetic fixture citations are permitted only for a library without a file manifest.
     Up to five acquisition candidates shown; exact count retained separately.
     """
+    from .property_fields import field_index, property_fields
+    fields=field_index(library,ledger)
     idx=_indexes(library,ledger); files=library.get("files",{}); rows=[]; seen=set(); counts=Counter()
     for ob in ledger["obligations"]:
         if not ob.get("id") or ob["id"] in seen: raise ValueError("Missing or duplicate obligation identity")
@@ -142,7 +144,8 @@ def prepare_crosswalk(ledger,library):
             counts["rows_with_target_hints"]+=bool(any(c["targets"] for c in candidates))
             rows.append(dict(obligation_id=ob["id"],channel=channel,state=state,scope=_select(ob,SCOPE),
                         obligation_sha256=_hash(ob),evidence=cited,candidate_count=len(candidates),
-                        candidates=candidates[:5],missing=missing))
+                        candidates=candidates[:5],missing=missing,
+                        property_field_candidates=property_fields(ob,library,fields) if channel=="EDC" else []))
     return dict(schema="protocol2proof.crosswalk-prep.v1",study_id=ledger["study_id"],version=ledger["version"],
                 scope="candidate_preparation_only",counts={k:counts[k] for k in ("candidate","ambiguous","unresolved",
                 "rows_with_target_hints")}|{"rows":len(rows),"evidence_checked":0,"sme_accepted":0}, rows=rows)

@@ -33,11 +33,11 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation']);
+const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
- for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
 // A local draft choice can never substitute for the server's current evidence check.
@@ -165,4 +165,25 @@ export function dmpReviewEvidence(packet) {
   if(typeof code==='string')missing.push(code.toLowerCase().replaceAll('_',' '));
  }
  return {fields,missing};
+}
+
+// This local work packet is deliberately not the import schema for a sponsor decision.
+const sha=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+const words=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'&&x.trim()):[];
+function catalogueRefs(rs){return Array.isArray(rs)?rs.filter(x=>x&&typeof x.pointer==='string'&&
+ ((x.pointer.includes('#')&&sha(x.source_sha256))||(x.pointer.startsWith('fixture:')&&x.source_sha256===null))):[];}
+export function priorityRows(rows,only){return only?rows.filter(r=>['ambiguous','unresolved'].includes(r.state)):rows}
+export function propertyOptions(row){return (Array.isArray(row.property_field_candidates)?row.property_field_candidates:[]).filter(c=>
+ c?.importable===false&&c.form_oid&&c.field_oid&&c.property_id&&words(c.property_evidence).length&&sha(c.component_sha256)&&catalogueRefs(c.evidence).length)}
+export function reviewPacket(scope,row,c,p){
+ if(!scope?.study||!scope.version||row?.channel!=='EDC'||!row.obligation_id||!sha(row.obligation_sha256)||!words(row.evidence).length||
+ !c?.form_oid||!c.field_oid||!sha(c.component_sha256)||p?.schema!=='protocol2proof.field-dictionary-evidence.v1'||p.scope!=='dictionary_only'||
+ p.importable!==false||p.sme_accepted!==false||p.form_oid!==c.form_oid||p.field_oid!==c.field_oid||p.component_sha256!==c.component_sha256||
+ !catalogueRefs(p.evidence).length||!catalogueRefs(c.evidence).some(a=>catalogueRefs(p.evidence).some(b=>a.pointer===b.pointer&&a.source_sha256===b.source_sha256))||
+ (p.targets||[]).some(t=>t.applicability!=='not_evaluated'))throw Error('Study row and source dictionary could not be bound. No packet created.');
+ const {form_oid,field_oid,component_sha256,evidence,annotation,collection_note,acquisition_role,source_list,targets}=p;
+ return {schema:'protocol2proof.local-field-review.v1',status:'pending_review',importable:false,sme_accepted:false,clinical_validation:'not_established',
+ study:scope.study,version:scope.version,channel:row.channel,obligation_id:row.obligation_id,obligation_sha256:row.obligation_sha256,protocol_refs:words(row.evidence),
+ property:c.property_id?{id:c.property_id,source_refs:words(c.property_evidence)}:null,missing:words(row.missing),
+ dictionary:{form_oid,field_oid,component_sha256,evidence:catalogueRefs(evidence),annotation,collection_note,acquisition_role,source_list,targets},purpose:'Private reviewer work only; no mapping or decision has been recorded.'};
 }

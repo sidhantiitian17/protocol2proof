@@ -244,6 +244,19 @@ def positive_candidate_journey(page, base):
         pre=row.locator("pre").filter(has_text=ptr)
         expect(pre).to_be_visible()
         assert json.loads(pre.inner_text())==[{"pointer":ptr,"source_sha256":source_sha}]
+    row.get_by_role("button", name="Inspect field dictionary").click()
+    field=row.locator(".field-review")
+    expect(field).to_contain_text("Not clinically validated")
+    expect(field).to_contain_text("orbit-review.json#/collection/0")
+    expect(field).to_contain_text('WHERE: QSTESTCD EQ "OTHER" · study applicability not evaluated')
+    with page.expect_download() as download:
+        field.get_by_role("button", name="Download local reviewer packet").click()
+    packet=json.loads(Path(download.value.path()).read_text())
+    assert packet["status"]=="pending_review" and packet["importable"] is False
+    assert packet["study"]=="orbit" and packet["dictionary"]["field_oid"]=="ORBIT.COMFORT"
+    assert packet["dictionary"]["evidence"]==[{"pointer":"orbit-review.json#/collection/0","source_sha256":source_sha}]
+    page.locator("#prep-priority").check()
+    expect(page.get_by_role("button",name="Download local reviewer packet")).to_have_count(0)
     page.locator("#dmp-load").click()
     group=page.locator("#dmp-results > details")
     expect(group).to_have_count(1)

@@ -104,6 +104,8 @@ def value_issues(ob,raw):
 
 def scope_matches(ob,item):
     """Verify the cited field against this obligation, independent of candidate ranking."""
+    from .scope_schema import supported_scope_keys
+    if not supported_scope_keys(item): return False
     exact={"activity_id","concept_id","encounter_id","design_id","timeline_id","instance_id"}
     for k in (*exact,"visit_label","condition","target_day","crosswalk_obligation_id"):
         value=item.get(k)

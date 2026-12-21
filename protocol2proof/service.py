@@ -297,7 +297,16 @@ class StudyCatalog:
 
     def compare(self,study,version,other_study,other_version):
         from .review import compare
-        return compare(self.build(study,version),self.build(other_study,other_version))
+        before, after = self.build(study,version), self.build(other_study,other_version)
+        result = compare(before,after)
+        result["comparison_kind"] = "cross_study" if study != other_study else "within_study"
+        if study != other_study:
+            from .study_comparison import compare_profiles
+            result["study_profile_comparison"] = compare_profiles(before,after)
+        if study == other_study and version != other_version:
+            from .selective_window import audit_window_patch
+            result["selective_window_audit"] = audit_window_patch(before,after)
+        return result
 
     def source(self,study,version,pointer):
         ledger=self.build(study,version)["ledger"]

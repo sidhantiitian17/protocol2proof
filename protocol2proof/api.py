@@ -120,6 +120,14 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         build=catalog.build(study,version)
         return page(prepare_crosswalk(build["ledger"],build["library"]),offset,limit)
 
+    @app.get("/api/field-review-queue")
+    def field_review_queue(study:str="lantern",version:str="1",offset:Annotated[int,Query(ge=0)]=0,
+                           limit:Annotated[int,Query(ge=1,le=100)]=50):
+        from .field_queue import grouped_queue
+        build=catalog.build(study,version)
+        return page(grouped_queue(build["ledger"],build["library"],
+                    protocol_sha256=build["source_binding"]["protocol_sha256"]),offset,limit)
+
     @app.get("/api/form-fields")
     def form_fields(form_oid:Annotated[str,Query(min_length=1,max_length=128)],study:str="lantern",version:str="1",
                     q:Annotated[str,Query(max_length=250)]="",offset:Annotated[int,Query(ge=0)]=0,
@@ -142,6 +150,19 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     @app.get("/api/crosswalk")
     def crosswalk(study:str="lantern",version:str="1"):
         return workflow().crosswalk_view(catalog.crosswalk(study,version))
+
+    @app.get("/api/sponsor-usage-template")
+    def sponsor_usage_template(study:str="lantern",version:str="1"):
+        from .sponsor_usage import anchor
+        build=catalog.build(study,version); ledger=build["ledger"]
+        return {"study_id":ledger["study_id"],"version":ledger["version"],
+                "rows":[{"obligation_id":ob["id"],"usage":{"anchor":anchor(ob),"scheduled":None,"log":None}}
+                        for ob in ledger["obligations"]]}
+
+    @app.get("/api/sponsor-draft")
+    def sponsor_draft(build_id:str,study:str="lantern",version:str="1"):
+        from .sponsor_usage import materialize
+        return materialize(workflow().crosswalk_view(catalog.crosswalk(study,version)),build_id)
 
     @app.post("/api/crosswalk-review")
     async def crosswalk_review(request:Request,study:str="lantern",version:str="1"):

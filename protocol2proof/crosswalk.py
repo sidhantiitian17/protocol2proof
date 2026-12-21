@@ -90,6 +90,9 @@ def _registry(package, trusted):
         for r in recs:
             if not isinstance(r,dict) or not _text(r.get("id")) or r["id"] in index:
                 raise ValueError("Invalid or duplicate source identity: "+kind)
+            from .scope_schema import unsupported_applicability
+            if any(unsupported_applicability(k) for k in r):
+                raise ValueError("Unsupported applicability on pinned "+kind+" record")
             index[r["id"]]=r
         docs[kind]=index
         synthetic |= entry["synthetic"]
@@ -169,8 +172,18 @@ def _evaluate(ob, channel, pkg, docs, mappings):
     elif not (c.get("type")=="registered_assay" and _text(c.get("dta_id")) and _text(c.get("vendor_code"))):
         return result,{}
     result.update(component_id=c["id"],mapping_id=m["id"],decision_id=m["decision_id"],approver_role=m["approver_role"])
-    if m.get("disposition")=="no_map" and _text(m.get("reason")) and not m.get("target") and not m.get("standard_ref"):
-        result.update(state="documented_no_map",reason=m["reason"])
+    usage_fields=None
+    if "usage" in m:
+        from .sponsor_usage import valid_usage
+        if not valid_usage(m["usage"],ob):
+            result["reason"]="Unsupported or mismatched sponsor occurrence usage"
+            return result,{}
+        keys=("form_oid","field_oid","cdash_variable") if channel=="EDC" else ("dta_id","vendor_code")
+        usage_fields={**deepcopy(m["usage"]),**{k:c[k] for k in keys}}
+    if m.get("disposition")=="no_map" and _text(m.get("reason")) and m.get("target") is None and m.get("standard_ref") is None:
+        result.update(state="documented_no_map",reason=m["reason"],target=None)
+        if channel=="EDC" and usage_fields:
+            result["usage_fields"]=usage_fields
         return result,{}
     sd=take("standards",m.get("standard_ref"))
     ct=take("terminology",sd.get("unit_codelist"))
@@ -184,6 +197,8 @@ def _evaluate(ob, channel, pkg, docs, mappings):
     if not _target_scope_supported(sd, ob, c):
         result["reason"]="SDTM target predicate or extra restriction is unsupported for this obligation"
         return result,{}
+    if usage_fields:
+        result["usage_fields"]=dict(usage_fields,origin=m["origin"],method=m["method"],where=sd.get("where"))
     common=dict(m["scope"],crosswalk_obligation_id=ob["id"],evidence=list(refs),route=ob["route"])
     family="collection" if channel=="EDC" else "vendor_tests"
     fields=("form_oid","field_oid","question","cdash_variable") if channel=="EDC" else ("vendor_code","dta_id")

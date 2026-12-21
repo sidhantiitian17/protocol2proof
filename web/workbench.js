@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,dmpReviewEvidence} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -155,7 +155,7 @@ function renderDmp(){
  if(!filtered.length)out.append(el('p','No proposed groups match. This is not a coverage verdict.'));
 }
 let prepRequest=0,prepState=null;
-function resetPreparation(){prepRequest++;prepState=null;$('prep-results').replaceChildren();$('prep-body').hidden=true;$('prep-load').disabled=false;note('prep-status','Not loaded.');}
+function resetPreparation(){$('prep-priority').checked=false;prepRequest++;prepState=null;$('prep-results').replaceChildren();$('prep-body').hidden=true;$('prep-load').disabled=false;note('prep-status','Not loaded.');}
 function describeCandidate(c){
  const wrap=el('div'),d=preparationHint(c),m=c?.metadata??{};
  wrap.append(el('h4',d.type),el('p',[m.question,m.form_oid,m.field_oid,m.dta_id,m.vendor_code,c.component_id].filter(Boolean).join(' · ')||'Component identity not supplied.'));
@@ -168,6 +168,30 @@ function describeCandidate(c){
   if(t.references.length)wrap.append(rawDisclosure('Target source references',t.references));}
  return wrap;
 }
+function renderReviewField(row,c){
+ const section=el('section',undefined,'field-review'),read=el('button','Inspect field dictionary','secondary'),out=el('div');read.type='button';out.setAttribute('role','status');
+ section.append(read,out);read.onclick=async()=>{
+  const at=epoch,serial=prepRequest,live=()=>at===epoch&&serial===prepRequest&&section.isConnected;
+  read.disabled=true;out.textContent='Reading source dictionary…';
+  try{const data=await request('field-evidence',{form_oid:c.form_oid,field_oid:c.field_oid});if(!live())return;
+   const packet=reviewPacket(scope,row,c,data),d=packet.dictionary;
+   out.replaceChildren(el('h4',d.form_oid+' / '+d.field_oid),el('p','Dictionary only · Pending review · Not clinically validated. No mapping decision has been made.','mini'));
+   const sources=(parent,title,refs)=>{for(const r of asArray(refs)){parent.append(el('small',title+': '+r.pointer+' · '+(r.source_sha256?'SHA-256 '+r.source_sha256:'synthetic fixture, no workbook digest')));}};
+   sources(out,'Field record',d.evidence);
+   for(const [label,cell] of [['Annotation',d.annotation],['Collection note',d.collection_note]])if(cell?.value){out.append(el('p',label+': '+cell.value));sources(out,label,cell.evidence);}
+   const vocab=(parent,title,v)=>{parent.append(el('h5',title),el('p','Declared: '+(v?.declaration??'not supplied')+' · '+(v?.state??'not resolved')));sources(parent,'Declaration',v?.declared_at);
+    if(asArray(v?.terms).length){const det=el('details');det.append(el('summary','Inspect '+v.terms.length+' source terms'));for(const t of v.terms){det.append(el('p',JSON.stringify(t.code)+' → '+t.decode));sources(det,'Term',t.evidence);}parent.append(det);}};
+   vocab(out,'Collection dictionary',d.source_list);
+   if(!asArray(d.targets).length)out.append(el('p','No target dictionary entry supplied. SDTM applicability remains unresolved.'));
+   for(const t of asArray(d.targets)){const panel=el('section',undefined,'target-evidence');panel.append(el('h5','SDTM · '+t.variable),el('p','WHERE: '+(t.where??'not supplied')+' · study applicability not evaluated'));sources(panel,'WHERE source',t.where_evidence);sources(panel,'Target row',t.evidence);
+    if(t.origin_method?.value){panel.append(el('p','Origin / method: '+t.origin_method.value));sources(panel,'Method',t.origin_method.evidence);}
+    vocab(panel,'Target dictionary',t.terminology);panel.append(el('p','Value pairs: '+String(t.comparison).replaceAll('_',' ')+'. Not sponsor approval.'));out.append(panel);}
+   const save=el('button','Download local reviewer packet','secondary');save.type='button';out.append(el('p','May contain private study metadata. Save locally; this file cannot approve or import a mapping.','mini'),save);
+   save.onclick=()=>{if(!live())return;const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)],{type:'application/json'}));const a=el('a');a.download='local-field-review.json';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);};
+  }catch(e){if(live()){out.textContent='Field evidence unavailable: '+e.message;read.disabled=false;}}
+ };return section;
+}
+function paintPreparation(){if(!prepState)return;const rows=priorityRows(prepState.rows,$('prep-priority').checked);$('prep-results').replaceChildren(...rows.map(preparationRecord));if(!rows.length)$('prep-results').append(el('p','No matching records on this page.'));}
 function preparationRecord(row){
  const box=el('details'),scope=row.scope??{}, candidates=asArray(row.candidates);
  box.append(el('summary',[scope.concept??row.obligation_id,row.channel,row.state].filter(Boolean).join(' · ')));
@@ -178,7 +202,8 @@ function preparationRecord(row){
   if(!candidates.length)box.append(el('p','No acquisition candidate supplied. Leave unresolved.'));
   else{const label=el('label','Inspect one candidate'),select=el('select'),panel=el('div');label.append(select);
    select.replaceChildren(...candidates.map((c,i)=>new Option(String(c.component_id??'Unnamed candidate')+' · '+preparationHint(c).type,String(i))));
-   const display=()=>panel.replaceChildren(describeCandidate(candidates[Number(select.value)]));select.onchange=display;box.append(label,panel);display();}
+   const display=()=>{const c=candidates[Number(select.value)];panel.replaceChildren(describeCandidate(c));if(row.channel==='EDC'&&c.kind==='form_item'&&c.metadata?.form_oid&&c.metadata?.field_oid)panel.append(renderReviewField(row,{...c,form_oid:c.metadata.form_oid,field_oid:c.metadata.field_oid}));};select.onchange=display;box.append(label,panel);display();}
+  for(const c of propertyOptions(row)){const part=el('details');part.append(el('summary','Property proposal · '+(c.property_label||c.property_id)+' → '+c.form_oid+' / '+c.field_oid));for(const ref of c.property_evidence){const citation=el('p',ref);sourceAction(citation,ref);part.append(citation);}part.append(renderReviewField(row,c));box.append(part);}
  });return box;
 }
 async function loadPreparation(offset){
@@ -186,10 +211,11 @@ async function loadPreparation(offset){
  try{const res=await request('crosswalk-preparation',{offset,limit:20});if(at!==epoch||t!==prepRequest)return;
   const data=preparationPage(res);prepState=data;$('prep-body').hidden=false;$('prep-prev').disabled=data.previous===null;$('prep-next').disabled=data.next===null;
   note('prep-status',data.total?'Showing '+data.start+'–'+data.end+' of '+data.total+' obligation/channel records. Proposals only.':'No preparation records returned. This is not a coverage verdict.');
-  $('prep-results').replaceChildren(...data.rows.map(preparationRecord));}
+  paintPreparation();}
  catch(e){if(at===epoch&&t===prepRequest){prepState=null;$('prep-load').disabled=false;note('prep-status','Preparation unavailable: '+e.message);}}
 }
 function wireTriage(){
+ $('prep-priority').onchange=paintPreparation;
  $('prep-load').onclick=()=>loadPreparation(0);$('prep-prev').onclick=()=>{if(prepState?.previous!=null)loadPreparation(prepState.previous)};$('prep-next').onclick=()=>{if(prepState?.next!=null)loadPreparation(prepState.next)};
  for(const [id,event] of [['map-search','input'],['map-state','change'],['map-channel','change']])$(id).addEventListener(event,()=>{mapPage=1;renderMaps()});
  for(const [id,step] of [['map-prev',-1],['map-next',1]])$(id).onclick=()=>{mapPage+=step;renderMaps()};
@@ -277,6 +303,16 @@ function wire(){
  $('comparison-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=compare.begin(),out=$('comparison-result');out.replaceChildren();note('comparison-status','Comparing study components…');
  try{const r=await request('compare',{other_study:$('other-study').value,other_version:$('other-version').value});if(at!==epoch||!compare.current(t))return;
  const counts=comparisonStats(r);note('comparison-status',counts?'Shared: '+counts.shared+' · only in selected study: '+counts.only_before+' · only in comparison: '+counts.only_after:'Component counts not supplied.');
+ const profile=r.study_profile_comparison;
+ if(profile){
+   const a=profile.left,b=profile.right,table=el('table'),head=el('tr');
+   for(const h of ['Draft family',a.study_id,b.study_id,'Difference'])head.append(el('th',h));
+   table.append(head);
+   for(const [family,d] of Object.entries(profile.artifact_deltas)){
+     const row=el('tr');for(const v of [family,a.families[family].total,b.families[family].total,d])row.append(el('td',v==null?'Not supplied':String(v)));table.append(row)
+   }
+   out.append(el('p',a.obligations+' vs '+b.obligations+' obligation records (scheduled and unscheduled). Draft counts only; no clinical equivalence or approvals transfer.'),table);
+ }
  out.append(rawDisclosure('Inspect comparison evidence',r));
  }catch(e){if(at===epoch&&compare.current(t))note('comparison-status','Comparison unavailable: '+e.message)}});
  $('lookup-form').addEventListener('submit',async ev=>{ev.preventDefault();const at=epoch,t=lookup.begin(),out=$('lookup-result');out.replaceChildren();note('lookup-status','Looking for supporting records…');
