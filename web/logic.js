@@ -33,11 +33,11 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review']);
+const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
- for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
 // A local draft choice can never substitute for the server's current evidence check.
@@ -104,6 +104,7 @@ export function reviewReadiness(data){
   blockers:[...new Set([...(Array.isArray(rd.blockers)?rd.blockers:[]),...(Array.isArray(binding.blockers)?binding.blockers:[]),...issues.map(i=>i?.code).filter(Boolean)])]};
 }
 export function draftStateLabel(row){
+ if(row.state==='stale'&&row.stale_reason==='UPSTREAM_REVIEW_CHANGED')return 'Stale draft decision · upstream review changed';
  if(row.state==='accepted'&&(!Array.isArray(row.blockers)||row.blockers.length))return 'Blocked draft · prior local decision exists';
  return ({accepted:'Locally accepted draft',pending:'Pending draft',stale:'Stale draft decision',rejected:'Locally rejected draft',reclassified:'Locally reclassified draft'})[row.state]??'State not supplied';
 }
@@ -115,4 +116,36 @@ export function crosswalkAttestation(build,row,reviewer,reason){
  if(typeof build!=='string'||!build.trim()||!canAttestCrosswalk(row)||!reviewer?.trim()||!reason?.trim())
    throw Error('Select an evidence-checked mapping and supply a reviewer and reason.');
  return {build_id:build,review_key:row.review_key,reviewer:reviewer.trim(),reason:reason.trim(),attest:true};
+}
+
+// Keep review workload counts independent from adjudication, and never mutate source rows.
+export function triagePage(rows,obligations,{page=1,status='',channel='',search=''}={}){
+ const byId=new Map((obligations??[]).map(x=>[x.id,x]));
+ const needle=search.trim().toLowerCase(), matches=[];
+ for(const row of rows??[]){
+  const ob=byId.get(row.obligation_id)??{}, state=row.state??'unknown';
+  const label=[ob.activity_name??ob.concept,ob.visit_label].filter(Boolean).join(' · ')||row.obligation_id||'Unnamed obligation';
+  if(channel&&row.channel!==channel)continue;
+  if(status==='needs_review' ? ['evidence_checked','documented_no_map'].includes(state) : status&&state!==status)continue;
+  if(needle&&![label,row.obligation_id,row.review_key,row.reason,row.mapping_id,row.component_id,row.channel,state].some(s=>String(s??'').toLowerCase().includes(needle)))continue;
+  matches.push({row,label});
+ }
+ const pages=Math.max(1,Math.ceil(matches.length/20)), current=Math.max(1,Math.min(Math.floor(Number(page))||1,pages));
+ return {items:matches.slice((current-1)*20,current*20),total:matches.length,pages,page:current};
+}
+
+export function blockerSummary(codes){
+ const reasons={UPSTREAM_REVIEW_REJECTED:'upstream draft rejected',UPSTREAM_REVIEW_RECLASSIFIED:'upstream draft reclassified',UPSTREAM_REVIEW_STALE:'upstream review is stale'};
+ return (codes??[]).map(code=>reasons[code]??String(code).replaceAll('_',' ').toLowerCase()).join(' · ');
+}
+export function preparationPage(p){
+ if(p?.scope!=='candidate_preparation_only'||!Array.isArray(p.rows)||!Number.isSafeInteger(p.total)||!Number.isSafeInteger(p.offset)||!Number.isSafeInteger(p.limit)||p.offset<0||p.limit<1||p.total<0||p.rows.length!==Math.min(p.limit,Math.max(0,p.total-p.offset))||p.offset>p.total)throw Error('Candidate preparation page not confirmed.');
+ const end=p.offset+p.rows.length;
+ return {rows:p.rows,total:p.total,start:p.rows.length?p.offset+1:0,end,previous:p.offset>0?Math.max(0,p.offset-p.limit):null,next:end<p.total?end:null};
+}
+export function preparationHint(c){
+ const refs=v=>(Array.isArray(v)?v:[]).filter(r=>typeof r?.pointer==='string'&&r.pointer&&typeof r.source_sha256==='string'&&/^[a-f0-9]{64}$/i.test(r.source_sha256));
+ return {type:({form_item:'Form item proposal',registered_assay:'Vendor assay proposal'})[c?.kind]??'Unclassified proposal',
+  references:refs(c?.evidence), targets:(Array.isArray(c?.targets)?c.targets:[]).filter(t=>t?.basis==='dictionary_metadata_only'&&typeof t.target==='string'&&t.target.trim())
+  .map(t=>({label:'Dictionary hint only',target:t.target,condition:t.where??null,references:refs(t.evidence)}))};
 }

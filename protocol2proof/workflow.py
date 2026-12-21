@@ -32,7 +32,7 @@ def _envelope(build):
     return {"ledger": build.get("ledger", build.get("study", {})),
             "artifacts": {k:build["artifacts"].get(k, []) for k in sorted(FAMILIES)},
             "library": build.get("library", {}), "dependencies": build.get("dependencies", {}),
-            "source_binding":build.get("source_binding",{})}
+            "source_binding":build.get("source_binding",{}), "raw_evidence_issues":build.get("raw_evidence_issues",[])}
 
 
 def _projection_inputs(env, family, row):
@@ -56,7 +56,7 @@ def _projection_inputs(env, family, row):
 
 
 def _assess(env, env_hash):
-    issues = verify(env["ledger"], env["artifacts"], env["library"])["issues"]
+    issues = verify(env["ledger"], env["artifacts"], env["library"])["issues"] + env["raw_evidence_issues"]
     rows = {}
     for family, items in env["artifacts"].items():
         for r in items:
@@ -70,9 +70,12 @@ def _assess(env, env_hash):
             blockers.update(source_binding.get("blockers", []))
             if r.get("review_state") != "pending":
                 blockers.add("NOT_A_GENERATED_DRAFT")
+            contributors=[]
             try:
                 deps = dependencies_for(env, family, r)
                 deps["projection_inputs"] = _projection_inputs(env, family, r)
+                upstream={"collation":"ecrf","reports":"dmp","sdtm":"cdash"}.get(family)
+                contributors=[(upstream,rid) for rid in deps["projection_inputs"]]
                 approval_record(r, "validation", "draft eligibility only", deps)
             except ValueError:
                 blockers.add("UNRESOLVED_OR_MISSING_DEPENDENCY")
@@ -85,7 +88,7 @@ def _assess(env, env_hash):
                              "dependencies":deps, "blockers":sorted(blockers)})
             rows[family,rid] = {"family":family, "row_id":rid, "persona":PERSONA[family],
                               "classification":r.get("classification"), "evidence":r.get("evidence",[]),
-                              "blockers":sorted(blockers), "binding":binding, "preview":r}
+                              "blockers":sorted(blockers), "binding":binding, "preview":r, "contributors":contributors}
     return rows
 
 
@@ -155,6 +158,49 @@ class ReviewStore:
             current = source
         return None
 
+    def _carried_projection_stale(self,data,event):
+        # A later decision on an input in a previous build invalidates its inherited aggregate.
+        while event and event["carried_from"]:
+            latest=self._latest(event["carried_from"])
+            prior=latest.get((data["family"],data["row_id"]))
+            if not prior or prior["seq"]>=event["seq"]: return True
+            for key in data["contributors"]:
+                upstream=latest.get(key)
+                if upstream and (upstream["seq"]>prior["seq"] or
+                                 upstream["decision"]!="accept" or self._stale_marker(upstream) is not None):
+                    return True
+            event=prior
+        return False
+
+    def _effective(self, data, latest):
+        """Evaluate recorded decisions and required contributor review in the same DB snapshot."""
+        key=data["family"],data["row_id"]
+        current=latest.get(key)
+        stale=self._stale_marker(current)
+        blockers=set(data["blockers"])
+        changes=[]
+        latest_seq=0
+        for contributor in data["contributors"]:
+            event=latest.get(contributor)
+            if not event: continue
+            marker=self._stale_marker(event)
+            changes.append((contributor,event["seq"],marker))
+            latest_seq=max(latest_seq,event["seq"])
+            if marker is not None: blockers.add("UPSTREAM_REVIEW_STALE")
+            elif event["decision"]=="reject": blockers.add("UPSTREAM_REVIEW_REJECTED")
+            elif event["decision"]=="reclassify": blockers.add("UPSTREAM_REVIEW_RECLASSIFIED")
+        if current and current["decision"]!="reject" and data["contributors"] and self._carried_projection_stale(data,current):
+            stale=("UPSTREAM_REVIEW_CHANGED","carried-build")
+        observed={**data,"blockers":sorted(blockers)}
+        if current and current["decision"]!="reject" and changes and (
+                latest_seq>current["seq"] or blockers!=set(data["blockers"])):
+            stale=("UPSTREAM_REVIEW_CHANGED",sorted(changes))
+        display=self._display(observed,current,stale)
+        if changes:
+            display["expected_token"]=_hash([display["expected_token"],sorted(changes)])
+        if isinstance(stale,tuple): display["stale_reason"]=stale[0]
+        return display
+
     @staticmethod
     def _display(data, current=None, stale_marker=None):
         d = {k:v for k,v in data.items() if k != "binding"}
@@ -173,8 +219,7 @@ class ReviewStore:
         bid = _hash(env)
         with self._lock:
             current = self._latest(bid)
-            stale = {k:self._stale_marker(event) for k,event in current.items()}
-        rows = [self._display(r, current.get(k), stale.get(k)) for k,r in _assess(env, bid).items()]
+            rows=[self._effective(r,current) for r in _assess(env,bid).values()]
         return {"build_id": bid, "draft_only": True, "source_binding":env["source_binding"], "personas": sorted({r["persona"] for r in rows}),
                 "rows": [r for r in rows if persona is None or r["persona"] == persona]}
 
@@ -220,11 +265,14 @@ class ReviewStore:
         if decision == "reclassify" and classification == "Reused" and row["classification"] != "Reused":
             raise WorkflowError("UNSUPPORTED_REUSE")
         with self._transaction():
-            current = self._latest(build_id).get(key)
-            stale = self._stale_marker(current)
-            if expected_token != self._display(row, current, stale)["expected_token"]:
+            latest=self._latest(build_id)
+            current=latest.get(key)
+            effective=self._effective(row,latest)
+            if expected_token != effective["expected_token"]:
                 raise WorkflowError("STALE_TOKEN")
-            if current and stale is None and (decision, classification) == (current["decision"], current["classification"]):
+            if decision!="reject" and effective["blockers"]:
+                raise WorkflowError("BLOCKED_EVIDENCE")
+            if current and effective["state"]!="stale" and (decision, classification) == (current["decision"], current["classification"]):
                 raise WorkflowError("DUPLICATE_DECISION")
             return self._insert(build_id, row, reviewer.strip(), reason.strip(), decision, classification)
 
@@ -246,7 +294,8 @@ class ReviewStore:
         out = {"build_id": bid, "preserved": [], "stale": [], "superseded": [], "draft_only": True}
         with self._transaction():
             existing = self._latest(bid)
-            for key, event in self._latest(prior_id).items():
+            prior=self._latest(prior_id)
+            for key,event in prior.items():
                 a, b = previous.get(key), present.get(key)
                 detail = {"family":key[0], "row_id":key[1]}
                 if a is None or b is None:
@@ -255,7 +304,9 @@ class ReviewStore:
                     out["stale"].append({**detail, "reason":"EVIDENCE_OR_DEPENDENCY_CHANGED"})
                 elif key in existing and existing[key]["carried_from"] != prior_id:
                     out["superseded"].append({**detail, "reason":"TARGET_HAS_LOCAL_DECISION"})
-                elif self._stale_marker(event) is not None or self._stale_marker(existing.get(key)) is not None:
+                elif (self._effective(a,prior)["state"]=="stale" or
+                      self._effective(b,existing)["state"]=="stale" or
+                      (event["decision"]!="reject" and self._effective(b,existing)["blockers"])):
                     out["stale"].append({**detail,"reason":"SOURCE_REVIEW_CHANGED"})
                 else:
                     if key not in existing:

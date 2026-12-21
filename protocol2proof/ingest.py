@@ -6,6 +6,7 @@ evidence are JSON Pointers into the input object; no clinical records are stored
 import hashlib
 import json
 import re
+from .provenance import witnesses
 
 
 def _items(obj, key, parent):
@@ -261,6 +262,7 @@ def load_protocol(payload: dict) -> dict:
                 targets = {aid, eid, instance_id, cid} - {None}
                 linked_targets.update(targets)
                 linked = [(c, p) for c, p, ref_ids in conditions if targets.intersection(ref_ids)]
+                desc_refs=[ap+"/description"] if ap and isinstance(act.get("description"),str) and act["description"].strip() else []
                 rows.append(dict(
                     id=_identity(study_id, design_id, timeline_id, instance_id, aid, cid),
                     design_id=design_id,timeline_id=timeline_id,instance_id=instance_id,
@@ -269,14 +271,14 @@ def load_protocol(payload: dict) -> dict:
                     **metadata.get(cid,dict(concept_synonyms=[],concept_code=None,concept_properties=[])),
                     activity_id=aid, activity_name=_label(act), concept_id=cid,
                     concept=_label(concept) if cid else _label(act),
-                    description=act.get("description"), source=source, route=route, route_evidence=route_refs,
+                    description_evidence=desc_refs, description=act.get("description"), source=source, route=route, route_evidence=route_refs,
                     encounter_id=eid, visit_label=_label(enc),
                     target_day=timing[0], window_before=timing[1], window_after=timing[2],
                     timing_description=enc.get("description"),
                     condition="; ".join(c["text"] for c, _ in linked if c.get("text")) or None,
                     specimen=_ext(concept, "specimen"), unit=_ext(concept, "protocolUnit"),
                     domain=_ext(concept, "targetSdtmDomain"), test_code=_ext(concept, "proposedTestCode"),
-                    evidence=[p for p in (ip, ap, ep, cp, *timing[3], *(p for _, p in linked)) if p]))
+                    evidence=[p for p in (ip, ap, ep, cp, *desc_refs, *timing[3], *(p for _, p in linked)) if p]))
     for c, path, ref_ids in conditions:
         if not ref_ids or not c.get("text"):
             warnings.append(f"{path}: condition scope or text missing; manual review required")
@@ -285,4 +287,4 @@ def load_protocol(payload: dict) -> dict:
     if not rows:
         raise ValueError(f"{vp}: no activity obligations found")
     return {"study_id": study_id, "version": str(version_id), "obligations": rows,
-            "warnings": list(dict.fromkeys(warnings))}
+            "warnings": list(dict.fromkeys(warnings)), "source_coordinates": witnesses(payload,rows)}

@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from urllib.parse import quote
 
 from .dmp_scope import resolve_link, threshold_context
+from .scope_schema import supported_scope_keys
 
 
 def _tokens(value):
@@ -40,10 +41,26 @@ def _compatible(candidate, obligation, keys):
     return all(same(k) for k in keys)
 
 
-VISIT_SCOPE = ("activity_id", "concept_id", "encounter_id", "visit_label", "target_day", "condition")
+VISIT_SCOPE = ("activity_id", "concept_id", "encounter_id", "visit_label", "target_day", "condition",
+              "design_id", "timeline_id", "instance_id")
 
 
 def _grounded(candidate, obligation):
+    if not supported_scope_keys(candidate):
+        return False
+    if "encounter_ids" in candidate:
+        ids = candidate["encounter_ids"]
+        if not isinstance(ids, list) or not ids or not all(isinstance(v,str) and v.strip() for v in ids):
+            return False
+        if obligation.get("encounter_id") not in ids:
+            return False
+    for key in VISIT_SCOPE:
+        value = candidate.get(key)
+        if value is None: continue
+        if key == "target_day":
+            if type(value) is not int: return False
+        elif not isinstance(value,str) or not value.strip():
+            return False
     return bool(("crosswalk_obligation_id" not in candidate or
                  candidate["crosswalk_obligation_id"] == obligation.get("id") and bool(obligation.get("id")))
                 and _tokens(obligation.get("evidence")) and _tokens(candidate.get("evidence"))

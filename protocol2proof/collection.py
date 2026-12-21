@@ -2,7 +2,7 @@
 
 import re
 from .candidates import (make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions,
-                         sourced_aliases, property_signatures, typed_form_support)
+                         sourced_aliases, property_signatures, typed_form_support, grounded_text_hint)
 from functools import lru_cache
 from hashlib import sha256
 from json import dumps
@@ -32,6 +32,32 @@ def _evidence(row):
     return sorted({x.strip() for x in vals if isinstance(x, str) and x.strip()}) if isinstance(vals, list) else []
 
 
+_SCALARS = ("activity_id","concept_id","encounter_id","visit_label","target_day","condition",
+            "design_id","timeline_id","instance_id")
+
+
+def _within_scope(item, ob):
+    if "crosswalk_obligation_id" in item and item["crosswalk_obligation_id"] != ob["id"]:
+        return False
+    for key in _SCALARS:
+        required=item.get(key)
+        if required is None:
+            continue
+        if key=="target_day":
+            if type(required) is not int: return False
+        elif not isinstance(required,str) or not required.strip():
+            return False
+        if type(required) is not type(ob.get(key)) or required != ob.get(key):
+            return False
+    if "encounter_ids" in item:
+        ids=item["encounter_ids"]
+        if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i.strip() for i in ids):
+            return False
+        if ob.get("encounter_id") not in ids:
+            return False
+    return True
+
+
 def _match(ob, items):
     """Apply compatibility gates before ranking. Scores never override a clinical conflict."""
     concept = _code(ob.get("concept"))
@@ -41,9 +67,10 @@ def _match(ob, items):
         return None, None, [], "Missing collection-library evidence"
     matches, incomplete, conflicts = [], [], []
     for item in items:
-        if "crosswalk_obligation_id" in item and item["crosswalk_obligation_id"] != ob["id"]:
-            continue
         if _code(item.get("concept")) != concept:
+            continue
+        if not _within_scope(item,ob):
+            incomplete.append(str(item.get("id") or "(unnamed)"))
             continue
         route = _label(item.get("route"))
         if route == "vendor":
@@ -133,7 +160,7 @@ def _words(value):
 
 
 def _compatible_proposal(ob, c):
-    if "crosswalk_obligation_id" in c and c["crosswalk_obligation_id"] != ob["id"]:
+    if not _within_scope(c,ob):
         return False
     if (_label(c.get("route")) not in {"edc", "both"} or not c.get("form_oid")
             or not c.get("form_name") or not _evidence(c)):
@@ -157,9 +184,9 @@ def _form_proposals(ob, items, index):
     """Return cited lexical retrieval hints only: never classify or map a sponsor field."""
     direct = _words(ob.get("concept")) | _words(ob.get("activity_name"))
     text = _words(ob.get("description"))
-    if not direct or not _evidence(ob) or excluded_activity(ob):
+    if (not direct and not ob.get("description_evidence")) or not _evidence(ob) or excluded_activity(ob):
         return [], None
-    by_form, explicit, typed = {}, {}, {}
+    by_form, explicit, typed, grounded = {}, {}, {}, {}
     aliases = sourced_aliases(ob)
     properties = property_signatures(ob,_words)
     expanded = direct.union(*(_words(a["label"]) for a in aliases))
@@ -167,6 +194,10 @@ def _form_proposals(ob, items, index):
         if not _compatible_proposal(ob, c):
             continue
         name = _words(c["form_name"])
+        support_hint=grounded_text_hint(ob,c,_words)
+        if support_hint:
+            h=dict(support_hint,form_name=c["form_name"],form_oid=c["form_oid"],evidence=_evidence(c))
+            grounded.setdefault(c["form_oid"],[]).append(h)
         literal_reason = explicit_form_reason(ob, c, name)
         typed_reason, support = typed_form_support(ob,c,_words,aliases,properties)
         if typed_reason and typed_reason.startswith("literal"):
@@ -207,7 +238,23 @@ def _form_proposals(ob, items, index):
     typed_hints = [min(group,key=lambda h:(h["evidence"],h["query_support"]))
                    for oid,group in sorted(typed.items()) if oid not in ids]
     ids.update(h["form_oid"] for h in typed_hints)
-    queue = (hints + typed_hints + [h for h in extra if h['form_oid'] not in ids])[:3]
+    # New evidence is supplementary: established candidates keep their order, even
+    # when another phrase is an exact title. Do not pool citations across field rows.
+    baseline = hints + typed_hints + [h for h in extra if h['form_oid'] not in ids]
+    queue=[]
+    for h in baseline[:3]:
+        same_row=[g for g in grounded.get(h["form_oid"],[]) if g["evidence"]==h["evidence"]]
+        if same_row and "retrieval_score" in h:
+            support=min(same_row,key=lambda g:(-len(g["shared_terms"]),g["rank_basis"]))
+            h=dict(h,rank_basis=support["rank_basis"],lexical_basis=h["rank_basis"],
+                   shared_terms=sorted(set(h["shared_terms"])|set(support["shared_terms"])),
+                   query_support=sorted(set(h.get("query_support") or [])|set(support["query_support"])))
+        queue.append(h)
+    occupied={h["form_oid"] for h in queue}
+    remaining=[min(hs,key=lambda h:(-len(h["shared_terms"]),h["evidence"]))
+               for oid,hs in sorted(grounded.items()) if oid not in occupied]
+    remaining.sort(key=lambda h:(-len(h["shared_terms"]),h["form_oid"]))
+    queue.extend(remaining[:3-len(queue)])
     if explicit:
         # Multiple literal identities are a review conflict, not a sorted-OID tie-break.
         top = [dict(form_oid=oid,form_name=c["form_name"],rank_basis=reason,
@@ -263,7 +310,8 @@ def build_collection(ledger: dict, library: dict) -> dict:
     study = ledger.get("study_id")
     items = library.get("collection") or []
     form_rows, hint_cache = {}, {}
-    scoped_items = any("crosswalk_obligation_id" in c for c in items)
+    scoped_items = any("crosswalk_obligation_id" in c or "encounter_ids" in c or
+                       any(c.get(k) is not None for k in _SCALARS) for c in items)
     index = make_index(items,_words) if library.get("collection_semantics_partial") else None
     for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
         route = _label(ob.get("route"))
@@ -276,7 +324,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
         if mapping["classification"] is None and library.get("collection_semantics_partial"):
             cache_key = tuple(ob.get(k) for k in ("concept", "activity_name", "description", "domain",
                          "specimen","unit","test_code","purpose","modality","timing","condition")) + (bool(_evidence(ob)),ob["id"] if scoped_items else None,
-                         dumps([ob.get("concept_synonyms"),ob.get("concept_properties")],sort_keys=True))
+                         dumps([ob.get("concept_synonyms"),ob.get("concept_properties"),ob.get("description_evidence")],sort_keys=True))
             if cache_key not in hint_cache:
                 hint_cache[cache_key] = _form_proposals(ob, items, index)
             candidates, suggestion = hint_cache[cache_key]

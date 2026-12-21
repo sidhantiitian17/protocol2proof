@@ -65,3 +65,18 @@ python -m protocol2proof.blind_validation --protocol local/protocol.json --libra
 5. All supplied versions have already been inspected; existing kit tests are
    retrospective. A genuinely unseen authorized protocol and independent human
    labels are needed before making a prospective validation claim.
+
+
+For a named pilot the frozen **universe** must include `library_sha256`, computed
+with `blind_validation.digest` over the exact normalized catalogue passed to the
+build. A source replay rejects a missing or different digest. Direct scoring
+on a supplied prediction list can report an edge-set metric, never a named
+source-replay success. This pins inputs, not the reviewers' qualifications or
+the time at which their independent labels were written.
+
+The separate DMP reading list retrieves a catalogue instruction only when its
+primary domain equals the obligation domain and the complete multiword concept
+occurs as a phrase in the instruction. Repeated visits are grouped for reading,
+not jointly approved. A report ID in this list identifies a catalogue record,
+not a study report. Do not build a blinded reference from the suggested list:
+it systematically excludes misses and would contaminate the evaluation.

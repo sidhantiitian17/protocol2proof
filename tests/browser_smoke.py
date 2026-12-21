@@ -1,5 +1,6 @@
 """Synthetic-only Playwright smoke; explicit invocation, never unit-test discovery."""
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ FAMILIES = ("eCRF", "CDASH", "Collation", "DTA", "Edit checks", "DMP", "Reports"
 
 
 @contextmanager
-def synthetic_origin():
+def synthetic_origin(*, positive_controls=False):
     if any(os.environ.get(key) for key in ("P2P_LOCAL_KIT", "P2P_REVIEW_DB", "P2P_CROSSWALK_PACKAGE", "P2P_CROSSWALK_REGISTRY")):
         raise RuntimeError("Refusing operator-selected input or persistent review storage.")
     if os.geteuid() == 0:
@@ -32,7 +33,9 @@ def synthetic_origin():
         port = listener.getsockname()[1]
         base = f"http://127.0.0.1:{port}"
         server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "protocol2proof.api:app", "--fd", str(listener.fileno())],
+            [sys.executable, "-m", "uvicorn",
+             *(["browser_fixture_server:fixture_app", "--factory", "--app-dir", str(ROOT / "tests")]
+               if positive_controls else ["protocol2proof.api:app"]), "--fd", str(listener.fileno())],
             pass_fds=(listener.fileno(),), cwd=ROOT,
             env={**os.environ, "P2P_REVIEW_DB": ":memory:"},
         )
@@ -70,6 +73,18 @@ def crosswalk_journey(page, base):
     checked = {r["review_key"] for r in snapshot["rows"] if r["state"] == "evidence_checked"}
     blocked = {r["review_key"] for r in snapshot["rows"] if r["state"] != "evidence_checked"}
     assert len(checked) == 2 and blocked, "Synthetic fixture must exercise checked and unresolved mappings."
+    # Unresolved mappings must be findable independently of the attestation-only picker.
+    problem = next(r for r in snapshot["rows"] if r["state"] in {"unresolved", "ambiguous"})
+    page.locator("#map-state").select_option("needs_review")
+    page.locator("#map-search").fill(problem["review_key"])
+    expect(page.locator("#map-list button")).to_have_count(1)
+    page.locator("#map-list button").press("Enter")
+    expect(page.locator("#map-inspect")).to_be_focused()
+    expect(page.locator("#map-inspect")).to_contain_text(problem["reason"])
+    expect(page.locator("#map-inspect").get_by_role("button", name="Inspect local attestation form")).to_have_count(0)
+    page.locator("#map-inspect").get_by_role("button", name="Leave unchanged").click()
+    expect(page.locator("#map-count")).to_contain_text("No decision recorded.")
+    expect(page.locator("#map-list button")).to_be_focused()
     select = page.locator("#crosswalk-row")
     expect(select.locator("option")).to_have_count(2)
     assert set(select.locator("option").evaluate_all("(opts) => opts.map(o => o.value)")) == checked
@@ -135,6 +150,37 @@ def exercise(page, base, folder):
     expect(page.get_by_text("Draft outputs · Human review")).to_be_visible()
 
     crosswalk_journey(page, base)
+    expect(page.locator("#prep-body")).to_be_hidden()
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/crosswalk-preparation") as read:
+        page.locator("#prep-load").click()
+    assert read.value.ok
+    dossier = read.value.json()
+    assert dossier["scope"] == "candidate_preparation_only"
+    assert len(dossier["rows"]) <= 20 and dossier["total"] >= 2
+    assert any(r["state"] == "candidate" for r in dossier["rows"])
+    assert any(r["state"] == "unresolved" for r in dossier["rows"])
+    expect(page.locator("#prep-status")).to_contain_text("Proposals only")
+    candidate_idx = next(i for i,r in enumerate(dossier["rows"]) if r["state"] == "candidate")
+    offered = page.locator("#prep-results > details").nth(candidate_idx)
+    offered.locator("summary").first.click()
+    expect(offered.get_by_label("Inspect one candidate")).to_be_visible()
+    expect(offered).to_contain_text("source-bound catalogue reference")
+    missing_idx = next(i for i,r in enumerate(dossier["rows"]) if r["state"] == "unresolved")
+    gap = page.locator("#prep-results > details").nth(missing_idx)
+    gap.locator("summary").first.click()
+    expect(gap).to_contain_text("No acquisition candidate supplied")
+    expect(gap.get_by_role("button", name="Record local attestation")).to_have_count(0)
+    # The potentially expensive candidate report is requested explicitly, not an approved artifact.
+    expect(page.locator("#dmp-controls")).to_be_hidden()
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/dmp-candidates") as read:
+        page.locator("#dmp-load").click()
+    assert read.value.ok
+    proposals = read.value.json()
+    assert proposals["status"] == "review_only"
+    expect(page.locator("#dmp-status")).to_contain_text(f"{len(proposals['groups'])} matching")
+    expect(page.locator("#dmp-status")).to_contain_text("none auto-selected")
+    page.locator("#dmp-search").fill("Synthetic nonexistent group")
+    expect(page.locator("#dmp-results")).to_contain_text("No proposed groups match")
     inspect_download(page, folder, base, "SYNTH-LANTERN", "lantern")
     for family in FAMILIES:
         button = page.locator("#families").get_by_role("button", name=family, exact=True)
@@ -168,30 +214,85 @@ def exercise(page, base, folder):
     expect(page.locator("#detail h3").first).to_be_visible()
 
 
+def positive_candidate_journey(page, base):
+    """Read real rendered, source-backed proposals; opening them cannot attest or approve."""
+    page.goto(base, wait_until="domcontentloaded")
+    expect(page.locator("#notice")).to_contain_text("SYNTH-LANTERN")
+    page.locator("#study-picker").select_option("orbit")
+    expect(page.locator("#notice")).to_have_text("Showing SYNTH-ORBIT · version 1.0.")
+    def state():
+        out=[]
+        for endpoint in ("history","crosswalk","study"):
+            response=page.request.get(f"{base}/api/{endpoint}?study=orbit&version=1")
+            assert response.ok
+            out.append(response.json())
+        return out
+    before=state()
+    writes=[]
+    page.on("request",lambda r: writes.append(r.url) if r.method not in {"GET","HEAD","OPTIONS"} else None)
+    page.locator("#prep-load").click()
+    row=page.locator("#prep-results > details").filter(has_text="Comfort score")
+    row.locator("summary").first.click()
+    expect(row.get_by_label("Inspect one candidate")).to_be_visible()
+    expect(row).to_contain_text("ORBIT.COMFORT")
+    expect(row.get_by_text('Dictionary hint only: QS.QSORRES · condition: QSTESTCD EQ "COMFORT"',exact=True)).to_be_visible()
+    expect(row).not_to_contain_text('QSTESTCD EQ "OTHER"')
+    source_sha=sha256((ROOT/"tests"/"browser_fixtures"/"orbit-review.json").read_bytes()).hexdigest()
+    for title,ptr in (("Inspect source pointers and SHA-256","orbit-review.json#/collection/0"),
+                      ("Target source references","orbit-review.json#/sdtm/0")):
+        row.get_by_text(title,exact=True).click()
+        pre=row.locator("pre").filter(has_text=ptr)
+        expect(pre).to_be_visible()
+        assert json.loads(pre.inner_text())==[{"pointer":ptr,"source_sha256":source_sha}]
+    page.locator("#dmp-load").click()
+    group=page.locator("#dmp-results > details")
+    expect(group).to_have_count(1)
+    group.locator("summary").first.click()
+    group.get_by_text("Proposed only · QC-COMFORT",exact=True).click()
+    body=group.locator("pre").filter(has_text="QC-COMFORT")
+    expect(body).to_be_visible()
+    c=json.loads(body.inner_text())
+    assert c["item_evidence"]==["orbit-review.json#/dmp/0"]
+    assert c["review_text"]=="Review the comfort score for transcription errors."
+    assert c["report"]=={"id":"ORBIT-QC-LIST","status":"catalogue_reference","label":"Synthetic comfort-score listing","evidence":["orbit-review.json#/reports/0"]}
+    group.get_by_text("Protocol obligations and their source references",exact=True).click()
+    protocol=group.locator("pre").filter(has_text="orbit-start")
+    expect(protocol).to_be_visible()
+    assert "/study/versions/0/biomedicalConcepts/0" in json.loads(protocol.inner_text())[0]["evidence"]
+    assert state()==before, "Inspection changed the review history, mapping state or generated draft."
+    assert writes==[], f"Inspection sent mutating requests: {writes}"
+
+
 def main():
-    with synthetic_origin() as base, TemporaryDirectory() as tmp, sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, chromium_sandbox=True)
+    with TemporaryDirectory() as tmp, sync_playwright() as p:
+        browser=p.chromium.launch(headless=True,chromium_sandbox=True)
         try:
-            context = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
-            errors, foreign = [], []
-            expected = urlsplit(base)
-            def restrict(route):
-                url = urlsplit(route.request.url)
-                if (url.scheme, url.netloc) != (expected.scheme, expected.netloc):
-                    foreign.append(url.netloc)
-                    return route.abort()
-                return route.continue_()
-            context.route("**/*", restrict)
-            page = context.new_page()
-            page.on("pageerror", lambda error: errors.append(str(error)))
-            exercise(page, base, tmp)
-            assert not foreign and not errors, (foreign, errors)
-            print("PASS synthetic browser journey: 2 studies, 2 Lantern versions, 8 families, "
-                  "keyboard and source inspection, local-only crosswalk attestation, queue, two bound XLSX downloads, 390px phone viewport; "
+            for positive in (False,True):
+                with synthetic_origin(positive_controls=positive) as base:
+                    context=browser.new_context(viewport={"width":1280,"height":800},service_workers="block")
+                    errors,foreign=[],[]
+                    expected=urlsplit(base)
+                    def restrict(route):
+                        url=urlsplit(route.request.url)
+                        if (url.scheme,url.netloc)!=(expected.scheme,expected.netloc):
+                            foreign.append(url.netloc)
+                            return route.abort()
+                        return route.continue_()
+                    context.route("**/*",restrict)
+                    page=context.new_page()
+                    page.on("pageerror",lambda error: errors.append(str(error)))
+                    try:
+                        if positive: positive_candidate_journey(page,base)
+                        else: exercise(page,base,tmp)
+                        assert not foreign and not errors,(foreign,errors)
+                    finally:
+                        context.close()
+            print("PASS: synthetic desktop/phone, eight families, local attestation, source, two XLSX downloads; "
+                  "separate positive ORBIT candidate/conditional SDTM and DMP proposal inspection, zero writes. "
                   f"Chromium {browser.version}.")
         finally:
             browser.close()
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

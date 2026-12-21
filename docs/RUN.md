@@ -134,3 +134,32 @@ the original companion DOCX byte digest (if present) and the digest of its
 reconciliation result. A different source snapshot needs new private review.
 Missing/inconclusive companions limit work to USDM-only drafts. Wrong or
 unverified companion identity and conflicting schedule cells block acceptance.
+
+### Inspect relocated evidence and review dependencies
+The comparison reports `source_evidence_relocated` when an obligation's content
+and its cited identity/value witnesses agree, but its JSON positions changed.
+The raw coordinates and artifact diff remain visible; this diagnostic does not
+transfer a review token. Private builds still bind to the exact source and
+companion bytes. A changed source object, or a pointer without a matching
+identity/value witness, is not treated as relocation. Supported direct
+concept/activity/visit facts are compared against the raw JSON when supplied;
+this is a bounded consistency check, not semantic or clinical validation.
+
+Form Collation depends on the actual eCRF fields for that form, a reported
+DMP link on its contributing plan rows, and SDTM proposals on their cited
+CDASH rows. Changing a contributor review invalidates a previous local
+aggregate acceptance. A rejected, reclassified or stale contributor blocks
+accepting the dependent draft. Resolve the contributor first and review
+the aggregate again. Pending is not approval; no status constitutes a
+clinical sign-off.
+
+**Operator-pinned SDTM value-level conditions.** For the crosswalk v1 evidence
+check, an SDTM target record accepts `id`, `type`, `domain`, `variable`,
+`version`, `unit_codelist` and optional `where`. A target without `where`
+is the unqualified-record case. If provided, a condition must be a single
+case-sensitive test-code equality, for example `LBTESTCD EQ "LANTERN"` or
+`LBTESTCD = "LANTERN"`, and agree with both the protocol obligation and the
+selected component's registered scope. The checked row retains this condition.
+Other fields, compound expressions, unknown qualifiers or malformed inputs
+stay unresolved and cannot receive a local attestation. This is a small
+deterministic subset, not a general SDTM expression language or validation.

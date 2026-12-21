@@ -137,3 +137,59 @@ def property_signatures(ob,words):
         if labels and datatype:
             out.append(dict(labels=labels,type=datatype,evidence=prop["evidence"]))
     return out
+
+
+# A small evidence-based recovery channel for the review queue only. These transformations
+# never feed the strict form/field matcher, and never create sponsor identifiers.
+@lru_cache(maxsize=8192)
+def _word_sequence(text):
+    def canonical(token):
+        t=token.casefold().replace("isation","ization")
+        if len(t)>5 and t.endswith("ies"): return t[:-3]+"y"
+        if len(t)>4 and t.endswith("s") and not t.endswith(("ss","us","is","ous")): return t[:-1]
+        return t
+    return tuple(canonical(t) for t in re.findall(r"[^\W_]+",text or ""))
+
+
+def _contains_phrase(longer,part):
+    return bool(part) and any(longer[i:i+len(part)]==part for i in range(len(longer)-len(part)+1))
+
+
+@lru_cache(maxsize=4096)
+def _affirmative_clauses(text):
+    # Conservative English-only scope. Reject an entire sentence containing a guard or contrast
+    # rather than pretend a local phrase has unconditional force. Plain mentions cannot qualify.
+    clauses=[]
+    for sentence in re.split(r"[.!?;\n]",text or ""):
+        if re.search(r"\b(?:not|no|never|without|omit\w*|unless|if|may|might|either|instead|rather|previous\w*|historical\w*|exclude\w*)\b",sentence,re.I):
+            continue
+        match=re.search(r"\b(?:collect|measure|record|administer|obtain|perform|complete|document)\b",sentence,re.I)
+        if match: clauses.append(sentence[match.end():])
+    return tuple(clauses)
+
+
+@lru_cache(maxsize=4096)
+def _catalogue_phrases(title,keywords):
+    return tuple(v.strip() for v in [title or "",*re.split(r"[;,|]",keywords or "")] if v.strip())
+
+
+def grounded_text_hint(ob,row,words):
+    labels=(ob.get("concept") or "",ob.get("activity_name") or "")
+    domain=bool(_phrase(ob.get("domain"))) and _phrase(ob.get("domain"))==_phrase(row.get("form_domain"))
+    description_refs=ob.get("description_evidence") or []
+    positives=_affirmative_clauses(ob.get("description")) if description_refs else ()
+    for label in _catalogue_phrases(row.get("form_name"),row.get("form_keywords")):
+        terms=words(label)
+        if not terms: continue
+        acronym=bool(re.fullmatch(r"[A-Z][A-Z0-9]{2,8}",label)) and domain
+        target=_word_sequence(label)
+        if len(terms)<2 and not acronym: continue
+        for sentence in positives:
+            if _contains_phrase(_word_sequence(sentence),target) and (not acronym or re.search(r"(?<!\w)"+re.escape(label)+r"(?!\w)",sentence)):
+                return dict(rank_basis="affirmative catalogue phrase in sourced protocol description; review hint only",
+                            shared_terms=sorted(terms),query_support=description_refs)
+        if len(terms)>=2 and any(_contains_phrase(_word_sequence(s),target) and
+                " "+_phrase(label)+" " not in " "+_phrase(s)+" " for s in labels):
+            return dict(rank_basis="spelling-equivalent source and catalogue term; review hint only",
+                        shared_terms=sorted(terms),query_support=[])
+    return None

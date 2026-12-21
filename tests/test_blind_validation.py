@@ -95,3 +95,24 @@ class FrozenSourcePilot(unittest.TestCase):
         self.assertEqual(out['library_sha256'],digest(lp))
         with self.assertRaisesRegex(ValueError,'Source bytes'):
             q.evaluate_source(u,g,raw+b' ',lp,universe_sha256=digest(u),labels_sha256=digest(g))
+
+class StudyBinding(unittest.TestCase):
+    """Synthetic inputs exercise the named-pilot guard; no genuine expert votes."""
+    def test_named_evaluation_refuses_missing_or_replaced_source_catalogue(self):
+        from protocol2proof import demo
+        lib=demo.library(); raw=json.dumps(demo.protocol(),sort_keys=True).encode()
+        u,g,k=pack(('required',));metadata=dict(study_id='SYNTH-LANTERN',version='1.0',source_sha256=hashlib.sha256(raw).hexdigest())
+        u.update(metadata);g.update(metadata,origin='independently_adjudicated')
+        for pin in (None,digest({**lib,'reports':[]})):
+            a=deepcopy(u)
+            if pin:a['library_sha256']=pin
+            g['universe_sha256']=digest(a)
+            with self.subTest(pin=pin),self.assertRaisesRegex(ValueError,'catalogue'):
+                q.evaluate_source(a,g,raw,lib,universe_sha256=digest(a),labels_sha256=digest(g))
+        u['library_sha256']=digest(lib);g['universe_sha256']=digest(u)
+        # Authenticity of people is not tested; this is a file binding only.
+        output=q.evaluate_source(u,g,raw,lib,universe_sha256=digest(u),labels_sha256=digest(g))
+        self.assertEqual(digest(lib),output['library_sha256'])
+        # An external list of attractive predictions is not evidence of what the build emitted.
+        direct=q.evaluate(u,g,k,universe_sha256=digest(u),labels_sha256=digest(g))
+        self.assertNotEqual('NAMED_PILOT_TARGET_MET',direct['verdict'])

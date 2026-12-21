@@ -147,7 +147,9 @@ def _reconcile_docx(raw, ledger):
 
 def _envelope(result, library):
     return {"ledger":result["study"], "artifacts":{k:result["artifacts"][k] for k in FAMILIES},
-            "library":library,"source_binding":result.get("source_binding",{})}
+            "library":library,"source_binding":result.get("source_binding",{}),
+            "raw_evidence_issues":[i for i in result.get("verification",{}).get("issues",[])
+                                   if i["code"] in {"SOURCE_VALUE_MISMATCH","SOURCE_OWNER_MISMATCH","DANGLING_PROTOCOL_POINTER"}]}
 
 
 def _version_sort(v):
@@ -260,6 +262,12 @@ class StudyCatalog:
     def build(self,study,version):
         self._unchanged()
         return _envelope(self._compiled(study,version),self._inputs(study,version)[1])
+
+    def dmp_candidates(self, study, version):
+        """Catalogue reading list only: never part of the build or export."""
+        from .dmp_candidates import review_candidates
+        self._unchanged()
+        return review_candidates(self._compiled(study,version)["study"],self._inputs(study,version)[1])
 
     def crosswalk(self, study, version):
         self._unchanged()

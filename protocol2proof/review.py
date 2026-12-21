@@ -57,7 +57,9 @@ VISIT_RESTRICTIONS = ("activity_id","concept_id","encounter_id","visit_label","c
 
 def _scope_matches(record, source, fields=VISIT_RESTRICTIONS):
     """Compare original catalogue constraints to ledger facts, not generated row labels."""
-    if not record or not source:
+    from .provenance import scope_matches
+    from .scope_schema import supported_scope_keys
+    if not record or not source or not supported_scope_keys(record) or not scope_matches(source, record):
         return False
     return all(record.get(k) is None or
                (type(source.get(k)) is type(record[k]) and source.get(k)==record[k])
@@ -199,6 +201,8 @@ def _check_link_scopes(obligations, artifacts, library, issue, typed):
 
 
 def _projection_checks(ledger, artifacts, library, issue):
+    from .provenance import scope_matches
+    obs={o["id"]:o for o in ledger.get("obligations",[]) if o.get("id")}
     grouped = defaultdict(list)
     maps = defaultdict(set)
     collated = defaultdict(set)
@@ -236,6 +240,8 @@ def _projection_checks(ledger, artifacts, library, issue):
                 maps[r["form_oid"]].add(r["field_oid"])
             if library is not None and r.get("library_id"):
                 candidates = catalog.get(r["library_id"], [])
+                if len(candidates)==1 and not scope_matches(obs.get(oid,{}),candidates[0]):
+                    issue("CATALOG_SCOPE_MISMATCH",family,r.get("id"),oid)
                 fields = ("question","form_oid","field_oid","cdash_variable","sdtm_target")
                 if len(candidates)!=1 or any(r.get(k)!=candidates[0].get(k) for k in fields) or not set(candidates[0].get("evidence") or []).issubset(r.get("evidence") or []):
                     issue("CATALOG_PROJECTION_MISMATCH",family,r.get("id"),oid)
@@ -322,7 +328,7 @@ def _check_citations(obligations, artifacts, library, source_payload, issue, typ
                 metadata = rec.get("field_metadata_evidence") or {}
                 cell = metadata.get("data_type_raw") if isinstance(metadata,dict) else None
                 cell = cell if rec.get("data_type_raw") and isinstance(cell,str) else None
-                form_records[rec["form_oid"]].append((refs,cell))
+                form_records[rec["form_oid"]].append((refs,cell,rec))
         tables[table] = index
 
     def linked(table, key):
@@ -359,12 +365,17 @@ def _check_citations(obligations, artifacts, library, source_payload, issue, typ
                 catalogue = collection(row)
                 for hint in row.get("candidate_forms") or []:
                     claimed=strings(hint.get("evidence"))
-                    matches=False
-                    for base,cell in form_records.get(hint.get("form_oid"),[]):
+                    from .provenance import scope_matches
+                    matches=False; conflicted=False
+                    for base,cell,record in form_records.get(hint.get("form_oid"),[]):
                         if base and (claimed <= base or
                                 (cell and base <= claimed and claimed <= base | {cell})):
-                            matches=True
-                            break
+                            if all(scope_matches(obligations.get(oid,{}),record) for oid in _ids(row)):
+                                matches=True
+                                break
+                            conflicted=True
+                    if not matches and conflicted:
+                        issue("CATALOG_SCOPE_MISMATCH",family,rid)
                     if not matches:
                         check(hint.get("evidence"),set(),family,rid,"candidate_forms.evidence")
                     check(hint.get("query_evidence"), local | semantic,family,rid,"candidate_forms.query_evidence")
@@ -401,6 +412,14 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None, *, source
             issue("INVALID_OBLIGATION_ID", oid=oid)
             continue
         obligations[oid] = ob
+    if source_payload is not None:
+        from .provenance import owner_issues, value_issues
+        cache={}
+        for oid,ob in obligations.items():
+            for ref,field in value_issues(ob,source_payload):
+                issue("SOURCE_VALUE_MISMATCH",oid=oid,pointer=ref,field=field)
+            for ref in owner_issues(ob,source_payload,ledger.get("source_coordinates",{}),cache):
+                issue("SOURCE_OWNER_MISMATCH",oid=oid,pointer=ref)
     if not obligations:
         issue("EMPTY_SOURCE_LEDGER")
     for family in sorted(artifacts):
@@ -504,7 +523,10 @@ def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> d
     """Diff two full builds; version labels never substitute for stable row identity."""
     old, new = _index(before), _index(after)
     def source_index(snapshot):
-        return {o["id"]: _digest(o) for o in snapshot.get("ledger", snapshot).get("obligations", [])}
+        from .provenance import semantic_snapshot
+        ledger=snapshot.get("ledger",snapshot.get("study",snapshot))
+        coords=ledger.get("source_coordinates",{})
+        return {o["id"]:(_digest(o),semantic_snapshot(o,coords)) for o in ledger.get("obligations", [])}
     old_source, new_source = source_index(before), source_index(after)
     groups = {name: [] for name in ("added", "removed", "modified", "unchanged")}
     for key in sorted(old.keys() | new.keys()):
@@ -518,7 +540,9 @@ def compare(before: dict, after: dict, decisions: list[dict] | None = None) -> d
             status = "modified" if changed else "unchanged"
         ids = set(_ids(lhs or {})) | set(_ids(rhs or {}))
         if ids and all(i in old_source and i in new_source for i in ids):
-            source_status = "source_changed" if any(old_source[i] != new_source[i] for i in ids) else "source_unchanged"
+            if any(old_source[i][1]!=new_source[i][1] for i in ids): source_status="source_changed"
+            elif any(old_source[i][0]!=new_source[i][0] for i in ids): source_status="source_evidence_relocated"
+            else: source_status="source_unchanged"
         else:
             source_status = "source_added_removed_or_missing"
         groups[status].append({"family": key[0], "id": key[1], "changed_fields": changed,

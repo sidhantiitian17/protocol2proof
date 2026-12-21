@@ -109,6 +109,28 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         try: return json.loads(data)
         except (ValueError,RecursionError): raise HTTPException(400,"Invalid JSON.")
 
+    def page(result,offset,limit):
+        rows=result["rows"]
+        return {**result,"rows":rows[offset:offset+limit],"total":len(rows),"offset":offset,"limit":limit}
+
+    @app.get("/api/crosswalk-preparation")
+    def crosswalk_preparation(study:str="lantern",version:str="1",offset:Annotated[int,Query(ge=0)]=0,
+                              limit:Annotated[int,Query(ge=1,le=100)]=50):
+        from .crosswalk_prep import prepare_crosswalk
+        build=catalog.build(study,version)
+        return page(prepare_crosswalk(build["ledger"],build["library"]),offset,limit)
+
+    @app.get("/api/form-fields")
+    def form_fields(form_oid:Annotated[str,Query(min_length=1,max_length=128)],study:str="lantern",version:str="1",
+                    q:Annotated[str,Query(max_length=250)]="",offset:Annotated[int,Query(ge=0)]=0,
+                    limit:Annotated[int,Query(ge=1,le=100)]=50):
+        from .crosswalk_prep import browse_form_fields
+        return page(browse_form_fields(catalog.build(study,version)["library"],form_oid,query=q),offset,limit)
+
+    @app.get("/api/dmp-candidates")
+    def dmp_candidates(study:str="lantern",version:str="1"):
+        return catalog.dmp_candidates(study,version)
+
     @app.get("/api/crosswalk")
     def crosswalk(study:str="lantern",version:str="1"):
         return workflow().crosswalk_view(catalog.crosswalk(study,version))

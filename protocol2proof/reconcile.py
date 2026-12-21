@@ -64,7 +64,35 @@ def _activity(label, activities, notes):
 
 
 def _visit_key(label):
-    return re.match(r"^(?:visits?\s*|v)(\d+[a-z]?(?:\.x)?)(?=\W|$)", _norm(label))
+    """Normalize only the visit prefix and its typographic separator."""
+    match = re.fullmatch(r"(?:visit\s*|v)(\d+[a-z]?(?:\.(?:\d+|x))*)(.*)", _norm(label))
+    if not match:
+        return None
+    number, tail = match.groups()
+    # A separating dash before text is decoration; never erase a sign or
+    # punctuation inside an arm, day range, timing, or condition.
+    qualifier = re.sub(r"^\s*(?::\s*|[-–—]\s+(?=[^\d\W]))", "", tail).strip()
+    return number, _coordinate_spelling(qualifier)
+
+
+def _coordinate_spelling(qualifier):
+    """Expand a leading schedule coordinate without dropping its conditions."""
+    # M alone is ambiguous (e.g. months vs minutes); do not guess its unit.
+    for pattern, replacement in (
+        (r"^c(\d+)d(\d+)(?=\s|$)", r"cycle \1 day \2"),
+        (r"^d([+-]?\d+)(?=\s|$)", r"day \1"),
+        (r"^w(\d+)(?=\s|$)", r"week \1"),
+        (r"^(\d+) mo(?=\s|$)", r"month \1"),
+    ):
+        qualifier = re.sub(pattern, replacement, qualifier)
+    # Keep the explicit endpoint code itself. An omitted code still differs.
+    return re.sub(r" \((eot|eos)\)$", r" \1", qualifier)
+
+
+def _names_whole_visit(alias, label):
+    """Allow an explicit parenthesized acronym only for the entire name."""
+    match = re.fullmatch(r"([a-z]+(?: [a-z]+)+) \(([a-z]{2,})\)", label)
+    return bool(match and alias == match[2] == "".join(word[0] for word in match[1].split()))
 
 
 def _visit(header, visits):
@@ -83,9 +111,9 @@ def _visit(header, visits):
             # An additional time/arm alternative also makes a bare shorthand ambiguous.
             return None
         if (_norm(header) in {_norm(eid), normalized} or
-                (key and v and key[1] == v[1]) or
+                (key and v and key == v) or
                 (expanded and expanded.fullmatch(normalized)) or
-                re.search(r"\(" + re.escape(_norm(header)) + r"\)", normalized)):
+                _names_whole_visit(_norm(header), normalized)):
             ids.add(eid)
     return next(iter(ids)) if len(ids) == 1 else None
 

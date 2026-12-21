@@ -86,7 +86,7 @@ def evaluate(universe, labels, predictions, *, universe_sha256, labels_sha256):
     elif recall < .90 or precision < .95:
         verdict="BELOW_PILOT_TARGET"
     else:
-        verdict="SYNTHETIC_PASS" if labels["origin"]=="synthetic_fixture" else "NAMED_PILOT_TARGET_MET"
+        verdict="SYNTHETIC_PASS" if labels["origin"]=="synthetic_fixture" else "EDGE_SET_TARGET_MET"
     return {"study_id":universe["study_id"],"version":universe["version"],"source_sha256":universe["source_sha256"],
             "universe_sha256":universe_sha256,"labels_sha256":labels_sha256,"reference_origin":labels["origin"],
             "label_denominators":{s:len(sets[s]) for s in STATES},"required_tp":tp,"required_fn":len(req)-tp,
@@ -117,12 +117,18 @@ def evaluate_source(universe,labels,source_bytes,library,*,universe_sha256,label
     from .service import compile_study
     if hashlib.sha256(source_bytes).hexdigest()!=universe.get("source_sha256"):
         raise ValueError("Source bytes do not match the frozen reference")
+    library_sha=digest(library)
+    pin=universe.get("library_sha256")
+    if (pin is not None or labels.get("origin")=="independently_adjudicated") and pin!=library_sha:
+        raise ValueError("Missing or different frozen catalogue digest")
     build=compile_study(json.loads(source_bytes),library)
     if any(build["study"].get(k)!=universe.get(k) for k in ("study_id","version")):
         raise ValueError("Source study/version do not match the reference")
     score=evaluate(universe,labels,predictions_from_artifacts(build["artifacts"]),
                     universe_sha256=universe_sha256,labels_sha256=labels_sha256)
-    return {**score, "library_sha256":digest(library)}
+    if score["verdict"]=="EDGE_SET_TARGET_MET":
+        score["verdict"]="NAMED_PILOT_TARGET_MET"
+    return {**score, "library_sha256":library_sha}
 
 
 def main():

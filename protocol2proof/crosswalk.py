@@ -1,6 +1,7 @@
 """Offline operator-pinned crosswalk validation. No patient data or authenticated sign-off."""
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from copy import deepcopy
 from urllib.parse import quote
@@ -112,6 +113,25 @@ def _same_scope(scope, ob):
     return isinstance(scope,dict) and set(scope)==set(SCOPE) and all(scope[k]==ob.get(k) for k in SCOPE)
 
 
+# This version recognizes only a wholly specified value-level test-code equality.
+# Unknown record fields could further restrict applicability; never discard them.
+_SDTM_RECORD_KEYS = {"id","type","domain","variable","version","unit_codelist","where"}
+_WHERE_TEST = re.compile(r' *([A-Z][A-Z0-9]{0,7})TESTCD +(?:EQ|=) +"([A-Za-z0-9_]{1,64})" *')
+
+
+def _target_scope_supported(record, obligation, component):
+    if record.keys() - _SDTM_RECORD_KEYS:
+        return False
+    if "where" not in record:
+        return True  # The legacy fixture explicitly defines an unqualified standard record.
+    restriction = record["where"]
+    if not isinstance(restriction,str) or len(restriction)>256:
+        return False
+    clause = _WHERE_TEST.fullmatch(restriction)
+    return bool(clause and clause[1]==record.get("domain")==obligation.get("domain")
+                and clause[2]==obligation.get("test_code")==component["scope"].get("test_code"))
+
+
 def _evaluate(ob, channel, pkg, docs, mappings):
     refs = []
     def take(kind, rid):
@@ -161,11 +181,16 @@ def _evaluate(ob, channel, pkg, docs, mappings):
             and isinstance(ct.get("terms"),list) and _text(ob.get("unit")) and ob["unit"] in ct["terms"]):
         result["reason"]="Target, origin, method, standards release or unit terminology is unsupported"
         return result,{}
+    if not _target_scope_supported(sd, ob, c):
+        result["reason"]="SDTM target predicate or extra restriction is unsupported for this obligation"
+        return result,{}
     common=dict(m["scope"],crosswalk_obligation_id=ob["id"],evidence=list(refs),route=ob["route"])
     family="collection" if channel=="EDC" else "vendor_tests"
     fields=("form_oid","field_oid","question","cdash_variable") if channel=="EDC" else ("vendor_code","dta_id")
     acquisition=dict(common,id=c["id"],**{f:c[f] for f in fields})
     mapping=dict(common,id=m["id"],approved=True,origin=m["origin"],method=m["method"],variable=sd["variable"])
+    if "where" in sd:
+        mapping["where"]=result["target_where"]=sd["where"]
     result.update(state="evidence_checked",reason="Two sourced links match pinned scope and metadata",target=m["target"])
     return result,{family:acquisition,"sdtm":mapping}
 

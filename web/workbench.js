@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -38,7 +38,7 @@ function chooseStudy(){
  const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
 }
 function switchVersion(){
- resetScenario(null);resetCrosswalk();
+ resetScenario(null);resetCrosswalk();resetTriage();resetPreparation();
  epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
  for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
  for(const id of ['decision-status','lookup-status','comparison-status','amend-status'])note(id,'');
@@ -46,6 +46,7 @@ function switchVersion(){
 }
 export function showTools(payload){
  $('export').hidden=!payload||!scope;if(!$('export').hidden)$('export').href=endpoint('export',scope.study,scope.version);
+ studyObligations=asArray(payload?.study?.obligations);
  showReconciliation(payload?.reconciliation,payload?.source_binding);
  resetScenario(payload);
  const next=nextVersion(studies.find(s=>s.id===scope?.study)?.versions??[],scope?.version);$('amend-form').hidden=!payload||!next;if(next)note('carry-label','Confirm carry-forward from '+scope.version+' to '+next+'.');
@@ -63,7 +64,7 @@ function showReconciliation(r,binding){
 function drawQueue(){
  const list=$('queue');list.replaceChildren();
  for(const r of queue.slice(0,pageSize)){const li=el('li'),b=el('button',undefined,'queue-pick');b.type='button';b.setAttribute('aria-pressed',String(chosen===r));b.append(el('strong',String(r.family??'Unknown family')+' · '+draftStateLabel(r)),el('span',String(r.row_id??'ID not supplied')));
- b.addEventListener('click',()=>{resetDecision();chosen=r;showDraftChoices(r);note('decision-status','');note('chosen',[r.family,r.row_id,draftStateLabel(r)].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Blockers: '+r.blockers.join(' · '),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
+ b.addEventListener('click',()=>{resetDecision();chosen=r;showDraftChoices(r);note('decision-status','');note('chosen',[r.family,r.row_id,draftStateLabel(r)].filter(Boolean).join(' · '));$('record-decision').disabled=!(build&&r.expected_token&&r.row_id);const detail=$('queue-evidence');if(asArray(r.blockers).length)detail.append(el('p','Needs reviewer attention: '+blockerSummary(r.blockers),'mini'));detail.append(rawDisclosure('Inspect this row and evidence before deciding',{preview:r.preview,evidence:r.evidence,prior_decision:r.record}));drawQueue();$('decision').focus()});li.append(b);list.append(li)}
  if(queue.length>pageSize){const li=el('li'),b=el('button','Show more queue items','secondary');b.type='button';b.addEventListener('click',()=>{pageSize+=30;drawQueue()});li.append(b);list.append(li)}
 }
 async function loadQueue(){
@@ -98,6 +99,101 @@ function resetScenario(payload){
  $('whatif-output').replaceChildren();$('whatif-before').value='';$('whatif-after').value='';
  note('whatif-status',visits.size?'Enter the proposed window.':'No fixed, comparable encounter available.');
 }
+let studyObligations=[],mapPage=1,dmpPage=1,dmpGroups=null;
+function resetTriage(){
+ studyObligations=[];mapPage=dmpPage=1;dmpGroups=null;
+ for(const id of ['mapping-triage','dmp-controls'])$(id).hidden=true;
+ for(const id of ['map-search','map-state','map-channel','dmp-search'])$(id).value='';
+ for(const id of ['map-list','map-inspect','dmp-status','dmp-results'])$(id).replaceChildren();
+ $('dmp-load').disabled=false;
+}
+function pagedText(total,current,pages){return total+' matching · page '+current+' of '+pages}
+function renderMaps(){
+ $('map-inspect').replaceChildren();
+ const {items,total,page,pages}=triagePage(mappingData?.rows,studyObligations,{page:mapPage,status:$('map-state').value,channel:$('map-channel').value,search:$('map-search').value});
+ mapPage=page;note('map-count',pagedText(total,page,pages));$('map-prev').disabled=page===1;$('map-next').disabled=page===pages;
+ const list=$('map-list');list.replaceChildren();
+ for(const {row,label} of items){
+  const li=el('li'),btn=el('button',undefined,'queue-pick');btn.type='button';
+  btn.append(el('strong',label),el('span',[row.channel,row.state,row.reason].filter(Boolean).join(' · ')));
+  btn.addEventListener('click',()=>{
+   const out=$('map-inspect');out.replaceChildren(el('h4',label),el('p',[row.channel,row.state,row.reason].filter(Boolean).join(' · ')));
+   const source=asArray(row.source_evidence);out.append(el('h4','Protocol source'));if(!source.length)out.append(el('p','No protocol pointer supplied.'));
+   for(const ptr of source){const ev=el('div',String(ptr),'evidence');sourceAction(ev,ptr);out.append(ev);}
+   out.append(rawDisclosure('Inspect mapping evidence and source identifiers',{mapping:row.mapping_id,component:row.component_id,obligation:row.obligation_id,references:row.evidence}));
+   if(canAttestCrosswalk(row)){
+    const pick=el('button','Inspect local attestation form','secondary');pick.type='button';pick.onclick=()=>{$('crosswalk-row').value=row.review_key;showMapping();$('crosswalk-row').focus();};out.append(pick);
+   }else{out.append(el('p','Read-only inspection. This mapping cannot receive a new local attestation.'));}
+   const close=el('button','Leave unchanged','secondary');close.type='button';close.onclick=()=>{out.replaceChildren();note('map-count',pagedText(total,page,pages)+'. No decision recorded.');btn.focus();};out.append(close);out.focus();
+  });li.append(btn);list.append(li);
+ }
+ if(!items.length)list.append(el('li','No mappings match these filters. Clear a filter to see other rows.','empty'));
+}
+function renderDmp(){
+ const term=$('dmp-search').value.toLowerCase().trim();
+ const filtered=dmpGroups.filter(g=>!term||[g.concept,g.domain,g.activity_id,...asArray(g.candidates).map(c=>c.item_id)].some(x=>String(x??'').toLowerCase().includes(term)));
+ const pages=Math.max(1,Math.ceil(filtered.length/20));dmpPage=Math.max(1,Math.min(pages,dmpPage));
+ note('dmp-status',pagedText(filtered.length,dmpPage,pages)+' · candidate groups only; none auto-selected.');
+ $('dmp-prev').disabled=dmpPage===1;$('dmp-next').disabled=dmpPage===pages;
+ const out=$('dmp-results');out.replaceChildren();
+ for(const g of filtered.slice((dmpPage-1)*20,dmpPage*20)){
+  const d=el('details');d.append(el('summary',[g.concept??'Unknown concept',g.domain,asArray(g.candidates).length+' proposals'].filter(Boolean).join(' · ')));
+  d.addEventListener('toggle',()=>{if(!d.open||d.dataset.loaded)return;d.dataset.loaded='1';
+   d.append(rawDisclosure('Protocol obligations and their source references',g.obligations));
+   for(const item of asArray(g.candidates))d.append(rawDisclosure('Proposed only · '+String(item.item_id??'Unknown item'),item));
+  });out.append(d);
+ }
+ if(!filtered.length)out.append(el('p','No proposed groups match. This is not a coverage verdict.'));
+}
+let prepRequest=0,prepState=null;
+function resetPreparation(){prepRequest++;prepState=null;$('prep-results').replaceChildren();$('prep-body').hidden=true;$('prep-load').disabled=false;note('prep-status','Not loaded.');}
+function describeCandidate(c){
+ const wrap=el('div'),d=preparationHint(c),m=c?.metadata??{};
+ wrap.append(el('h4',d.type),el('p',[m.question,m.form_oid,m.field_oid,m.dta_id,m.vendor_code,c.component_id].filter(Boolean).join(' · ')||'Component identity not supplied.'));
+ wrap.append(el('p',d.references.length+' source-bound catalogue reference(s).'));
+ if(d.references.length)wrap.append(rawDisclosure('Inspect source pointers and SHA-256',d.references));
+ if(asArray(c.basis).length)wrap.append(rawDisclosure('Why suggested',c.basis));
+ if(asArray(c.unconfirmed).length)wrap.append(rawDisclosure('Still unconfirmed',c.unconfirmed));
+ if(!d.targets.length)wrap.append(el('p','No supported dictionary target hint supplied.'));
+ for(const t of d.targets){wrap.append(el('p',t.label+': '+t.target+(t.condition?' · condition: '+pretty(t.condition):'')));
+  if(t.references.length)wrap.append(rawDisclosure('Target source references',t.references));}
+ return wrap;
+}
+function preparationRecord(row){
+ const box=el('details'),scope=row.scope??{}, candidates=asArray(row.candidates);
+ box.append(el('summary',[scope.concept??row.obligation_id,row.channel,row.state].filter(Boolean).join(' · ')));
+ box.addEventListener('toggle',()=>{if(!box.open||box.dataset.loaded)return;box.dataset.loaded='1';
+  box.append(el('p','Protocol obligation: '+(row.obligation_id??'not supplied')));
+  for(const ptr of asArray(row.evidence)){const c=el('div',String(ptr),'evidence');sourceAction(c,ptr);box.append(c)}
+  if(asArray(row.missing).length)box.append(el('p','Evidence gaps: '+row.missing.join(' · ')));
+  if(!candidates.length)box.append(el('p','No acquisition candidate supplied. Leave unresolved.'));
+  else{const label=el('label','Inspect one candidate'),select=el('select'),panel=el('div');label.append(select);
+   select.replaceChildren(...candidates.map((c,i)=>new Option(String(c.component_id??'Unnamed candidate')+' · '+preparationHint(c).type,String(i))));
+   const display=()=>panel.replaceChildren(describeCandidate(candidates[Number(select.value)]));select.onchange=display;box.append(label,panel);display();}
+ });return box;
+}
+async function loadPreparation(offset){
+ const at=epoch,t=++prepRequest;$('prep-load').disabled=true;$('prep-body').hidden=true;$('prep-results').replaceChildren();note('prep-status','Loading candidate preparation…');
+ try{const res=await request('crosswalk-preparation',{offset,limit:20});if(at!==epoch||t!==prepRequest)return;
+  const data=preparationPage(res);prepState=data;$('prep-body').hidden=false;$('prep-prev').disabled=data.previous===null;$('prep-next').disabled=data.next===null;
+  note('prep-status',data.total?'Showing '+data.start+'–'+data.end+' of '+data.total+' obligation/channel records. Proposals only.':'No preparation records returned. This is not a coverage verdict.');
+  $('prep-results').replaceChildren(...data.rows.map(preparationRecord));}
+ catch(e){if(at===epoch&&t===prepRequest){prepState=null;$('prep-load').disabled=false;note('prep-status','Preparation unavailable: '+e.message);}}
+}
+function wireTriage(){
+ $('prep-load').onclick=()=>loadPreparation(0);$('prep-prev').onclick=()=>{if(prepState?.previous!=null)loadPreparation(prepState.previous)};$('prep-next').onclick=()=>{if(prepState?.next!=null)loadPreparation(prepState.next)};
+ for(const [id,event] of [['map-search','input'],['map-state','change'],['map-channel','change']])$(id).addEventListener(event,()=>{mapPage=1;renderMaps()});
+ for(const [id,step] of [['map-prev',-1],['map-next',1]])$(id).onclick=()=>{mapPage+=step;renderMaps()};
+ $('dmp-search').oninput=()=>{dmpPage=1;renderDmp()};
+ for(const [id,step] of [['dmp-prev',-1],['dmp-next',1]])$(id).onclick=()=>{dmpPage+=step;renderDmp()};
+ $('dmp-load').onclick=async()=>{
+  const at=epoch;$('dmp-load').disabled=true;note('dmp-status','Loading local reviewer proposals…');
+  try{const result=await request('dmp-candidates');if(at!==epoch)return;
+   if(result.status!=='review_only'||!Array.isArray(result.groups))throw Error('Review-only report not supplied.');
+   dmpGroups=result.groups;dmpPage=1;$('dmp-controls').hidden=false;renderDmp();
+  }catch(e){if(at===epoch){note('dmp-status','Proposals unavailable: '+e.message);$('dmp-load').disabled=false;}}
+ };
+}
 let mappingData=null,mappingSerial=0;
 function resetCrosswalk(){
  mappingSerial++;mappingData=null;$('crosswalk-form').hidden=true;$('crosswalk-form').reset();
@@ -118,13 +214,16 @@ async function loadCrosswalk(){
   const result=await request('crosswalk');if(at!==epoch||t!==mappingSerial)return;
   if(!Array.isArray(result.rows))throw Error('No mapping data supplied.');
   mappingData=result;const eligible=result.rows.filter(canAttestCrosswalk);
+  opts('map-channel',[['','All channels'],...[...new Set(result.rows.map(r=>r.channel).filter(Boolean))].sort().map(x=>[x,x])],$('map-channel').value);
+  $('mapping-triage').hidden=!result.rows.length;renderMaps();
   note('crosswalk-status',result.scope==='not_configured'?'No crosswalk configured for this study.':result.rows.length+' mappings reported · '+eligible.length+' available for local attestation.');
-  $('crosswalk-report').replaceChildren();if(result.rows.length)$('crosswalk-report').append(rawDisclosure('Inspect mapping states and evidence',result.rows));
+  $('crosswalk-report').replaceChildren();if(result.rows.length){const d=el('details');d.append(el('summary','Inspect all mapping records as JSON'));d.ontoggle=()=>{if(d.open&&!d.querySelector('pre'))d.append(el('pre',pretty(result.rows)))};$('crosswalk-report').append(d);}
   $('crosswalk-form').hidden=!eligible.length;
   if(eligible.length){opts('crosswalk-row',eligible.map(r=>[r.review_key,r.review_key]));showMapping();}
  }catch(e){if(at===epoch&&t===mappingSerial){mappingData=null;$('crosswalk-form').hidden=true;note('crosswalk-status','Mapping review unavailable: '+e.message);}}
 }
 function wire(){
+ wireTriage();
  $('crosswalk-row').addEventListener('change',showMapping);
  $('crosswalk-form').addEventListener('submit',async e=>{
   e.preventDefault();const at=epoch,go=$('crosswalk-save');
