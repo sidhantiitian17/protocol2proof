@@ -5,6 +5,7 @@ materialized usage row plus its normalized protocol obligation. Digests are iden
 not authentication. Never infer instructions from prose or execute patient actions.
 """
 from copy import deepcopy
+from datetime import date
 from math import isfinite
 from operator import eq, ge, gt, le, lt
 import re
@@ -37,7 +38,7 @@ def compile_rule(rule_record, reviewed_usage_row, *, study_id, version, build_id
     r=rule_record
     u=reviewed_usage_row
     _need(all(isinstance(x,dict) for x in (r,u,source_pin,item)))
-    _need(set(r)==FIELDS and all(_text(r[k]) for k in FIELDS-{"scope","threshold","report_id","report_ref","null_report_reason"}))
+    _need((set(r)==FIELDS or set(r)==FIELDS|{"day_window"}) and all(_text(r[k]) for k in FIELDS-{"scope","threshold","report_id","report_ref","null_report_reason"}))
     _need(all(_text(source_pin.get(k)) for k in ("id","authority","revision","sha256"))
           and re.fullmatch("[0-9a-f]{64}",source_pin["sha256"]))
     _need((r["study_id"],r["version"],r["source_revision"])==(study_id,version,source_pin["revision"]))
@@ -84,13 +85,42 @@ def compile_rule(rule_record, reviewed_usage_row, *, study_id, version, build_id
              report_ref=r["report_ref"],reviewer_role=r["reviewer_role"],scope=deepcopy(s),
              threshold=deepcopy(t),review_key=u["review_key"],review_status="local_reviewed_draft",
              clinical_signoff=False,attestation=deepcopy(a))
+    if "day_window" in r:
+        w=r["day_window"]
+        _need(_valid_day_window(w))
+        _need(all("day_window" not in src or src["day_window"]==w for src in (ob,item)))
+        row["day_window"]=deepcopy(w)
     return dict(dmp=[row],edit_checks=[dict(deepcopy(row),action="manual_review_only")] if t else [],
                 reports=[dict(deepcopy(row),label=report.get("label"))] if report else [])
+
+
+def _valid_day_window(w):
+    return (isinstance(w,dict) and set(w)=={"anchor_id","min_day","max_day"}
+            and _text(w["anchor_id"]) and type(w["min_day"]) is int and type(w["max_day"]) is int
+            and w["min_day"]<=w["max_day"])
+
+
+def _in_calendar_window(window, evidence):
+    if (not _valid_day_window(window) or not isinstance(evidence,dict)
+        or set(evidence)!={"anchor_id","anchor_date","observed_date"} or evidence["anchor_id"]!=window["anchor_id"]):
+        return False
+    days=(evidence["anchor_date"],evidence["observed_date"])
+    if not all(isinstance(d,str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",d) for d in days):
+        return False
+    try:
+        anchor,observed=map(date.fromisoformat,days)
+    except ValueError:
+        return False
+    return window["min_day"] <= (observed-anchor).days <= window["max_day"]
 
 
 def evaluate_check(check, observation):
     """Apply a compiled data-review comparator on an explicitly matching synthetic observation."""
     identity={"study_id","version","obligation_id","mapping_id"}
+    if isinstance(check,dict) and "day_window" in check:
+        if not isinstance(observation,dict) or not _in_calendar_window(check["day_window"],observation.get("time_evidence")):
+            return "not_evaluable"
+        observation={k:v for k,v in observation.items() if k!="time_evidence"}
     if not (isinstance(check,dict) and check.get("action")=="manual_review_only" and
             isinstance(observation,dict) and set(observation)==SCOPE|identity|{"value"}):
         return "not_evaluable"

@@ -3,3 +3,4 @@ uvicorn==0.52.1
 httpx==0.28.1
 openpyxl==3.1.5
 python-docx==1.2.0
+pypdf==6.21.4

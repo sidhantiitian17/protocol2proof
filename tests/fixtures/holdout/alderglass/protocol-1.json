@@ -1,0 +1,193 @@
+{
+  "study": {
+    "id": "SYNTH-ALDERGLASS",
+    "versions": [
+      {
+        "versionIdentifier": "1.0",
+        "studyIdentifiers": [
+          {
+            "text": "SYNTH-ALDERGLASS"
+          }
+        ],
+        "biomedicalConcepts": [
+          {
+            "id": "c-survey",
+            "name": "Task burden",
+            "extensionAttributes": [
+              {
+                "url": "https://nest3.0/usdm-ext/targetSdtmDomain",
+                "valueString": "QS"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/proposedTestCode",
+                "valueString": "TASKBD"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/protocolUnit",
+                "valueString": "points"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/specimen",
+                "valueString": "reported"
+              }
+            ]
+          },
+          {
+            "id": "c-assay",
+            "name": "Paper strip signal",
+            "extensionAttributes": [
+              {
+                "url": "https://nest3.0/usdm-ext/targetSdtmDomain",
+                "valueString": "LB"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/proposedTestCode",
+                "valueString": "STRPSG"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/protocolUnit",
+                "valueString": "au"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/specimen",
+                "valueString": "mock matrix"
+              }
+            ]
+          },
+          {
+            "id": "c-reserve",
+            "name": "Reserve strip signal",
+            "extensionAttributes": [
+              {
+                "url": "https://nest3.0/usdm-ext/targetSdtmDomain",
+                "valueString": "LB"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/proposedTestCode",
+                "valueString": "RSVSG"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/protocolUnit",
+                "valueString": "au"
+              },
+              {
+                "url": "https://nest3.0/usdm-ext/specimen",
+                "valueString": "mock matrix"
+              }
+            ]
+          }
+        ],
+        "conditions": [
+          {
+            "id": "repeat",
+            "text": "Only when the mock cartridge is flagged",
+            "appliesToIds": [
+              "reserve"
+            ]
+          }
+        ],
+        "studyDesigns": [
+          {
+            "id": "design",
+            "encounters": [
+              {
+                "id": "entry",
+                "label": "Orientation",
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/nominalStudyDay",
+                    "valueString": "1"
+                  }
+                ]
+              },
+              {
+                "id": "relay",
+                "label": "Remote check",
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/nominalStudyDay",
+                    "valueString": "8"
+                  }
+                ]
+              },
+              {
+                "id": "close",
+                "label": "Return",
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/nominalStudyDay",
+                    "valueString": "22"
+                  }
+                ]
+              }
+            ],
+            "activities": [
+              {
+                "id": "survey",
+                "name": "Record burden",
+                "biomedicalConceptIds": [
+                  "c-survey"
+                ],
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/dataSource",
+                    "valueString": "EDC"
+                  }
+                ]
+              },
+              {
+                "id": "assay",
+                "name": "Read mock strip",
+                "biomedicalConceptIds": [
+                  "c-assay"
+                ],
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/dataSource",
+                    "valueString": "external vendor"
+                  }
+                ]
+              },
+              {
+                "id": "reserve",
+                "name": "Repeat mock strip",
+                "biomedicalConceptIds": [
+                  "c-reserve"
+                ],
+                "extensionAttributes": [
+                  {
+                    "url": "https://nest3.0/usdm-ext/dataSource",
+                    "valueString": "external vendor"
+                  }
+                ]
+              }
+            ],
+            "scheduleTimelines": [
+              {
+                "id": "work",
+                "instances": [
+                  {
+                    "id": "slot1",
+                    "encounterId": "entry",
+                    "activityIds": [
+                      "survey",
+                      "assay"
+                    ]
+                  },
+                  {
+                    "id": "slot2",
+                    "encounterId": "relay",
+                    "activityIds": [
+                      "survey",
+                      "reserve"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -78,3 +78,23 @@ class RuleTests(unittest.TestCase):
                           {"operator":"approx","value":1},{"operator":">","value":7,"tolerance":1}):
             r,u,kw=sample();r["threshold"]=candidate
             with self.subTest(candidate=candidate),self.assertRaises(ValueError):compile_rule(r,u,**kw)
+
+    def test_explicit_calendar_day_window_requires_bound_dated_evidence(self):
+        r,u,kw=sample()
+        r["day_window"]={"anchor_id":"EVENT-A","min_day":-1,"max_day":2}
+        check=compile_rule(r,u,**kw)["edit_checks"][0]
+        obs=dict(r["scope"],study_id="EXAMPLE",version="3",obligation_id="O-1",mapping_id="M-1",value=8)
+        self.assertEqual(evaluate_check(check,obs),"not_evaluable")
+        for observed,want in (("2024-02-27","not_evaluable"),("2024-02-28","manual_review"),
+                              ("2024-03-02","manual_review"),("2024-03-03","not_evaluable"),
+                              ("2024-02-30","not_evaluable"),("20240302","not_evaluable")):
+            when=dict(anchor_id="EVENT-A",anchor_date="2024-02-29",observed_date=observed)
+            self.assertEqual(evaluate_check(check,dict(obs,time_evidence=when)),want)
+            self.assertEqual(evaluate_check(check,dict(obs,time_evidence=when|{"anchor_id":"EVENT-B"})),"not_evaluable")
+
+    def test_malformed_calendar_window_is_not_interpreted_as_no_limit(self):
+        for window in (None,{"anchor_id":"A","min_day":3,"max_day":2},
+                       {"anchor_id":"A","min_day":True,"max_day":2},{"min_day":0,"max_day":2},
+                       {"anchor_id":"A","min_day":0,"max_day":2,"unit":"months"}):
+            r,u,kw=sample();r["day_window"]=window
+            with self.subTest(window=window),self.assertRaises(ValueError): compile_rule(r,u,**kw)

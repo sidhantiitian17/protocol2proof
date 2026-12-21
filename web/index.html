@@ -22,6 +22,27 @@
 <p class="hint">See what each owner needs to supply for this study version. Counts are protocol occurrences, not clinically verified mappings.</p>
 <button class="secondary" type="button" id="gap-load" disabled>Review evidence gaps</button> <a id="gap-download" download="private-evidence-gaps.json" hidden>Save private JSON</a>
 <p id="gap-status" role="status" class="mini"></p><div id="gap-output"></div></details>
+<details id="engineering-desk" class="work-panel">
+<summary><strong>Local engineering desk</strong> · Source intake, task views and evidence checks</summary>
+<p class="hint">Read-only tools for this device. Independent clinical review is still required; none of these actions approves a mapping.</p>
+<div class="filters"><div><label for="engineering-persona">Whose task list?</label>
+<select id="engineering-persona"><option value="clinical-data-manager">Clinical Data Manager</option><option value="clinical-medical-experts">Clinical &amp; Medical Experts</option><option value="central-monitor">Central Monitor</option><option value="statistician">Statistician</option><option value="trial-leads">Trial Leads</option></select>
+<button id="engineering-tasks" type="button" class="secondary">Inspect task view</button></div>
+<div><label for="engineering-question">Question for this study version</label><input id="engineering-question" maxlength="250" placeholder="What is collected at Intake?">
+<button id="engineering-ask" type="button" class="secondary">Find cited answer</button></div></div>
+<p class="hint">Ask what is collected at a named visit, when a named concept is collected, which draft forms are linked to a visit, or which draft outputs depend on an obligation ID. Unsupported questions return no answer.</p>
+<button id="engineering-lineage" type="button" class="secondary">Trace source → obligation → output</button>
+<button id="engineering-dmp" type="button" class="secondary" disabled>Run fictional DMP cases</button>
+<p class="hint">DMP cases belong to Lantern Workbook v1 only. An unreviewed rule reports “not evaluable,” never a pass.</p>
+<div class="work-panel" id="engineering-deliveries" hidden><h3>Fictional sponsor delivery examples</h3>
+<p class="hint">Fixed Lantern Workbook tutorial with simulated authoring, not an export of your session. No actual sponsor approval is represented. The Define XML draft has local graph checks; XSD validation is not run by this download.</p>
+<a href="/api/demo/sponsor-delivery/sponsor" download="synthetic-sponsor-demo.zip">Download fictional sponsor workbook bundle (.zip)</a> ·
+<a href="/api/demo/sponsor-delivery/define" download="synthetic-define-demo.zip">Download fictional Define XML bundle (.zip)</a></div>
+<div class="work-panel"><label for="engineering-file">Read a local narrative (.txt, .docx, .pdf; 8 MiB maximum)</label>
+<input type="file" id="engineering-file" accept=".txt,.docx,.pdf"><button type="button" class="secondary" id="engineering-read">Inspect document candidates</button>
+<p class="hint">Bytes go only to the loopback process on this device. No file is saved or added to the selected study. Unsupported pages and clauses are marked for manual review.</p></div>
+<p id="engineering-status" role="status" aria-live="polite" class="mini"></p><div id="engineering-output"></div>
+</details>
 <section class="spread" aria-label="Evidence workspace"><div class="index">
 <div class="sectionline"><span class="indexno">01</span><h2>Protocol index</h2></div>
 <p class="hint">Select an obligation to read its source and review state.</p>

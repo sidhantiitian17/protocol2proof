@@ -1,4 +1,4 @@
-"""Read-only local demo HTTP API; no uploads, default external docs, or outbound calls."""
+"""Local study workbench; transient loopback narrative reads, no external docs or outbound calls."""
 import json
 import os
 from threading import Lock
@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js"}
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
@@ -285,6 +285,11 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     @app.get("/api/demo")
     def demo(version: Annotated[int, Query(ge=1, le=2)] = 1):
         return compiler(version)
+
+    from .local_engineering import attach_local_engineering
+    attach_local_engineering(app, catalog, workflow)
+    from .delivery_download import router as sponsor_demo_router
+    app.include_router(sponsor_demo_router())
 
     def asset(name):
         path = root / name

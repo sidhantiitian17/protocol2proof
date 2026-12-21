@@ -85,8 +85,7 @@ information in review rationale.
   `{"confirm": true}`, separately evaluates previous human decisions for carry
   to the immediately following version. Stale decisions need fresh review.
 
-The single-user server is designed for **localhost** only, with no upload
-endpoint, external calls or hosted storage. It is not an authenticated service,
+The single-user server is designed for **localhost** only, with no external calls or hosted storage. The optional Local engineering desk sends bounded narrative bytes to this same-origin loopback process only; no document or derived text is persisted. It is not an authenticated service,
 GxP environment, certified standards implementation, or clinical decision system.
 
 `verification.ok` is a structural/evidence check over the generated families
@@ -120,7 +119,7 @@ source-ID object with independently chosen `kind`, `authority`, `revision`,
 `sha256`, `synthetic` boolean and `data_utf8` (exact UTF-8 source document as a JSON
 string). Exactly five bounded sources are required. The operator is responsible
 for the provenance of those trust anchors and any applicable licenses.
-Do not commit private package/registry files. There is no HTTP upload.
+Do not commit private package/registry files. There is no package or registry HTTP upload.
 
 `POST /api/crosswalk-review` takes explicit boolean `attest`, `build_id`,
 `review_key`, `reviewer`, and `reason`. Only a checked chain without a conflicting
@@ -163,3 +162,21 @@ selected component's registered scope. The checked row retains this condition.
 Other fields, compound expressions, unknown qualifiers or malformed inputs
 stay unresolved and cannot receive a local attestation. This is a small
 deterministic subset, not a general SDTM expression language or validation.
+
+### Local engineering desk
+
+On the **Local engineering desk**, choose a perspective or ask a supported study
+question. Every result is read-only. Answers bind to the selected protocol
+digest; lineage displays actual draft dependencies, not validated sponsor mappings.
+Personas change task emphasis, not permissions. For a report choose **Lantern
+Workbook → version 1**, then **Run fictional DMP cases**. All five cases remain
+visible even without independent reviewer attestations. No data or decisions
+are fabricated to make them pass.
+
+Optional narrative reading is direct same-origin, loopback-peer only, raw
+TXT/PDF/DOCX (8 MiB, no multipart, proxy or encoded body). Browser and Python
+process handle the bytes in memory; no application-level document store or
+outbound service. Do not deploy this local process behind a proxy or enable
+body logging. To preview a single pending obligation, select the exact source units and text for study ID, version, activity, concept and visit. The parser rechecks the source digest and quoted spans. Ambiguous or unsupported scope produces no compiled study. The preview is never a new registered study; the CLI also accepts author-supplied selection files. The separate shared HTTPS application has none of these local routes.
+
+The same Lantern Workbook panel offers two fixed fictional ZIP downloads: a sponsor workbook package and a Define XML draft. Both use simulated authoring in an isolated read-only tutorial; neither exports the selected user’s data or claims sponsor approval. The XML download is graph-checked only, without an XSD verdict.

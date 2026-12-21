@@ -14,3 +14,9 @@
 .field-review{border-inline-start:3px solid currentColor;padding:.75rem 1rem;margin-block:1rem;overflow-wrap:anywhere}
 .field-review small{display:block;margin-block:.25rem .5rem}
 .target-evidence{border-top:1px solid currentColor;padding-top:.5rem;margin-top:1rem}
+.lineage-columns {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;}
+.lineage-columns > div {min-width:0;border-top:2px solid #173e67;padding:.4rem 0;}
+.lineage-columns ul {list-style:none;padding-left:0;} .lineage-columns button {max-width:100%;word-break:break-word;text-align:left;}
+.lineage-columns button[aria-pressed="true"] {border-left:4px solid #076260;font-weight:700;}
+#engineering-output pre {max-height:22rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;}
+@media(max-width:680px){.lineage-columns{grid-template-columns:1fr;}}

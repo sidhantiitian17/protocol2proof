@@ -15,3 +15,9 @@ Development uses isolated branches and test-first changes. Only original source 
 | [CDISC Data Definition Engine](https://github.com/cdisc-org/data-definition-engine) / [360i](https://github.com/cdisc-org/360i) | Architectural prior art for metadata-driven CRFs and Define-XML. This is not a claim that DDE executed or endorsed this prototype. |
 
 [Source versions, changes and use limits](docs/public-metadata-sources.md). Public standards checks are not expert-reviewed evidence that a mapping applies to a given study. No patient records or raw third-party datasets are included.
+
+## Prototype readiness and limitations
+
+**Independent clinical expert review is still pending.** All included examples are synthetic, and local participant materials remain excluded from the repository. This is a reviewable study-development prototype, **not for clinical or regulatory use**. Clinical applicability, sponsor-specific crosswalks and final standards acceptance require independently sourced evidence and qualified human review. A successful test or schema check is not clinical approval.
+
+See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.

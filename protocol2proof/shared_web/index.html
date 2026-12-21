@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protocol2Proof · Review workspace</title><link rel="stylesheet" href="/shared.css"><script defer src="/shared.js"></script></head>
+<body><main><header><p>Protocol2Proof / study operations</p><h1>Review workspace</h1><p>Review fictional study specifications. Decisions are draft records, not clinical sign-off.</p></header>
+<form id="login"><h2>Sign in</h2><label>Account <input id="user" required autocomplete="username" maxlength="48"></label>
+<label>Enrollment key <input type="password" id="key" required autocomplete="current-password"></label><button>Open workspace</button></form>
+<section id="desk" hidden><div class="bar"><strong id="who"></strong><button id="logout">Sign out</button></div>
+<label>Study and version <select id="study"></select></label><p><a id="export">Download draft workbook</a></p>
+<details><summary>Study evidence and amendments</summary>
+<p><a id="trace" target="_blank" rel="noopener">Open exact-cell evidence</a> · <a id="crosswalk" target="_blank" rel="noopener">Inspect crosswalk</a></p>
+<label>Compare with <select id="compare-study"></select></label><a id="compare" target="_blank" rel="noopener">Inspect version comparison</a></details>
+<h2>Read the study</h2><label>Task perspective <select id="persona">
+<option value="clinical-data-manager">Clinical data manager</option><option value="clinical-medical-experts">Clinical &amp; medical experts</option><option value="central-monitor">Central monitor</option><option value="statistician">Statistician</option><option value="trial-leads">Trial leads</option></select></label>
+<button type="button" id="show-tasks">Show task cards</button><section id="task-list" aria-live="polite"></section><p><a id="persona-view" target="_blank" rel="noopener">Open task perspective</a> · <a id="lineage" target="_blank" rel="noopener">Open artifact lineage</a></p>
+<form id="question"><label>Question about this study <input required id="query" maxlength="500" placeholder="What is collected at Intake?"></label><button>Find cited answer</button></form><pre id="answer" hidden></pre>
+<h2>Study review queue</h2><label>Artifact row <select id="row"></select></label><pre id="evidence"></pre>
+<button type="button" id="show-lineage">Trace selected draft row</button><section id="chain" aria-live="polite"></section><p><a id="source" target="_blank" rel="noopener" hidden>Open first cited source field</a></p>
+<form id="decision" hidden><label>Decision <select id="action"><option value="accept">Accept as draft</option><option value="reject">Reject</option></select></label>
+<label>Review rationale <textarea id="reason" required maxlength="2048"></textarea></label><button>Record decision</button></form>
+<h2>Decision history</h2><ol id="history"></ol></section><p role="status" aria-live="polite" id="status"></p></main></body></html>

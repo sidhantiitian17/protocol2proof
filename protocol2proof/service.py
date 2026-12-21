@@ -262,9 +262,14 @@ class StudyCatalog:
         out["readiness"] = _draft_readiness(out)
         return out
 
-    def view(self,study,version):
+    def current_view(self,study,version):
+        """Only the selected version; do not compile or compare previous sources."""
         self._unchanged()
-        out=self._compiled(study,version)
+        return self._compiled(study,version)
+
+    def view(self,study,version,*,include_previous=True):
+        out=self.current_view(study,version)
+        if not include_previous: return out
         versions=next(s["versions"] for s in self.list()["studies"] if s["id"]==study)
         i=versions.index(version)
         if not i: return out

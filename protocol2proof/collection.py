@@ -122,6 +122,27 @@ def _match(ob, items):
     return "New", None, [], "No compatible item in supplied collection library; draft only"
 
 
+def _new_library_proposal(ob, row):
+    # A protocol concept property belongs to the *concept*, not automatically to this
+    # proposed field. Preserve its literal type/citation as a review candidate only.
+    props=[]
+    for p in ob.get("concept_properties") or []:
+        if not isinstance(p,dict) or not _evidence(p):continue
+        props.append({key:p.get(key) for key in ("id","name","label","datatype","required","enabled",
+                                                   "code","response_codes","evidence")})
+    forms={"FormOID":row["form_oid"],"FormName":ob.get("activity_name") or ob.get("concept"),
+           "Description":None,"Primary SDTM Domain":None,"IsLog":None,"LibraryLevel":"Study"}
+    fields={"FormOID":row["form_oid"],"FieldOID":row["field_oid"],"Short Question Text":None,
+            "Question Text":None,"Data Type":None,"Codelist/Unit":None,"CDASH Variable":None,
+            "SDTM Target Domain":None,"SDTM Target Variable":None,"LibraryLevel":"Study"}
+    return {"schema":"p2p.new-library-proposal.v1","forms":forms,"fields":fields,
+            "source_ids":{"obligation_id":ob["id"],"activity_id":ob.get("activity_id"),"concept_id":ob.get("concept_id")},
+            "source_evidence":_evidence(ob),"property_evidence":props,
+            "missing_field_metadata":[k for k,v in fields.items() if v is None],
+            "ready_for_library_import":False,"review_state":"pending",
+            "identity_basis":"Local proposal IDs; proposed form name copied from source. Not sponsor-issued."}
+
+
 def _mapping(study, ob, items, partial=False):
     classification, item, candidates, reason = _match(ob, items)
     if excluded_activity(ob):
@@ -141,6 +162,8 @@ def _mapping(study, ob, items, partial=False):
         shared["form_oid"] = _id("draft-form", study, ob.get("domain"), ob.get("concept"))
         shared["field_oid"] = _id("draft-field", study, ob.get("concept"), ob.get("specimen"),
                                   ob.get("unit"), ob.get("test_code"))
+        shared["library_level"]="Study"
+        shared["new_library_proposal"]=_new_library_proposal(ob, shared)
     shared.update({key: ob.get(key) for key in ("source", "activity_id", "concept_id",
                   "encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")})
     # Ordinal compatibility rank, not calibrated confidence; never an approval signal.
