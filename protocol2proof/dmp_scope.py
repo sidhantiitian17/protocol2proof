@@ -13,6 +13,33 @@ def _refs(values):
     return isinstance(values, list) and bool(values) and all(_text(v) for v in values)
 
 
+_LINK_METADATA = frozenset(("study_id","version","obligation_id","concept","basis","reviewer",
+                            "source_ref","item_ref","evidence","null_report_reason"))
+_TEXT_AXES = frozenset(("activity_id","concept_id","design_id","timeline_id","instance_id","encounter_id",
+                        "visit_label","condition","unit","specimen","domain","source","test_code","route"))
+
+
+def _link_scope_matches(link,ob):
+    """Only explicitly understood restriction keys may accompany a typed decision.
+
+    A blank asserted qualifier is not an unrestricted applicability decision.
+    """
+    for k in link.keys()-_LINK_METADATA:
+        value=link[k]
+        if k in _TEXT_AXES:
+            if not _text(value) or value != ob.get(k):
+                return False
+        elif k=="target_day":
+            if type(value) is not int or type(ob.get(k)) is not int or value != ob[k]:
+                return False
+        elif k=="encounter_ids":
+            if not _refs(value) or len(set(value))!=len(value) or ob.get("encounter_id") not in value:
+                return False
+        else:
+            return False
+    return True
+
+
 def resolve_link(item, ob, study_id, version):
     """Return the single attributable decision for this exact study/version/obligation."""
     links = item.get("applicability_links")
@@ -23,7 +50,7 @@ def resolve_link(item, ob, study_id, version):
     if len(relevant) != 1:
         return None
     link = relevant[0]
-    if (not _text(ob.get("concept")) or link.get("concept") != ob["concept"] or
+    if (not _link_scope_matches(link,ob) or not _text(ob.get("concept")) or link.get("concept") != ob["concept"] or
         (item.get("concept") and item.get("concept") != ob["concept"]) or
         not _refs(ob.get("evidence")) or link.get("source_ref") not in ob["evidence"] or
         not _refs(item.get("evidence")) or link.get("item_ref") not in item["evidence"] or

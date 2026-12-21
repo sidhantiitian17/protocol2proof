@@ -1,5 +1,5 @@
 import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
-import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,warningSummary,reviewReadiness} from './logic.js';
+import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,scopeCard,warningSummary,reviewReadiness} from './logic.js';
 const $=id=>document.getElementById(id);
 const make=(tag,value,cls)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;if(cls)n.className=cls;return n};
 let data=null,selected=null,family='ecrf',seq=0;
@@ -10,6 +10,23 @@ function meta(fields){const dl=make('dl',undefined,'meta');for(const [k,v] of fi
 function openDetail(row,kind,focus){
  selected={row,kind};const panel=$('detail');panel.replaceChildren(make('p',kind,'eyebrow'),make('h3',titleOf(row)));
  panel.append(meta([['Record ID',row.id],['Classification',row.classification],['Review state',stateOf(row)],['Obligations',row.obligation_ids]]));
+ if(kind==='Protocol obligation' && activeScope && data){
+  const identity=selected,serial=seq,hash=data.source_binding?.protocol_sha256;
+  const box=make('section'), action=make('button','Inspect occurrence scope','secondary');action.type='button';
+  const result=make('div');result.setAttribute('aria-live','polite');box.append(action,result);panel.append(box);
+  action.onclick=async()=>{action.disabled=true;result.textContent='Checking protocol links…';
+   try{const res=await fetch(endpoint('occurrence-scope',activeScope.study,activeScope.version,{obligation_id:row.id}));
+    if(!res.ok)throw Error('Scope unavailable');const packet=await res.json();
+    if(identity!==selected||serial!==seq)return;const f=scopeCard(packet,row.id,hash),unknown='Not established';
+    result.replaceChildren(meta([['Visit',f.encounter_id??unknown],['Epoch',f.epoch_id??unknown],['Linked condition',f.condition_id??unknown],
+      ['Arm / cohort / patient population',unknown]]));
+    result.append(make('p','Protocol scheduling evidence only. A linked condition is not proof of patient eligibility or sponsor form usage.','mini'));
+    if(packet.row.unresolved_scope?.length)result.append(make('p','Unresolved qualifiers: do not use these facts to establish applicability.','mini'));
+    for(const key of Object.keys(f)){if(!f[key])continue;for(const ptr of packet.row.facts[key].pointers){const x=make('div',ptr,'evidence');sourceAction(x,ptr);result.append(x);}}
+   }catch{if(identity===selected&&serial===seq)result.textContent='Scope unavailable for this source. No applicability inferred.';}
+   finally{action.disabled=false;}
+  };
+ }
  const context=['visit_label','source','route','target_day','condition','reason','review_reason'].filter(k=>actual(row[k]));
  if(context.length)panel.append(make('h4','Review context'),meta(context.map(k=>[k,row[k]])));
  panel.append(make('h4','Source evidence'));const evidence=evidenceFor(row);

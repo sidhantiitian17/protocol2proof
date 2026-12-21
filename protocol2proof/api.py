@@ -130,6 +130,15 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         headers={"Content-Disposition":'attachment; filename="private-candidate-matrix.json"'} if download else {}
         return JSONResponse(data,headers=headers)
 
+    @app.get("/api/occurrence-scope")
+    def occurrence_scope(obligation_id:Annotated[str,Query(min_length=1,max_length=256)],
+                         study:str="lantern",version:str="1"):
+        graph=catalog.occurrence_graph(study,version)
+        row=graph["occurrences"].get(obligation_id)
+        if row is None: raise HTTPException(404,"Unknown study occurrence")
+        return {key:value for key,value in graph.items() if key!="occurrences"} | {
+            "row":row,"review_only":True,"clinical_signoff":False,"sponsor_form_usage":False}
+
     @app.get("/api/field-review-queue")
     def field_review_queue(study:str="lantern",version:str="1",offset:Annotated[int,Query(ge=0)]=0,
                            limit:Annotated[int,Query(ge=1,le=100)]=50):
@@ -162,10 +171,14 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         return workflow().crosswalk_view(catalog.crosswalk(study,version))
 
     @app.get("/api/sponsor-usage-template")
-    def sponsor_usage_template(study:str="lantern",version:str="1"):
+    def sponsor_usage_template(study:str="lantern",version:str="1",build_id:str|None=None):
         from .sponsor_usage import anchor
+        if build_id is not None and (not build_id or build_id!=catalog.crosswalk(study,version).get("build_id")):
+            from .workflow import WorkflowError
+            raise WorkflowError("STALE_BUILD")
         build=catalog.build(study,version); ledger=build["ledger"]
         return {"study_id":ledger["study_id"],"version":ledger["version"],
+                "build_id":build_id,"clinical_signoff":False,"draft_only":True,
                 "rows":[{"obligation_id":ob["id"],"usage":{"anchor":anchor(ob),"scheduled":None,"log":None}}
                         for ob in ledger["obligations"]]}
 
@@ -173,6 +186,13 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def sponsor_draft(build_id:str,study:str="lantern",version:str="1"):
         from .sponsor_usage import materialize
         return materialize(workflow().crosswalk_view(catalog.crosswalk(study,version)),build_id)
+
+    @app.get("/api/sponsor-draft.xlsx")
+    def sponsor_workbook(build_id:str,study:str="lantern",version:str="1"):
+        from .sponsor_workbook import workbook
+        return Response(workbook(sponsor_draft(build_id,study,version)),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition":'attachment; filename="local-reviewed-draft.xlsx"'})
 
     @app.post("/api/crosswalk-review")
     async def crosswalk_review(request:Request,study:str="lantern",version:str="1"):

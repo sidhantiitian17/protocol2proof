@@ -33,11 +33,11 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','candidate-matrix','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence']);
+const localRoutes=new Set(['study','question','queue','export','candidate-matrix','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence','occurrence-scope','sponsor-usage-template','sponsor-draft.xlsx']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
- for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid','download'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid','download','build_id','obligation_id'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
 // A local draft choice can never substitute for the server's current evidence check.
@@ -195,4 +195,16 @@ export function matrixPreview(data){
    !r.witnesses.every(w=>w?.activity_id&&w.identity_basis&&w.usage_basis&&Array.isArray(w.evidence)&&w.evidence.length))throw Error('Unsupported or unevidenced candidate.');
  }
  return data.rows;
+}
+
+export function scopeCard(packet,id,protocolHash){
+ if(!/^[a-f0-9]{64}$/.test(protocolHash??'')||packet?.protocol_sha256!==protocolHash||packet?.row?.id!==id||
+    packet.review_only!==true||packet.clinical_signoff!==false||packet.sponsor_form_usage!==false)throw Error('Scope does not match the selected source.');
+ const facts=packet.row.facts??{}, out={};for(const axis of ['encounter_id','epoch_id','condition_id']){
+   const f=facts[axis];out[axis]=typeof f?.id==='string'&&f.id&&Array.isArray(f.pointers)&&f.pointers.length&&f.pointers.every(p=>typeof p==='string'&&p.startsWith('/'))?f.id:null;
+ }return out;
+}
+export function sponsorLinks(scope,id){
+ if(!scope?.study||!scope.version||!/^[a-f0-9]{64}$/.test(id??''))return null;
+ return Object.fromEntries(['sponsor-draft.xlsx','sponsor-usage-template'].map(r=>[r,endpoint(r,scope.study,scope.version,{build_id:id})]));
 }

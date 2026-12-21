@@ -145,6 +145,7 @@ def prepare_crosswalk(ledger,library):
             counts[state]+=1
             counts["rows_with_target_hints"]+=bool(any(c["targets"] for c in candidates))
             rows.append(dict(obligation_id=ob["id"],channel=channel,state=state,scope=_select(ob,SCOPE),
+                        protocol_canonical_sha256=ledger.get("protocol_canonical_sha256"),
                         obligation_sha256=_hash(ob),evidence=cited,candidate_count=len(candidates),
                         candidates=candidates[:5],missing=missing,
                         property_field_candidates=property_fields(ob,library,fields) if channel=="EDC" else []))
@@ -241,6 +242,7 @@ def draft_request(dossier,obligation_id,channel,*,candidate_sha256=None):
     return dict(schema="protocol2proof.evidence-request.v1",status="draft_evidence_request",
                 importable=False,study_id=dossier["study_id"],version=dossier["version"],
                 obligation_id=obligation_id,channel=channel,scope=row["scope"],
+                protocol_canonical_sha256=row.get("protocol_canonical_sha256"),
                 obligation_sha256=row["obligation_sha256"],protocol_evidence=row["evidence"],
                 selected_candidate={k:v for k,v in selected.items() if k!="targets"} if selected else None,
                 dictionary_hints=selected["targets"] if selected else [],missing=row["missing"],

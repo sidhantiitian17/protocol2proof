@@ -47,6 +47,7 @@ def synthetic_crosswalk():
             component.update(type="registered_assay",dta_id="SYN-DTA",vendor_code="SYN-"+suffix)
             records["vendor_registry"].append(component)
         mapping = dict(id="map-"+suffix,study_id=ledger["study_id"],version=ledger["version"],
+                       protocol_canonical_sha256=ledger["protocol_canonical_sha256"],
                        obligation_id=ob["id"],obligation_sha256=_digest(_bytes(ob)),decision_id="decision-"+suffix,approver_role="Synthetic standards lead",
                        scope=scope,channel=channel,component_id=component["id"],status="released",
                        disposition="map",standard_ref=ob["domain"],target=ob["domain"]+"."+ob["domain"]+"ORRES",
@@ -135,7 +136,7 @@ def _target_scope_supported(record, obligation, component):
                 and clause[2]==obligation.get("test_code")==component["scope"].get("test_code"))
 
 
-def _evaluate(ob, channel, pkg, docs, mappings):
+def _evaluate(ob, channel, pkg, docs, mappings, graph=None):
     refs = []
     def take(kind, rid):
         r=docs[kind].get(rid) if _text(rid) else None
@@ -154,6 +155,18 @@ def _evaluate(ob, channel, pkg, docs, mappings):
         result.update(state="ambiguous",reason="Multiple mapping decisions in the same scope")
         return result,{}
     m=take("mapping_spec",mappings[0]["id"])
+    if graph is not None:
+        occurrence=graph.get("occurrences",{}).get(ob["id"],{})
+        if (not occurrence or occurrence.get("unresolved_scope") or
+                (occurrence.get("conditions") and "condition_id" not in occurrence.get("facts",{}))):
+            result["reason"]="Unresolved protocol occurrence qualifier"
+            return result,{}
+        epoch=occurrence.get("facts",{}).get("epoch_id")
+        predicate=m.get("usage",{}).get("occurrence_scope",{}) if isinstance(m.get("usage"),dict) else {}
+        if epoch and not (isinstance(predicate,dict) and isinstance(predicate.get("equals"),dict)
+                          and predicate["equals"].get("epoch_id")==epoch["id"]):
+            result["reason"]="Explicit protocol epoch is not named by the usage source"
+            return result,{}
     if m.get("obligation_sha256")!=_digest(_bytes(ob)):
         result["reason"]="Mapping references another normalized obligation revision"
         return result,{}
@@ -161,6 +174,10 @@ def _evaluate(ob, channel, pkg, docs, mappings):
         return result,{}
     ck="form_dictionary" if channel=="EDC" else "vendor_registry"
     c=take(ck,m.get("component_id"))
+    # A normalized registration must not assert a conflicting scope elsewhere.
+    if any(record[k]!=ob.get(k) for record in (m,c) for k in SCOPE if k in record):
+        result["reason"]="Component or mapping qualifiers contradict the scoped source"
+        return result,{}
     if c.get("status")!="released" or not _same_scope(c.get("scope"),ob):
         return result,{}
     pins=pkg["standards"]
@@ -175,11 +192,15 @@ def _evaluate(ob, channel, pkg, docs, mappings):
     usage_fields=None
     if "usage" in m:
         from .sponsor_usage import valid_usage
-        if not valid_usage(m["usage"],ob):
+        if not valid_usage(m["usage"],ob,graph):
             result["reason"]="Unsupported or mismatched sponsor occurrence usage"
             return result,{}
         keys=("form_oid","field_oid","cdash_variable") if channel=="EDC" else ("dta_id","vendor_code")
         usage_fields={**deepcopy(m["usage"]),**{k:c[k] for k in keys}}
+        if "occurrence_scope" in m["usage"]:
+            facts=graph["occurrences"][ob["id"]]["facts"]
+            usage_fields["occurrence_evidence"]={axis:deepcopy(facts[axis]["pointers"])
+                for axis in m["usage"]["occurrence_scope"]["equals"]}
     if m.get("disposition")=="no_map" and _text(m.get("reason")) and m.get("target") is None and m.get("standard_ref") is None:
         result.update(state="documented_no_map",reason=m["reason"],target=None)
         if channel=="EDC" and usage_fields:
@@ -210,8 +231,50 @@ def _evaluate(ob, channel, pkg, docs, mappings):
     return result,{family:acquisition,"sdtm":mapping}
 
 
-def evaluate_crosswalk(ledger, package, trusted_sources):
+def _evaluate_set(ob, channels, pkg, docs, mappings, graph):
+    """Parallel links must be explicitly enumerated, not merely co-located.
+
+    A missing/stale member invalidates the entire set. Do not release any of
+    these additive rows into the legacy single-target generation contract.
+    """
+    from .sponsor_usage import declared_members
+    members=declared_members(mappings)
+    if members and mappings[0]["link_set"].get("mode")=="mixed_channels" and set(channels)!={"vendor","EDC"}:
+        members=None
+    if members:
+        result=[]; identities=set(); contexts=defaultdict(set)
+        for m in mappings:
+            channel=m["channel"]
+            row,_=_evaluate(ob,channel,pkg,docs,[m],graph)
+            u=row.get("usage_fields") or {}
+            natural=u.get("field_oid" if channel=="EDC" else "vendor_code")
+            key=(u.get("form_oid",u.get("dta_id")),natural,row.get("target"))
+            expected=dict(mapping_id=m["id"],component_id=row.get("component_id"),
+                          acquisition_id=natural,target=row.get("target"))
+            if (not natural or row.get("state") not in {"evidence_checked","documented_no_map"}
+                    or members[m["id"]]!=expected or (channel,key) in identities):
+                break
+            identities.add((channel,key))
+            contexts[channel].add((key[0],_digest(_bytes(m["usage"]))))
+            result.append(dict(row,link_set_id=m["link_set"]["id"],
+                               link_set_members=sorted(members)))
+        else:
+            if set(contexts)==set(channels) and all(len(v)==1 for v in contexts.values()):
+                return result
+    return [dict(_evaluate(ob,channel,pkg,docs,[],graph)[0],state="ambiguous",
+              reason="Incomplete, contradictory or unsupported declared field set",
+              evidence=["crosswalk:"+pkg["sources"]["mapping_spec"]["sha256"]+"#"+quote(m["id"],safe="") for m in mappings])
+            for channel in channels]
+
+
+def evaluate_crosswalk(ledger, package, trusted_sources, *, occurrence_graph=None):
     """Validate a normalized ledger against separately operator-pinned authority records."""
+    if occurrence_graph is None and ledger.get("requires_occurrence_graph"):
+        raise ValueError("A source-derived occurrence graph is required for qualified records")
+    if occurrence_graph is not None and (not isinstance(occurrence_graph,dict)
+            or occurrence_graph.get("source_sha256")!=ledger.get("protocol_canonical_sha256")
+            or any(occurrence_graph.get(k)!=ledger.get(k) for k in ("study_id","version"))):
+        raise ValueError("Occurrence graph and protocol source identity disagree")
     docs,synthetic=_registry(package,trusted_sources)
     if any(not _text(package.get(k)) or package[k]!=ledger.get(k) for k in ("study_id","version")):
         raise ValueError("Crosswalk study or version mismatch")
@@ -224,10 +287,24 @@ def evaluate_crosswalk(ledger, package, trusted_sources):
     for ob in ledger.get("obligations",[]):
         channels={"edc":["EDC"],"vendor":["vendor"],"both":["EDC","vendor"]}.get(str(ob.get("route")).casefold(),["unknown"])
         scope={k:ob.get(k) for k in SCOPE}
-        for channel in channels:
-            rr, records=_evaluate(ob,channel,package,docs,grouped.get((ob["id"],channel,_digest(_bytes(scope))),[]))
+        by_channel={c:grouped.get((ob["id"],c,_digest(_bytes(scope))),[]) for c in channels}
+        all_mappings=[m for values in by_channel.values() for m in values]
+        mixed=any(isinstance(m.get("link_set"),dict) and m["link_set"].get("mode")=="mixed_channels" for m in all_mappings)
+        groups=[(channels,all_mappings)] if mixed else [([c],ms) for c,ms in by_channel.items()]
+        for group,mappings in groups:
+            if mappings and any(not _text(ledger.get("protocol_canonical_sha256")) or
+                                m.get("protocol_canonical_sha256")!=ledger["protocol_canonical_sha256"] for m in mappings):
+                for channel in group:
+                    failed,_=_evaluate(ob,channel,package,docs,[])
+                    failed["reason"]="Missing or stale canonical protocol pin on mapping source"
+                    rows.append(failed)
+                continue
+            if any("link_set" in m for m in mappings):
+                rows.extend(_evaluate_set(ob,group,package,docs,mappings,occurrence_graph))
+                continue
+            rr,records=_evaluate(ob,group[0],package,docs,mappings,occurrence_graph)
             rows.append(rr)
-            for family, value in records.items():
+            for family,value in records.items():
                 library[family].append(value)
     counts=Counter(r["state"] for r in rows)
     return {"schema_version":SCHEMA,"study_id":ledger["study_id"],"version":ledger["version"],

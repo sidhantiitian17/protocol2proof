@@ -149,6 +149,12 @@ def exercise(page, base, folder):
     expect(page.locator("#num-f")).to_have_text("8")
     expect(page.get_by_text("Draft outputs · Human review")).to_be_visible()
 
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/occurrence-scope") as scope:
+        page.get_by_role("button",name="Inspect occurrence scope").click()
+    assert scope.value.ok
+    expect(page.locator("#detail")).to_contain_text("not proof of patient eligibility")
+    expect(page.locator("#sponsor-links")).to_be_visible()
+    assert "build_id=" in page.locator("#sponsor-intake").get_attribute("href")
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/candidate-matrix") as matrix:
         page.locator("#matrix-load").click()
     assert matrix.value.ok and matrix.value.json()["importable"] is False

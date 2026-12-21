@@ -236,11 +236,19 @@ def load_protocol(payload: dict) -> dict:
     metadata = {cid: _concept_metadata(obj, path) for cid,(obj,path) in concepts.items()}
     conditions = [(c, p, _refs(c, "appliesToIds", p))
                   for c, p in _index(version, "conditions", vp).values()]
+    from .scope_schema import unsupported_applicability
+    requires_occurrence_graph=any(c.get("contextIds") for c,_,_ in conditions)
     linked_targets = set()
     rows, warnings = [], []
     for design_id, (design, dp) in _index(version, "studyDesigns", vp).items():
         activities = _index(design, "activities", dp)
         encounters = _index(design, "encounters", dp)
+        # Bare normalized obligations are insufficient to discharge these raw
+        # occurrence qualifiers at the lower-level sponsor importer.
+        def declared(rows):
+            return any(unsupported_applicability(k) or k=="defaultConditionId" for obj,_ in rows for k in obj)
+        requires_occurrence_graph |= (declared(activities.values()) or declared(encounters.values()) or
+                any(declared(_items(tl,"instances",tp)) for tl,tp in _items(design,"scheduleTimelines",dp)))
         for timeline_id, instance_id, ip, aid, eid, enc, ep, timing in _schedule(
                 design, dp, activities, encounters, warnings):
             act, ap = activities.get(aid, ({}, None))
@@ -287,4 +295,7 @@ def load_protocol(payload: dict) -> dict:
     if not rows:
         raise ValueError(f"{vp}: no activity obligations found")
     return {"study_id": study_id, "version": str(version_id), "obligations": rows,
+            "requires_occurrence_graph":bool(requires_occurrence_graph),
+            "protocol_canonical_sha256":hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),
+                ensure_ascii=False,allow_nan=False).encode()).hexdigest(),
             "warnings": list(dict.fromkeys(warnings)), "source_coordinates": witnesses(payload,rows)}

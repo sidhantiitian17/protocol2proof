@@ -187,6 +187,7 @@ class StudyCatalog:
                     self._members[study,version]=(name,doc if counts[doc] else None)
             if not self._members: raise ValueError("No allowlisted participant study protocols found")
         # Per-catalog caches: bounded cardinality, no persistence or shared private study state.
+        self._occurrence_graph=lru_cache(maxsize=12)(self._read_occurrence_graph)
         self._inputs=lru_cache(maxsize=12)(self._read_inputs)
         self._compiled=lru_cache(maxsize=12)(self._compile)
 
@@ -263,6 +264,21 @@ class StudyCatalog:
         self._unchanged()
         return _envelope(self._compiled(study,version),self._inputs(study,version)[1])
 
+    def _read_occurrence_graph(self,study,version):
+        from .occurrence_scope import build_occurrence_graph
+        payload,_,_,raw_sha=self._inputs(study,version)
+        graph=build_occurrence_graph(payload)
+        if (study,version) in self._members and (graph["study_id"],graph["version"])!=(study,version):
+            raise ValueError("Private filename does not match the study identity inside it")
+        # Keep original byte identity distinct from canonical JSON identity.
+        graph["protocol_sha256"]=raw_sha or graph["source_sha256"]
+        graph["protocol_hash_basis"]="original_bytes" if raw_sha else "canonical_synthetic_json"
+        return graph
+
+    def occurrence_graph(self,study,version):
+        self._unchanged()
+        return self._occurrence_graph(study,version)
+
     def dmp_candidates(self, study, version):
         """Catalogue reading list only: never part of the build or export."""
         from .dmp_candidates import review_candidates
@@ -285,7 +301,7 @@ class StudyCatalog:
         else:
             return {"scope":"not_configured", "counts":{}, "rows":[], "build_id":None, "blockers":[]}
         from .crosswalk import evaluate_crosswalk
-        evaluated=evaluate_crosswalk(ledger,package,registry)
+        evaluated=evaluate_crosswalk(ledger,package,registry,occurrence_graph=self.occurrence_graph(study,version))
         # Never mix acquisition candidates or status flags into generated / approved artifacts.
         public={k:v for k,v in evaluated.items() if k!="library"}
         def digest(v):

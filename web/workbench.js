@@ -1,4 +1,4 @@
-import {matrixPreview,comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
+import {sponsorLinks,matrixPreview,comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -230,7 +230,9 @@ function wireTriage(){
  };
 }
 let mappingData=null,mappingSerial=0;
+function clearSponsorLinks(){ $('sponsor-links').hidden=true;for(const k of ['sponsor-book','sponsor-intake'])$(k).removeAttribute('href');}
 function resetCrosswalk(){
+ clearSponsorLinks();
  mappingSerial++;mappingData=null;$('crosswalk-form').hidden=true;$('crosswalk-form').reset();
  for(const id of ['crosswalk-report','crosswalk-evidence','crosswalk-save-status'])$(id).replaceChildren();
  note('crosswalk-status','Loading mapping status…');
@@ -244,10 +246,11 @@ function showMapping(){
  if(row){const d=rawDisclosure('Review mapping and its source evidence',row);d.open=true;$('crosswalk-evidence').append(d);}
 }
 async function loadCrosswalk(){
- const at=epoch,t=++mappingSerial;
+ clearSponsorLinks();const at=epoch,t=++mappingSerial;
  try{
   const result=await request('crosswalk');if(at!==epoch||t!==mappingSerial)return;
   if(!Array.isArray(result.rows))throw Error('No mapping data supplied.');
+  const links=sponsorLinks(scope,result.build_id);if(links){$('sponsor-book').href=links['sponsor-draft.xlsx'];$('sponsor-intake').href=links['sponsor-usage-template'];$('sponsor-links').hidden=false;}
   mappingData=result;const eligible=result.rows.filter(canAttestCrosswalk);
   opts('map-channel',[['','All channels'],...[...new Set(result.rows.map(r=>r.channel).filter(Boolean))].sort().map(x=>[x,x])],$('map-channel').value);
   $('mapping-triage').hidden=!result.rows.length;renderMaps();
