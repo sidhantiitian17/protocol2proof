@@ -7,17 +7,19 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
+from . import dmp_metadata
+
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 SHEETS = {
-    "eCRF_Specification": {"Forms": ("FormOID", "FormName"), "Fields": ("FormOID", "FieldOID")},
+    "eCRF_Specification": {"Forms": ("FormOID", "FormName"), "Fields": ("FormOID", "FieldOID"), "Codelists": ("CodelistID","CodedValue","Decode")},
     "CDASH_Metadata": {"Form_Templates": ("Template", "CDASH Variable")},
     "Data_Transfer_Agreement": {"2_DTA_Data_Type": ("DTAID", "Source / Data Type"),
         "3_Biomedical_Concepts": ("DTAID", "ConceptID", "ConceptName", "VendorTestCode")},
     "Data_Management_Plan": {"DMP_Items": ("ItemID", "ReportID")},
     "Report_List": {"ReviewReports": ("ReportID", "Report")},
-    "SDTM_Metadata": {"Variables": ("Domain", "Variable", "Label / Description")},
+    "SDTM_Metadata": {"Variables": ("Domain", "Variable", "Label / Description"), "Codelists": ("CodelistID","Term (Submission Value)","Decoded Value")},
     "Edit_Check_Specification": {"EditChecks": ("Check ID", "Target Field", "CRF Form OID")},
 }
 PREFIXES = ("", "Library/", "Library/Library/")
@@ -94,6 +96,7 @@ def _read_workbook(raw, name, wanted, diagnostics):
                     raise ValueError(f"{name}: XML document type/entity not supported")
     wb = load_workbook(BytesIO(raw), read_only=True, data_only=True, keep_links=False)
     try:
+        digest=sha256(raw).hexdigest()
         for title, required in wanted.items():
             if title not in wb.sheetnames:
                 diagnostics.append(f"{name}: missing table {title}")
@@ -114,6 +117,13 @@ def _read_workbook(raw, name, wanted, diagnostics):
                     raw_headers={"Data Type":"data_type_raw","Codelist/Unit":"codelist_unit_raw"}
                     row["_field_metadata_evidence"]={raw_headers[h]:f"{name}#{title}!{get_column_letter(col)}{number}"
                         for col,h in enumerate(header,1) if h in raw_headers and h in row}
+                if row and title in {"Fields","Variables"}:
+                    names={"Annotation","Collection rule / note","Controlled Terminology","Where Condition",
+                           "SDTM Target Domain","SDTM Target Variable","Origin / Source / Method / Comment"}
+                    row["_source_cells"]={h:f"{name}#{title}!{get_column_letter(col)}{number}"
+                        for col,h in enumerate(header,1) if h in names and h in row}
+                if row and title in dmp_metadata.COLUMNS:
+                    row["_review_metadata"]=dmp_metadata.cited_cells(title,header,row,name,number,digest)
                 if row:
                     yield title, row, f"{name}#{title}!{number}"
     finally:
@@ -137,9 +147,22 @@ def _normalize(inputs):
     for kind, name, raw in inputs:
         out["files"][name] = sha256(raw).hexdigest()
         for title, row, ptr in _read_workbook(raw, name, SHEETS[kind], notes):
-            tables[title].append((row, ptr))
+            if title=="Codelists":
+                # Collection and SDTM may deliberately reuse incompatible list identifiers.
+                tables[(kind,title)].append((row,ptr))
+            else:
+                tables[title].append((row, ptr))
     notes.extend("Missing workbook: " + kind for kind, names in _allowed_names()
                  if not any(n in out["files"] for n in names))
+    out["terminology"]={}
+    for family,kind,code,decode in (("collection","eCRF_Specification","CodedValue","Decode"),
+                                     ("sdtm","SDTM_Metadata","Term (Submission Value)","Decoded Value")):
+        vocab={}
+        for row,ptr in tables.get((kind,"Codelists"),()):
+            list_id=row.get("CodelistID")
+            if isinstance(list_id,str) and list_id:
+                vocab.setdefault(list_id,[]).append(dict(code=row.get(code),decode=row.get(decode),evidence=[ptr]))
+        out["terminology"][family]=vocab
     forms = _index(tables["Forms"], "FormOID")
     templates = _index(tables["Form_Templates"], "Template", "CDASH Variable", "Question Text", "Field Name")
     fields = _index(tables["Fields"], "FormOID", "FieldOID")
@@ -160,6 +183,9 @@ def _normalize(inputs):
             concept=label,question=question,route="EDC",domain=dom,specimen=None,unit=None,test_code=None,
             data_type_raw=r.get("Data Type"),codelist_unit_raw=r.get("Codelist/Unit"),
             field_metadata_evidence=r.get("_field_metadata_evidence",{}),
+            acquisition_role=("derived_read_only" if str(r.get("Annotation","")).strip().casefold()=="derived; read-only on the form" else "unspecified"),
+            annotation_raw=r.get("Annotation"),collection_note_raw=r.get("Collection rule / note"),
+            source_cells=r.get("_source_cells",{}),
             form_name=f.get("FormName"),form_description=f.get("Description"),
             form_keywords=f.get("Keywords"),form_domain=f.get("Primary SDTM Domain"),
             cdash_variable=var,sdtm_target=qualified, library_level=r.get("LibraryLevel") or f.get("LibraryLevel"),
@@ -169,10 +195,11 @@ def _normalize(inputs):
         evidence=[ptr]) for r, ptr in tables["Form_Templates"]]
     for row, ptr in tables["ReviewReports"]:
         if row.get("ReportID"):
-            out["reports"].append(dict(id=row["ReportID"],label=row.get("Report"),evidence=[ptr]))
+            out["reports"].append(dict(id=row["ReportID"],label=row.get("Report"),review_metadata=row.get("_review_metadata",{}),evidence=[ptr]))
     _downstream_catalogues(tables, out)
     unjoined = sum(len(c["evidence"]) < 3 for c in out["collection"])
-    out["coverage"] = {title: len(rows) for title, rows in sorted(tables.items())}
+    coverage={(title if isinstance(title,str) else "/".join(title)):len(rows) for title,rows in tables.items()}
+    out["coverage"]=dict(sorted(coverage.items()))
     if unjoined:
         notes.append(f"{unjoined} collection rows lack a unique corroborating CDASH template.")
     notes.extend([
@@ -203,11 +230,12 @@ def _downstream_catalogues(tables, out):
         if r.get("ItemID"):
             out["dmp"].append(dict(id=r["ItemID"],report_id=r.get("ReportID"),concept=None,
                 domain=r.get("PrimaryDomain"),threshold=None,unit=None,threshold_text=r.get("Threshold/Range"),
-                review_text=r.get("Data Review Check"),evidence=[ptr]))
+                review_text=r.get("Data Review Check"),review_metadata=r.get("_review_metadata",{}),evidence=[ptr]))
     for r, ptr in tables["Variables"]:
         if r.get("Domain") and r.get("Variable"):
             out["sdtm"].append(dict(id=f"{r['Domain']}.{r['Variable']}",domain=r["Domain"],
                 variable=r["Variable"],where=r.get("Where Condition"),concept=None,label=r.get("Label / Description"),
+                terminology_raw=r.get("Controlled Terminology"),source_cells=r.get("_source_cells",{}),
                 origin_method_text=r.get("Origin / Source / Method / Comment"),approved=False,evidence=[ptr]))
     for r, ptr in tables["EditChecks"]:
         if r.get("Check ID"):

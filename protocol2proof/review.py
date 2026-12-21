@@ -81,7 +81,9 @@ def _assertion_supported(family, row, source, item):
         return (_finite_number(a) and _finite_number(b) and a == b and
                 bool(_text(item.get("unit"))) and row.get("threshold_unit")==item["unit"]==row.get("unit"))
     domain, variable = item.get("domain"), item.get("variable")
-    return (item.get("approved") is True and isinstance(domain,str) and re.fullmatch(r"[A-Z]{2}", domain)
+    from .target_conditions import target_applies
+    return (target_applies(item,source) and row.get("target_where")==item.get("where")
+            and item.get("approved") is True and isinstance(domain,str) and re.fullmatch(r"[A-Z]{2}", domain)
             and isinstance(variable,str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", variable)
             and (variable.startswith(domain) or variable in {"DOMAIN","STUDYID","USUBJID"})
             and row.get("sdtm_target") == f"{domain}.{variable}"
@@ -200,8 +202,28 @@ def _check_link_scopes(obligations, artifacts, library, issue, typed):
                     issue("CATALOG_LINK_OUT_OF_SCOPE",family,row.get("id"),oid)
 
 
+def _check_study_scopes(ledger, artifacts, library, issue):
+    """Independently look up each claimed original record. Do not trust compiler filtering."""
+    if not library: return
+    from .scope_schema import study_scope_matches
+    families=(("dmp","item_id","dmp"),("reports","report_id","reports"),
+              ("sdtm","mapping_id","sdtm"),("dta","vendor_test_id","vendor_tests"))
+    for family, key, namespace in families:
+        registry=defaultdict(list)
+        for original in library.get(namespace,[]):
+            if isinstance(original,dict) and original.get("id"):
+                registry[original["id"]].append(original)
+        for row in artifacts.get(family,[]):
+            source_id=row.get(key)
+            if not source_id: continue
+            originals=registry[source_id]
+            if len(originals)!=1 or not study_scope_matches(originals[0],ledger):
+                for oid in _ids(row): issue("CATALOG_STUDY_OUT_OF_SCOPE",family,row.get("id"),oid,field=key)
+
+
 def _projection_checks(ledger, artifacts, library, issue):
     from .provenance import scope_matches
+    from .scope_schema import study_scope_matches
     obs={o["id"]:o for o in ledger.get("obligations",[]) if o.get("id")}
     grouped = defaultdict(list)
     maps = defaultdict(set)
@@ -240,7 +262,8 @@ def _projection_checks(ledger, artifacts, library, issue):
                 maps[r["form_oid"]].add(r["field_oid"])
             if library is not None and r.get("library_id"):
                 candidates = catalog.get(r["library_id"], [])
-                if len(candidates)==1 and not scope_matches(obs.get(oid,{}),candidates[0]):
+                if len(candidates)==1 and (not scope_matches(obs.get(oid,{}),candidates[0])
+                        or not study_scope_matches(candidates[0],ledger)):
                     issue("CATALOG_SCOPE_MISMATCH",family,r.get("id"),oid)
                 fields = ("question","form_oid","field_oid","cdash_variable","sdtm_target")
                 if len(candidates)!=1 or any(r.get(k)!=candidates[0].get(k) for k in fields) or not set(candidates[0].get("evidence") or []).issubset(r.get("evidence") or []):
@@ -277,7 +300,7 @@ def _pointer_exists(document, pointer):
     return True
 
 
-def _check_citations(obligations, artifacts, library, source_payload, issue, typed):
+def _check_citations(obligations, artifacts, library, source_payload, issue, typed, ledger):
     """Validate provenance edges, not that a cited passage clinically entails a claim.
 
     Authority: the pinned input ledger (with raw JSON if supplied) and exact catalogue
@@ -313,11 +336,14 @@ def _check_citations(obligations, artifacts, library, source_payload, issue, typ
                     if not valid_paths[ref]:
                         issue("DANGLING_PROTOCOL_POINTER",oid=oid,pointer=ref)
     tables = {}
+    from .scope_schema import study_scope_matches
     forms = defaultdict(set)
     form_records = defaultdict(list)
     for table in set(CATALOG_FIELDS.values()):
         index = defaultdict(set)
         for rec in (library or {}).get(table, []):
+            if table=="collection" and not study_scope_matches(rec,ledger):
+                continue
             refs = strings(rec.get("evidence"))
             if rec.get("id"):
                 index[rec["id"]].update(refs)
@@ -380,6 +406,12 @@ def _check_citations(obligations, artifacts, library, source_payload, issue, typ
                         check(hint.get("evidence"),set(),family,rid,"candidate_forms.evidence")
                     check(hint.get("query_evidence"), local | semantic,family,rid,"candidate_forms.query_evidence")
                     check(hint.get("query_support"), semantic,family,rid,"candidate_forms.query_support")
+                    if "property_witnesses" in hint or str(hint.get("rank_basis","")).startswith("unique collection of "):
+                        from .semantic_forms import valid_witnesses
+                        obs=[obligations.get(oid,{}) for oid in _ids(row)]
+                        if len(obs)!=1 or not valid_witnesses(hint,obs[0],form_records):
+                            issue("INVALID_TYPED_FORM_WITNESS",family,rid)
+
                 if row.get("proposal_only"):
                     local = local | semantic
             elif family=="dta":
@@ -412,10 +444,18 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None, *, source
             issue("INVALID_OBLIGATION_ID", oid=oid)
             continue
         obligations[oid] = ob
+    timing_counts = None
     if source_payload is not None:
+        from .timing_witness import raw_index,compare
+        timing_index=raw_index(source_payload)
+        timing_counts={"verified":0,"partial":0,"not_evaluated":0}
         from .provenance import owner_issues, value_issues
         cache={}
         for oid,ob in obligations.items():
+            status,ref,errors=compare(timing_index,ob)
+            timing_counts[status]=timing_counts.get(status,0)+1
+            for field in errors:
+                issue("SOURCE_VALUE_MISMATCH",oid=oid,pointer=ref,field=field)
             for ref,field in value_issues(ob,source_payload):
                 issue("SOURCE_VALUE_MISMATCH",oid=oid,pointer=ref,field=field)
             for ref in owner_issues(ob,source_payload,ledger.get("source_coordinates",{}),cache):
@@ -466,8 +506,9 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None, *, source
                             issue("SEMANTIC_MISMATCH", family, rid, oid, field="inclusive_day_bounds")
                 if family == "collation" and "visits" in row:
                     _verify_slot(ob, row, issue)
+    _check_study_scopes(ledger, artifacts, library, issue)
     typed = _typed_dmp_bindings(ledger, obligations, artifacts, library, issue)
-    _check_citations(obligations, artifacts, library, source_payload, issue, typed)
+    _check_citations(obligations, artifacts, library, source_payload, issue, typed, ledger)
     _check_link_scopes(obligations, artifacts, library, issue, typed)
     _check_assertions(obligations, artifacts, library, issue, typed)
     _projection_checks(ledger, artifacts, library, issue)
@@ -485,7 +526,7 @@ def verify(ledger: dict, artifacts: dict, library: dict | None = None, *, source
         expected = expected | {"edit_checks","dmp","sdtm"}
         for family in sorted(expected - covered[oid]):
             issue("MISSING_ARTIFACT", family, oid=oid)
-    return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True}
+    return {"ok": not issues, "issues": issues, "counts": counts, "draft_only": True, "source_timing":timing_counts}
 
 
 SLOT_FIELDS = ("encounter_id", "visit_label", "target_day", "window_before", "window_after", "condition")

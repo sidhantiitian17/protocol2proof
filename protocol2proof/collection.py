@@ -3,6 +3,8 @@
 import re
 from .candidates import (make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions,
                          sourced_aliases, property_signatures, typed_form_support, grounded_text_hint)
+from .semantic_forms import direct_title, fingerprint
+from .scope_schema import study_scope_matches
 from functools import lru_cache
 from hashlib import sha256
 from json import dumps
@@ -68,6 +70,9 @@ def _match(ob, items):
     matches, incomplete, conflicts = [], [], []
     for item in items:
         if _code(item.get("concept")) != concept:
+            continue
+        if item.get("acquisition_role")=="derived_read_only":
+            incomplete.append(str(item.get("id") or "(unnamed)"))
             continue
         if not _within_scope(item,ob):
             incomplete.append(str(item.get("id") or "(unnamed)"))
@@ -160,7 +165,7 @@ def _words(value):
 
 
 def _compatible_proposal(ob, c):
-    if not _within_scope(c,ob):
+    if c.get("acquisition_role")=="derived_read_only" or not _within_scope(c,ob):
         return False
     if (_label(c.get("route")) not in {"edc", "both"} or not c.get("form_oid")
             or not c.get("form_name") or not _evidence(c)):
@@ -187,18 +192,25 @@ def _form_proposals(ob, items, index):
     if (not direct and not ob.get("description_evidence")) or not _evidence(ob) or excluded_activity(ob):
         return [], None
     by_form, explicit, typed, grounded = {}, {}, {}, {}
+    titles={}
+    eligible=[]
     aliases = sourced_aliases(ob)
     properties = property_signatures(ob,_words)
     expanded = direct.union(*(_words(a["label"]) for a in aliases))
     for c in items:
         if not _compatible_proposal(ob, c):
             continue
+        eligible.append(c)
         name = _words(c["form_name"])
         support_hint=grounded_text_hint(ob,c,_words)
         if support_hint:
             h=dict(support_hint,form_name=c["form_name"],form_oid=c["form_oid"],evidence=_evidence(c))
             grounded.setdefault(c["form_oid"],[]).append(h)
         literal_reason = explicit_form_reason(ob, c, name)
+        if not literal_reason and re.fullmatch(r"[\w\s-]+", c["form_name"]) and direct_title(ob,c) and len(name)>=2:
+            titles.setdefault(c["form_oid"],dict(form_oid=c["form_oid"],form_name=c["form_name"],
+                rank_basis="complete multiword catalogue title after inflection or trailing review label",
+                shared_terms=sorted(name),evidence=_evidence(c)))
         typed_reason, support = typed_form_support(ob,c,_words,aliases,properties)
         if typed_reason and typed_reason.startswith("literal"):
             literal_reason = typed_reason
@@ -255,16 +267,31 @@ def _form_proposals(ob, items, index):
                for oid,hs in sorted(grounded.items()) if oid not in occupied]
     remaining.sort(key=lambda h:(-len(h["shared_terms"]),h["form_oid"]))
     queue.extend(remaining[:3-len(queue)])
+    structural,_=fingerprint(ob,eligible)
+    def reviewer_queue(existing, assigned=None):
+        # New form-identity witnesses cannot establish *where* a form is used.
+        # Preserve the existing assignment/evidence pair when the old matcher
+        # independently supports one. Otherwise expose witnesses only in review.
+        supplemental=([structural] if structural else [])+[titles[k] for k in sorted(titles)]
+        if not supplemental or alternatives_in_scope(ob):
+            return existing[:3]
+        result=existing[:1] if assigned is not None else []
+        for h in supplemental+existing:
+            if not any(x["form_oid"]==h["form_oid"] for x in result):
+                result.append(h)
+        return result[:3]
     if explicit:
         # Multiple literal identities are a review conflict, not a sorted-OID tie-break.
         top = [dict(form_oid=oid,form_name=c["form_name"],rank_basis=reason,
                     shared_terms=sorted(direct & (_words(c["form_name"]) | _words(c.get("form_keywords")))),
                     evidence=_evidence(c),query_support=refs) for oid,(c,reason,refs) in sorted(explicit.items())]
-        return (top + [h for h in queue if h["form_oid"] not in explicit])[:3], (next(iter(explicit.values()))[0] if len(explicit)==1 and not alternatives_in_scope(ob) else None)
+        chosen=next(iter(explicit.values()))[0] if len(explicit)==1 and not alternatives_in_scope(ob) else None
+        return reviewer_queue(top + [h for h in queue if h["form_oid"] not in explicit],chosen),chosen
     if not alternatives_in_scope(ob) and hints and hints[0]["lexical_score"] >= 0.55 and (len(hints)==1 or
             hints[0]["lexical_score"] - hints[1]["lexical_score"] >= 0.08):
-        return queue, ranked[0][1][1]
-    return queue, None
+        chosen=ranked[0][1][1]
+        return reviewer_queue(queue,chosen),chosen
+    return reviewer_queue(queue),None
 
 
 def _collate(study, form_oid, assignments):
@@ -308,7 +335,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
     """Match once, then project the shared map into eCRF, CDASH and form collation."""
     out = {"ecrf": [], "cdash": [], "collation": [], "warnings": []}
     study = ledger.get("study_id")
-    items = library.get("collection") or []
+    items = [r for r in library.get("collection") or [] if study_scope_matches(r,ledger)]
     form_rows, hint_cache = {}, {}
     scoped_items = any("crosswalk_obligation_id" in c or "encounter_ids" in c or
                        any(c.get(k) is not None for k in _SCALARS) for c in items)

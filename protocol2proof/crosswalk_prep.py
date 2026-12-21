@@ -5,6 +5,8 @@ import json
 import re
 
 from .crosswalk import SCOPE
+from .scope_schema import supported_scope_keys, study_scope_matches
+from .provenance import scope_matches
 from .candidates import excluded_activity, alternatives_in_scope
 
 def _hash(obj):
@@ -35,7 +37,7 @@ def _select(row,keys):
 _SCOPE = ("unit","specimen","domain","test_code","encounter_id","condition","target_day",
           "activity_id","concept_id","design_id","timeline_id","instance_id","visit_label")
 def _compatible(ob,r):
-    if r.get("crosswalk_obligation_id") not in (None,ob["id"]): return False
+    if not supported_scope_keys(r) or not scope_matches(ob,r): return False
     for k in _SCOPE:
         val=r.get(k)
         if val is not None and ob.get(k) is not None and val!=ob[k]: return False
@@ -48,11 +50,12 @@ def _where_matches(r,ob):
     return isinstance(d,str) and isinstance(c,str) and re.fullmatch(
         r'\s*'+re.escape(d)+r'TESTCD\s+(?:EQ|=)\s+"'+re.escape(c)+r'"\s*',str(r.get("where") or "")) is not None
 
-def _indexes(lib):
+def _indexes(lib,ledger):
     """Index once per study, keep separate typed source families."""
     indexes={key:defaultdict(list) for key in ("EDC","vendor","vendor_code","target","domain")}
     for channel,family in (("EDC","collection"),("vendor","vendor_tests")):
         for r in lib.get(family,()):
+            if not study_scope_matches(r,ledger): continue
             if channel=="EDC" and not all(r.get(k) for k in ("form_oid","field_oid")): continue
             if channel=="vendor" and not all(r.get(k) for k in ("dta_id","vendor_code")): continue
             if not r.get("id"): continue
@@ -60,6 +63,7 @@ def _indexes(lib):
             if _meaningful(name): indexes[channel][name].append(r)
             if channel=="vendor" and _meaningful(r.get("test_code")): indexes["vendor_code"][r["test_code"]].append(r)
     for r in lib.get("sdtm",()):
+        if not study_scope_matches(r,ledger): continue
         if r.get("domain") and r.get("variable"):
             indexes["target"][(r["domain"],r["variable"])].append(r)
             indexes["domain"][r["domain"]].append(r)
@@ -95,6 +99,7 @@ def _components(channel,ob,idx,files):
     for r in pool.values():
         evidence=_refs(r,files)
         if not evidence or not _compatible(ob,r): continue
+        if channel=="EDC" and r.get("acquisition_role")=="derived_read_only": continue
         if r.get("domain") and ob.get("domain")!=r["domain"]: continue
         matches=[]
         if name and name==_label(r.get("concept")): matches.append("exact_concept_label")
@@ -117,7 +122,7 @@ def prepare_crosswalk(ledger,library):
     Synthetic fixture citations are permitted only for a library without a file manifest.
     Up to five acquisition candidates shown; exact count retained separately.
     """
-    idx=_indexes(library); files=library.get("files",{}); rows=[]; seen=set(); counts=Counter()
+    idx=_indexes(library,ledger); files=library.get("files",{}); rows=[]; seen=set(); counts=Counter()
     for ob in ledger["obligations"]:
         if not ob.get("id") or ob["id"] in seen: raise ValueError("Missing or duplicate obligation identity")
         seen.add(ob["id"])
@@ -142,15 +147,16 @@ def prepare_crosswalk(ledger,library):
                 scope="candidate_preparation_only",counts={k:counts[k] for k in ("candidate","ambiguous","unresolved",
                 "rows_with_target_hints")}|{"rows":len(rows),"evidence_checked":0,"sme_accepted":0}, rows=rows)
 
-def browse_form_fields(library,form_oid,*,query=""):
+def browse_form_fields(library,form_oid,*,query="",ledger=None):
     """Read fields of one selected form. A form proposal is not a field mapping."""
     if not isinstance(form_oid,str) or not form_oid.strip() or not isinstance(query,str):
         raise ValueError("Expected form OID and text query")
     keys=("form_oid","field_oid","concept","question","cdash_variable","sdtm_target",
-          "data_type_raw","codelist_unit_raw","field_metadata_evidence")
+          "data_type_raw","codelist_unit_raw","field_metadata_evidence","acquisition_role")
     refs=library.get("files",{})
     rows=[]
     for r in library.get("collection",()):
+        if not study_scope_matches(r,ledger or {}): continue
         if r.get("form_oid")!=form_oid or not r.get("id") or not r.get("field_oid"): continue
         cited=_refs(r,refs)
         if cited:
@@ -160,6 +166,59 @@ def browse_form_fields(library,form_oid,*,query=""):
                      ("field_oid","concept","question","cdash_variable","sdtm_target"))]
     return dict(scope="dictionary_only",form_oid=form_oid,field_count=len(rows),matched_count=len(visible),
                 rows=sorted(visible,key=lambda r:(r["field_oid"],r["component_sha256"])))
+
+
+def _cell(lib, row, column, value):
+    pointer=row.get("source_cells",{}).get(column)
+    refs=_refs({"evidence":[pointer]},lib.get("files",{}))
+    return {"value":value,"evidence":refs}
+
+
+def _vocabulary(lib,family,list_id,pointer):
+    """A raw unit, unknown ID, uncited term, or ambiguous code is not a codelist."""
+    terms=[];codes=set();valid=True
+    declared_at=_refs({"evidence":[pointer]},lib.get("files",{}))
+    records=lib.get("terminology",{}).get(family,{}).get(list_id,[]) if isinstance(list_id,str) else []
+    for row in records:
+        code,decode=row.get("code"),row.get("decode")
+        evidence=_refs(row,lib.get("files",{}))
+        key=(type(code).__name__,code)
+        if type(code) not in (int,float,str) or code=="" or not isinstance(decode,str) or not decode.strip() or not evidence or key in codes:
+            valid=False
+        codes.add(key)
+        terms.append(dict(code=code,decode=decode,evidence=evidence))
+    return dict(declaration=list_id,declared_at=declared_at,terms=terms,
+                state=("resolved" if declared_at and terms and valid else "not_resolved"))
+
+
+def _compare_lists(source,target):
+    if source["state"]!="resolved" or target["state"]!="resolved":
+        return "not_comparable"
+    def pairs(vocab):
+        return {(type(r["code"]).__name__,r["code"],r["decode"]) for r in vocab["terms"]}
+    return "identical_value_pairs_only" if pairs(source)==pairs(target) else "value_pairs_differ"
+
+
+def field_evidence_packet(library,form_oid,field_oid,*,ledger=None):
+    """Source-bound dictionary packet, not a mapping or an assertion of applicability."""
+    fields=[r for r in library.get("collection",()) if (r.get("form_oid"),r.get("field_oid"))==(form_oid,field_oid)]
+    if len(fields)!=1 or not study_scope_matches(fields[0],ledger or {}): raise ValueError("Field not found or not unique")
+    r=fields[0]
+    source=_vocabulary(library,"collection",r.get("codelist_unit_raw"),
+                       r.get("field_metadata_evidence",{}).get("codelist_unit_raw"))
+    targets=[]
+    for x in library.get("sdtm",()):
+        if not study_scope_matches(x,ledger or {}): continue
+        if not (x.get("domain") and x.get("variable") and r.get("sdtm_target")==x["domain"]+"."+x["variable"]): continue
+        target=_vocabulary(library,"sdtm",x.get("terminology_raw"),x.get("source_cells",{}).get("Controlled Terminology"))
+        targets.append(dict(variable=r["sdtm_target"],where=x.get("where"),where_evidence=_cell(library,x,"Where Condition",x.get("where"))["evidence"],
+                            applicability="not_evaluated",origin_method=_cell(library,x,"Origin / Source / Method / Comment",x.get("origin_method_text")),
+                            evidence=_refs(x,library.get("files",{})),terminology=target,comparison=_compare_lists(source,target)))
+    return dict(schema="protocol2proof.field-dictionary-evidence.v1",scope="dictionary_only",importable=False,sme_accepted=False,
+                form_oid=form_oid,field_oid=field_oid,component_sha256=_hash(r),evidence=_refs(r,library.get("files",{})),
+                acquisition_role=r.get("acquisition_role","unspecified"),annotation=_cell(library,r,"Annotation",r.get("annotation_raw")),
+                collection_note=_cell(library,r,"Collection rule / note",r.get("collection_note_raw")),source_list=source,targets=targets,
+                missing=["STUDY_SPECIFIC_APPLICABILITY","RELEASED_MAPPING_SPEC","AUTHORIZED_REVIEW"])
 
 
 def draft_request(dossier,obligation_id,channel,*,candidate_sha256=None):
@@ -193,6 +252,7 @@ def main(argv=None):
     parser.add_argument("--kit",help="participant archive on this computer; omit for the synthetic fixture")
     parser.add_argument("--study",default="lantern"); parser.add_argument("--version",default="1")
     modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--field",nargs=2,metavar=("FORM_OID","FIELD_OID"),help="inspect source and target dictionaries without approving a mapping")
     modes.add_argument("--form",help="browse an exact catalog form OID")
     modes.add_argument("--request",nargs=2,metavar=("OBLIGATION_ID","CHANNEL"),help="prepare one blank evidence request")
     modes.add_argument("--summary",action="store_true",help="emit counts only")
@@ -206,7 +266,8 @@ def main(argv=None):
         ledger,lib=envelope["ledger"],envelope["library"]
     else:
         ledger,lib=load_protocol(demo.protocol()),demo.library()
-    if args.form: out=browse_form_fields(lib,args.form,query=args.contains)
+    if args.field: out=field_evidence_packet(lib,*args.field,ledger=ledger)
+    elif args.form: out=browse_form_fields(lib,args.form,query=args.contains,ledger=ledger)
     else:
         out=prepare_crosswalk(ledger,lib)
         if args.request: out=draft_request(out,*args.request,candidate_sha256=args.candidate_sha)

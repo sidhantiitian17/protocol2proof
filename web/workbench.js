@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage} from './logic.js';
+import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,dmpReviewEvidence} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -140,7 +140,16 @@ function renderDmp(){
   const d=el('details');d.append(el('summary',[g.concept??'Unknown concept',g.domain,asArray(g.candidates).length+' proposals'].filter(Boolean).join(' · ')));
   d.addEventListener('toggle',()=>{if(!d.open||d.dataset.loaded)return;d.dataset.loaded='1';
    d.append(rawDisclosure('Protocol obligations and their source references',g.obligations));
-   for(const item of asArray(g.candidates))d.append(rawDisclosure('Proposed only · '+String(item.item_id??'Unknown item'),item));
+   for(const item of asArray(g.candidates)){
+    const {fields,missing}=dmpReviewEvidence(item.review_packet);
+    if(fields.length||missing.length){
+     const detail=el('details');detail.append(el('summary','Review instructions and missing evidence · '+String(item.item_id??'Unknown item')));
+     for(const f of fields){detail.append(el('p',f.label+': '+f.value),el('small',f.source+' · SHA-256 '+f.digest));}
+     if(missing.length)detail.append(el('p','Still needed: '+missing.join('; ')+'.'));
+     d.append(detail);
+    }
+    d.append(rawDisclosure('Proposed only · '+String(item.item_id??'Unknown item'),item));
+   }
   });out.append(d);
  }
  if(!filtered.length)out.append(el('p','No proposed groups match. This is not a coverage verdict.'));

@@ -8,8 +8,9 @@ import re
 from collections import Counter, defaultdict
 from urllib.parse import quote
 
+from .target_conditions import target_applies
 from .dmp_scope import resolve_link, threshold_context
-from .scope_schema import supported_scope_keys
+from .scope_schema import supported_scope_keys, study_scope_matches
 
 
 def _tokens(value):
@@ -173,7 +174,7 @@ def _mapping(o, source_rows, library):
     def eligible(c):
         domain, variable = c.get("domain"), c.get("variable")
         return (
-            c.get("approved") is True and _grounded(c, o)
+            c.get("approved") is True and _grounded(c, o) and target_applies(c,o)
             and _key(c.get("concept")) and _key(c["concept"]) == _key(o.get("concept"))
             and isinstance(domain, str) and re.fullmatch(r"[A-Z]{2}", domain)
             and isinstance(variable, str) and re.fullmatch(r"[A-Z][A-Z0-9]{0,7}", variable)
@@ -188,7 +189,7 @@ def _mapping(o, source_rows, library):
     row = _row("SDTM", o, mapping, classification="Reused" if mapping else None,
                declared_domain=o.get("domain"), mapping_id=mapping.get("id"),
                sdtm_target=f"{mapping['domain']}.{mapping['variable']}" if mapping else None,
-               origin=mapping.get("origin"), method=mapping.get("method"), condition=o.get("condition"),
+               target_where=mapping.get("where"),origin=mapping.get("origin"), method=mapping.get("method"), condition=o.get("condition"),
                source_row_ids=[r["id"] for r in source_rows], concept=o.get("concept"),
                source_target_proposals=sorted({r["sdtm_target"] for r in source_rows
                                                if isinstance(r.get("sdtm_target"), str) and r["sdtm_target"]}),
@@ -203,6 +204,7 @@ def build_downstream(ledger: dict, collection: dict, library: dict) -> dict:
     """Compile review proposals only; do not treat these as validation or submission metadata."""
     out = {name: [] for name in ("dta", "edit_checks", "dmp", "reports", "sdtm", "warnings")}
     library = _identifiable_library(library, out["warnings"])
+    library = {family:[r for r in rows if study_scope_matches(r,ledger)] for family,rows in library.items()}
     linked = {}
     by_source = defaultdict(list)
     for r in collection.get("cdash", []):

@@ -122,12 +122,15 @@ class AdditionalAssurance(unittest.TestCase):
         from unittest.mock import patch
         mod=ModuleType("protocol2proof.crosswalk_prep")
         mod.prepare_crosswalk=lambda ledger,lib: {"scope":"candidate_preparation_only","rows":[{"n":n} for n in range(3)]}
-        mod.browse_form_fields=lambda library,form_oid,query: {"form_oid":form_oid,"rows":[{"query":query}]}
+        mod.browse_form_fields=lambda library,form_oid,query,ledger: {"form_oid":form_oid,"study_id":ledger["study_id"],"rows":[{"query":query}]}
         with patch.dict("sys.modules",{"protocol2proof.crosswalk_prep":mod}),TestClient(create_app()) as client:
             r=client.get("/api/crosswalk-preparation?offset=1&limit=1")
             self.assertEqual(r.status_code,200)
             self.assertEqual((r.json()["total"],r.json()["rows"]),(3,[{"n":1}]))
-            self.assertEqual(client.get("/api/form-fields?form_oid=ZZ&q=scalar").json()["rows"],[{"query":"scalar"}])
+            fields=client.get("/api/form-fields?form_oid=ZZ&q=scalar").json()
+            self.assertEqual(fields["rows"],[{"query":"scalar"}])
+            from protocol2proof.ingest import load_protocol
+            self.assertEqual(fields["study_id"], load_protocol(demo.protocol())["study_id"])
             self.assertEqual(client.get("/api/crosswalk-preparation?limit=999999").status_code,422)
 
 class RawGatePropagation(unittest.TestCase):

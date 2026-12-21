@@ -149,3 +149,20 @@ export function preparationHint(c){
   references:refs(c?.evidence), targets:(Array.isArray(c?.targets)?c.targets:[]).filter(t=>t?.basis==='dictionary_metadata_only'&&typeof t.target==='string'&&t.target.trim())
   .map(t=>({label:'Dictionary hint only',target:t.target,condition:t.where??null,references:refs(t.evidence)}))};
 }
+
+// Reviewer reading material only. A valid workbook digest identifies a source, not a clinical approval.
+export function dmpReviewEvidence(packet) {
+ const fields=[],missing=[];
+ if(packet?.status!=='requires_study_evidence')return {fields,missing};
+ for(const [group,records] of [['Item',packet.item_metadata],['Report',packet.report_metadata]]) {
+  for(const [name,cell] of Object.entries(records??{})) {
+   if(typeof cell?.pointer!=='string'||!cell.pointer||!/^[0-9a-f]{64}$/.test(cell.workbook_sha256)||
+     !['string','number'].includes(typeof cell.value))continue;
+   fields.push({label:group+': '+name.replaceAll('_',' '),value:String(cell.value),source:cell.pointer,digest:cell.workbook_sha256});
+  }
+ }
+ for(const code of Array.isArray(packet.required_evidence)?packet.required_evidence:[]){
+  if(typeof code==='string')missing.push(code.toLowerCase().replaceAll('_',' '));
+ }
+ return {fields,missing};
+}

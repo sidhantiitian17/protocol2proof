@@ -12,6 +12,8 @@ import zipfile
 
 from docx import Document
 
+from .schedule_evidence import ScheduleEvidence
+
 
 def _norm(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
@@ -141,6 +143,7 @@ def compare_docx(docx_bytes_or_path, ledger):
     doc = _open(docx_bytes_or_path)
     tables = _tables(doc)
     activities, visits, identity = _entries(tables)
+    witness = ScheduleEvidence(tables, _norm)
     notes = _notes(doc)
     out = {"readiness": "review_required", "scope": "scheduled activity × encounter cells only",
            "issues": [], "counts": {"soa_tables": 0, "matches": 0, "positive_matches": 0, "negative_matches": 0, "missing": 0,
@@ -174,8 +177,21 @@ def compare_docx(docx_bytes_or_path, ledger):
                 continue
             eid = _visit(heading, visits)
             col_ref = f"table:{ti}/row:1/col:{col + 1}"
+            band = [(r[col], f"table:{ti}/row:{ri}/col:{col+1}") for ri, r in enumerate(rows[1:], 2)
+                    if len(r) > col and _norm(r[0]) == "day / window"]
+            glossary_refs = []
             if not eid:
-                issue("AMBIGUOUS_VISIT", col_ref, "Visit heading has no unique DOCX appendix match.")
+                expanded, glossary_refs = witness.expand(heading)
+                if glossary_refs:
+                    eid = _visit(expanded, visits)
+            if eid and witness.corroborate(band, eid)[0]:
+                issue("VISIT_WINDOW_CONFLICT", col_ref, "Appendix and schedule grid windows do not agree.")
+                out["counts"]["unevaluated"] += 1
+                continue
+            if not eid:
+                candidate = witness.aligned_candidate(band, heading, visits, _visit_key, col_ref)
+                issue("AMBIGUOUS_VISIT", col_ref, "Visit heading has no unique DOCX appendix match.",
+                      **({"coordinate_witness": candidate} if candidate else {}))
                 out["counts"]["unevaluated"] += 1
                 continue
             for ri, cells in enumerate(rows[1:], 2):
@@ -207,6 +223,8 @@ def compare_docx(docx_bytes_or_path, ledger):
                 ev = {"docx_ref": ref, "activity_id": aid, "encounter_id": eid,
                       "footnote_refs": note_refs, "expected_scheduled": expected, "ledger_scheduled": observed,
                       "ledger_evidence": list(dict.fromkeys(actual.get(pair, [])))}
+                if glossary_refs:
+                    ev["visit_witness"] = {"method": "document_glossary", "glossary_refs": glossary_refs}
                 out["evidence"].append(ev)
                 if expected == observed:
                     out["counts"]["matches"] += 1

@@ -125,7 +125,15 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
                     q:Annotated[str,Query(max_length=250)]="",offset:Annotated[int,Query(ge=0)]=0,
                     limit:Annotated[int,Query(ge=1,le=100)]=50):
         from .crosswalk_prep import browse_form_fields
-        return page(browse_form_fields(catalog.build(study,version)["library"],form_oid,query=q),offset,limit)
+        build=catalog.build(study,version)
+        return page(browse_form_fields(build["library"],form_oid,query=q,ledger=build["ledger"]),offset,limit)
+
+    @app.get("/api/field-evidence")
+    def field_evidence(form_oid:Annotated[str,Query(min_length=1,max_length=128)],
+                       field_oid:Annotated[str,Query(min_length=1,max_length=128)],study:str="lantern",version:str="1"):
+        from .crosswalk_prep import field_evidence_packet
+        build=catalog.build(study,version)
+        return field_evidence_packet(build["library"],form_oid,field_oid,ledger=build["ledger"])
 
     @app.get("/api/dmp-candidates")
     def dmp_candidates(study:str="lantern",version:str="1"):
