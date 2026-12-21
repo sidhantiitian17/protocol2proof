@@ -142,6 +142,31 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         headers={"Content-Disposition":'attachment; filename="private-candidate-matrix.json"'} if download else {}
         return JSONResponse(data,headers=headers)
 
+    @app.get("/api/evidence-ladder")
+    def ladder_json(study:str, version:str, protocol_sha256:Annotated[str,Query(min_length=64,max_length=64)]):
+        from .evidence_ladder import evidence_ladder
+        return evidence_ladder(catalog,study,version,protocol_sha256)
+
+    @app.get("/api/evidence-ladder/report")
+    def ladder_page(study:str, version:str, protocol_sha256:Annotated[str,Query(min_length=64,max_length=64)]):
+        from .evidence_ladder import report_html
+        return Response(report_html(ladder_json(study,version,protocol_sha256)),media_type="text/html",
+                        headers={"Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
+    @app.get("/api/cell-trace")
+    def cell_trace(study:str,version:str,protocol_sha256:Annotated[str,Query(min_length=64,max_length=64)],
+                   build_id:Annotated[str,Query(min_length=64,max_length=64)]):
+        from .cell_trace_desk import for_study
+        return for_study(catalog,study,version,protocol_sha256,build_id)
+
+    @app.get("/api/cell-trace/report")
+    def cell_trace_page(study:str,version:str,protocol_sha256:Annotated[str,Query(min_length=64,max_length=64)],
+                        build_id:Annotated[str,Query(min_length=64,max_length=64)]):
+        from .cell_trace_desk import render,link
+        result=cell_trace(study,version,protocol_sha256,build_id)
+        return Response(render(result,link(study,version,protocol_sha256,build_id)),media_type="text/html",
+                        headers={"Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
     @app.get("/api/evidence-gaps")
     def evidence_gaps(study:str="lantern",version:str="1"):
         from .candidate_matrix import build_candidate_matrix
@@ -212,6 +237,15 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         return Response(workbook(sponsor_draft(build_id,study,version)),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition":'attachment; filename="local-reviewed-draft.xlsx"'})
+
+    @app.get("/api/metadata-interop.xlsx")
+    def metadata_interop(build_id:str,study:str="lantern-workbook",version:str="1"):
+        from .metadata_interop import workbook
+        if (study,version) != ("lantern-workbook","1"):
+            raise HTTPException(400,"Metadata interchange is scoped to the fictional workbook tutorial.")
+        return Response(workbook(sponsor_draft(build_id,study,version)),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition":'attachment; filename="synthetic-metadata-interop.xlsx"'})
 
     @app.post("/api/crosswalk-review")
     async def crosswalk_review(request:Request,study:str="lantern",version:str="1"):

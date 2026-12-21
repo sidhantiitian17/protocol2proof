@@ -19,8 +19,8 @@ def _fact(value, *refs):
     return {'id': value, 'pointers': list(refs)}
 
 
-def build_occurrence_graph(payload):
-    ledger = load_protocol(payload)
+def build_occurrence_graph(payload, *, study_identifier=None):
+    ledger = load_protocol(payload, study_identifier=study_identifier)
     vp = '/study/versions/0'
     v = payload['study']['versions'][0]
     source = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':'),
@@ -140,7 +140,7 @@ def build_occurrence_graph(payload):
         if len(row['conditions'])==1 and row['conditions'][0]['bound']:
             c=row['conditions'][0]
             facts['condition_id']=_fact(c['id'],*c['pointers'])
-    return dict(study_id=ledger['study_id'],version=ledger['version'],source_sha256=source,occurrences=results)
+    return dict(study_id=ledger["study_id"],study_identity=ledger["study_identity"],version=ledger['version'],source_sha256=source,occurrences=results)
 
 
 def check_occurrence_scope(graph, obligation_id, scope, source_sha256):

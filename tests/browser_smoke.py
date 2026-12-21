@@ -316,7 +316,10 @@ def main():
                     page=context.new_page()
                     page.on("pageerror",lambda error: errors.append(str(error)))
                     try:
-                        if positive: positive_candidate_journey(page,base)
+                        if positive:
+                            positive_candidate_journey(page,base)
+                            from browser_cell_trace import exercise_cell_trace
+                            exercise_cell_trace(page,base)
                         else:
                             exercise(page,base,tmp)
                             from browser_tutorial import tutorial_journey

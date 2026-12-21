@@ -220,6 +220,10 @@ def _evaluate(ob, channel, pkg, docs, mappings, graph=None):
         return result,{}
     if usage_fields:
         result["usage_fields"]=dict(usage_fields,origin=m["origin"],method=m["method"],where=sd.get("where"))
+        if "oak_metadata" in m:
+            result["usage_fields"]["oak_metadata"] = deepcopy(m["oak_metadata"])
+        if channel == "vendor":
+            result["usage_fields"]["lab_metadata"] = {key:c["scope"].get(key) for key in ("test_code","specimen","unit")}
     common=dict(m["scope"],crosswalk_obligation_id=ob["id"],evidence=list(refs),route=ob["route"])
     family="collection" if channel=="EDC" else "vendor_tests"
     fields=("form_oid","field_oid","question","cdash_variable") if channel=="EDC" else ("vendor_code","dta_id")

@@ -11,8 +11,8 @@
       "mapping_spec": {
         "authority": "Synthetic mapping_spec",
         "id": "fixture-mapping_spec",
-        "revision": "workbook-fixture-1",
-        "sha256": "05e1ac6ce501f97f85d37a39724c1c01386c724a5f42ebb6266fdae23011dd1a"
+        "revision": "workbook-fixture-2",
+        "sha256": "d083632b589a3128b42ebfa3b3a146c81150b963d1287f173706c261e7c104df"
       },
       "standards": {
         "authority": "Synthetic standards",

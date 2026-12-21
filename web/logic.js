@@ -33,11 +33,11 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','candidate-matrix','evidence-gaps','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence','occurrence-scope','sponsor-usage-template','sponsor-draft.xlsx']);
+const localRoutes=new Set(['study','question','queue','export','candidate-matrix','evidence-gaps','evidence-ladder/report','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence','occurrence-scope','sponsor-usage-template','sponsor-draft.xlsx']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
- for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid','download','build_id','obligation_id'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid','download','build_id','obligation_id','protocol_sha256'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
 // A local draft choice can never substitute for the server's current evidence check.

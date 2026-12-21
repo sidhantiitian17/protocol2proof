@@ -63,6 +63,10 @@ function checks(){
  const unresolved=r.unresolved===null?'unresolved count not supplied':r.unresolved+' unresolved draft rows';
  c.append(disclosure('Draft readiness',r.clinical+' · '+unresolved,{status:data?.readiness?.status??'Not supplied',unresolved_draft_rows:r.unresolved,hold_reasons:r.blockers,source_binding:data?.source_binding??'Not supplied',m11_coverage:r.coverage}));
  c.append(disclosure('Structural and evidence checks',r.structure,v));
+ if(data && activeScope && /^[a-f0-9]{64}$/.test(data.source_binding?.protocol_sha256)){
+   const link=make('a','Open the study evidence ladder');link.href=endpoint('evidence-ladder/report',
+     activeScope.study,activeScope.version,{protocol_sha256:data.source_binding.protocol_sha256});c.append(link);
+ }
  const changed=Array.isArray(delta?.modified)?delta.modified.length:null;
  const impact=disclosure('Amendment impact',changed!==null?changed+' modified · inspect change list':(data&&$('version').value==='1'?'Original · no prior version':'Not supplied'),null);
  if(actual(delta)){

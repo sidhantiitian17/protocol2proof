@@ -218,7 +218,46 @@ def _schedule(design, dp, activities, encounters, warnings):
         yield None, None, None, aid, None, {}, None, (None, None, None, [])
 
 
-def load_protocol(payload: dict) -> dict:
+def _study_identity(study, version, vp, selector):
+    """Identifiers belong to issuing organizations; array position is not authority."""
+    records = []
+    organizations = _index(version, "organizations", vp)
+    ids_seen = set()
+    for item, path in _items(version, "studyIdentifiers", vp):
+        text, scope, ident = item.get("text"), item.get("scopeId"), item.get("id")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"{path}/text: missing study identifier")
+        evidence = [path]
+        if ident is not None:
+            if not isinstance(ident, str) or not ident.strip() or ident in ids_seen:
+                raise ValueError(f"{path}/id: missing or duplicate identifier id")
+            ids_seen.add(ident)
+        if scope is not None:
+            if not isinstance(scope, str) or scope not in organizations:
+                raise ValueError(f"{path}/scopeId: unresolved organization")
+            evidence.append(organizations[scope][1])
+        records.append(dict(id=ident, text=text, scope_id=scope, evidence=evidence))
+    if selector is not None:
+        if not (isinstance(selector, tuple) and len(selector) == 2 and
+                all(isinstance(s, str) and s.strip() for s in selector)):
+            raise ValueError("study_identifier requires (organization id, identifier text)")
+        matches = [r for r in records if (r["scope_id"], r["text"]) == selector]
+        if len(matches) != 1:
+            raise ValueError("study_identifier does not select exactly one scoped identifier")
+        selected = matches[0]
+    elif len(records) > 1:
+        raise ValueError("ambiguous studyIdentifiers: select exact (organization id, identifier text)")
+    elif records:
+        selected = records[0]
+    else:
+        value = study.get("id")
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("study identifier and versionIdentifier are required")
+        selected = dict(id=None, text=value, scope_id=None, evidence=["/study/id"])
+    return dict(selected=selected, identifiers=records, version_evidence=[vp+"/versionIdentifier"])
+
+
+def load_protocol(payload: dict, *, study_identifier: tuple[str, str] | None = None) -> dict:
     """Normalize a single version, without guessing unknown dates, domains or routes."""
     study = payload.get("study") if isinstance(payload, dict) else None
     if not isinstance(study, dict):
@@ -227,8 +266,8 @@ def load_protocol(payload: dict) -> dict:
     if len(versions) != 1:
         raise ValueError("/study/versions: select exactly one version")
     version, vp = versions[0]
-    identifiers = {s["text"] for s, _ in _items(version, "studyIdentifiers", vp) if s.get("text")}
-    study_id = next(iter(identifiers)) if len(identifiers) == 1 else study.get("id")
+    identity = _study_identity(study, version, vp, study_identifier)
+    study_id = identity["selected"]["text"]
     version_id = version.get("versionIdentifier")
     if not study_id or not version_id:
         raise ValueError("study identifier and versionIdentifier are required")
@@ -294,8 +333,8 @@ def load_protocol(payload: dict) -> dict:
             warnings.append(f"{path}: condition target not linked to obligation: {ref}")
     if not rows:
         raise ValueError(f"{vp}: no activity obligations found")
-    return {"study_id": study_id, "version": str(version_id), "obligations": rows,
+    return {"study_id": study_id, "study_identity": identity, "version": str(version_id), "obligations": rows,
             "requires_occurrence_graph":bool(requires_occurrence_graph),
             "protocol_canonical_sha256":hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),
                 ensure_ascii=False,allow_nan=False).encode()).hexdigest(),
-            "warnings": list(dict.fromkeys(warnings)), "source_coordinates": witnesses(payload,rows)}
+            "warnings": list(dict.fromkeys(warnings)), "source_coordinates": witnesses(payload,[*rows, identity])}

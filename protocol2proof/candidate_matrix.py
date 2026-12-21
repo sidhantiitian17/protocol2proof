@@ -58,6 +58,63 @@ def _score(ob,row):
 
 
 def build_candidate_matrix(ledger, library, collection=None):
+    """Frozen v0.8 selector contract; rejected candidates never enter the returned rows."""
+    return _build(ledger,library,None)
+
+
+def build_candidate_decision_trace(ledger, library):
+    """Witnesses to actual selection refusals, not clinical labels or predictions."""
+    if not all(isinstance(ledger.get(k),str) and ledger[k].strip() for k in ("study_id","version")):
+        raise ValueError("decision trace requires a study/version")
+    trace = defaultdict(list)
+    selected = _build(ledger,library,trace)
+    emitted = {(r["form_oid"],r["encounter_id"]) for r in selected["rows"]}
+    from .form_considerations import append_decision_witnesses
+    append_decision_witnesses(trace,emitted,ledger,library)
+    rows = [{"form_oid":oid,"encounter_id":axis,"clinical_signoff":False,
+             "witnesses":trace[oid,axis]}
+            for oid,axis in sorted(trace.keys()-emitted)]
+    return {"schema":"candidate-decision-trace/1","study_id":ledger["study_id"],"version":ledger["version"],
+            "review_only":True,"clinical_signoff":False,"rows":rows}
+
+
+def _record_refusal(trace, ob, choice, axis, code, contenders):
+    score,oid,basis,alias_refs,item,_ = choice
+    catalogue=_evidence(item)
+    source=_evidence(ob)
+    route=_evidence({"evidence":ob.get("route_evidence")})
+    if not (catalogue and source and route and isinstance(axis,str) and axis.strip()): return
+    scopes=ob.get("condition_scopes") or []
+    refs=source+route+list(alias_refs)+_evidence({"evidence":ob.get("description_evidence")})
+    refs.extend(ref for sc in scopes if isinstance(sc,dict) for ref in _evidence(sc))
+    reason={"AMBIGUOUS_FORM_IDENTITY":"Multiple compatible source-supported form identities fall inside the selector margin.",
+            "LOG_USAGE_NOT_EVIDENCED":"The matched catalogue form supports logging; the selector found no qualifying protocol log use."}[code]
+    witness={k:ob.get(k) for k in ("design_id","timeline_id","instance_id","activity_id","concept_id","condition")}
+    witness.update(reason_code=code,reason=reason,obligation_id=ob["id"],condition_scopes=scopes,
+                   score=score,identity_basis=basis,source_evidence=sorted(set(refs)),
+                   catalogue_evidence=catalogue,source_encounter_id=ob.get("encounter_id"),
+                   contenders=[{"form_oid":c[1],"score":c[0],"catalogue_evidence":_evidence(c[4])} for c in contenders])
+    if witness not in trace[oid,axis]:
+        trace[oid,axis].append(witness)
+
+
+def _axes(ob,f,fields,event,scope_text):
+    log=f.get("is_log") is True
+    # Longitudinal medication/exposure or event tracking with dated/ongoing entries is not a
+    # new form per scheduled assessment. Historical/baseline collections remain distinct.
+    words=set(_tokens(ob.get("activity_name")))|set(_tokens(ob.get("concept")))
+    domain=(f.get("form_domain") or "").upper()
+    ongo=[x for x in fields if str(x.get("cdash_variable") or "").endswith("ONGO") and _compatible_proposal(ob,x)]
+    longitudinal=log and bool(ongo) and ((domain=="AE" and {"adverse","event"}<=words)
+                                         or (domain=="CM" and bool(words&{"medication","therapy"})))
+    history=log and bool(ongo) and "history" in words
+    repeated=bool(re.search(r"\b(?:ongoing (?:log|record)|continuously recorded|record(?:ed)? (?:each|every) (?:dose|episode|event))\b",scope_text,re.I))
+    active_log=log and (event or longitudinal or history or repeated)
+    axes=(["LOGS"] if active_log else [])+([ob["encounter_id"]] if ob.get("encounter_id") and not event and not longitudinal else [])
+    return axes,ongo
+
+
+def _build(ledger, library, trace):
     """Read original normalized study/catalogue, never reference labels or exports. No cartesian expansion.
 
     LOGS is explicitly a *hypothesis* from a matched catalogue's IsLog, not sponsor-approved applicability.
@@ -108,20 +165,19 @@ def build_candidate_matrix(ledger, library, collection=None):
                 oid=h["form_oid"];f=next(f for f in eligible if f["form_oid"]==oid)
                 choices.append((MIN_SCORE,oid,h["rank_basis"],h.get("query_support") or [],f,by_form[oid]))
         choices.sort(key=lambda c:(-c[0],c[1]))
-        if not choices or (len(choices)>1 and choices[0][0]-choices[1][0]<MIN_MARGIN): continue
+        if not choices: continue
+        if len(choices)>1 and choices[0][0]-choices[1][0]<MIN_MARGIN:
+            if trace is not None:
+                tied=[x for x in choices if choices[0][0]-x[0]<MIN_MARGIN]
+                for x in tied:
+                    axes,_=_axes(ob,x[4],x[5],event,scope_text)
+                    for axis in axes:
+                        _record_refusal(trace,ob,x,axis,"AMBIGUOUS_FORM_IDENTITY",tied)
+            continue
         s,oid,why,refs,f,fields=choices[0]
-        log=f.get("is_log") is True
-        # Longitudinal medication/exposure or event tracking with dated/ongoing entries is not a
-        # new form per scheduled assessment. Historical/baseline collections remain distinct.
-        words=set(_tokens(ob.get("activity_name")))|set(_tokens(ob.get("concept")))
-        domain=(f.get("form_domain") or "").upper()
-        ongo=[x for x in fields if str(x.get("cdash_variable") or "").endswith("ONGO") and _compatible_proposal(ob,x)]
-        longitudinal=log and bool(ongo) and ((domain=="AE" and {"adverse","event"}<=words)
-                                             or (domain=="CM" and bool(words&{"medication","therapy"})))
-        history=log and bool(ongo) and "history" in words
-        repeated=bool(re.search(r"\b(?:ongoing (?:log|record)|continuously recorded|record(?:ed)? (?:each|every) (?:dose|episode|event))\b",scope_text,re.I))
-        active_log=log and (event or longitudinal or history or repeated)
-        axes=(["LOGS"] if active_log else [])+([ob["encounter_id"]] if ob.get("encounter_id") and not event and not longitudinal else [])
+        axes,ongo=_axes(ob,f,fields,event,scope_text)
+        if trace is not None and f.get("is_log") is True and "LOGS" not in axes:
+            _record_refusal(trace,ob,choices[0],"LOGS","LOG_USAGE_NOT_EVIDENCED",[choices[0]])
         for axis in axes:
             r=cells.setdefault((oid,axis),dict(form_oid=oid,encounter_id=axis,review_state="pending",
                 clinical_signoff=False,obligation_ids=set(),evidence=set(),witnesses=[]))
