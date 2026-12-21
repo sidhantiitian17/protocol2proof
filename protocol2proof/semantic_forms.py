@@ -1,4 +1,6 @@
 """Source-bound form fingerprints. They can recommend a form, never select a data item."""
+from .scope_schema import collectable_role
+
 import re
 from collections import defaultdict
 from .candidates import _phrase, _TYPES
@@ -37,7 +39,7 @@ def fingerprint(ob, compatible_rows):
     if not domain or len(props)<2: return None,None
     hits=defaultdict(list)
     for c in compatible_rows:
-        if domain!=_phrase(c.get("form_domain")) or c.get("acquisition_role")=="derived_read_only": continue
+        if domain!=_phrase(c.get("form_domain")) or not collectable_role(c): continue
         sig=(_phrase(c.get("concept")),_TYPES.get(_phrase(c.get("data_type_raw"))))
         cell=(c.get("field_metadata_evidence") or {}).get("data_type_raw")
         if sig in props and c.get("id") and c.get("field_oid") and cell: hits[sig].append((c,cell))
@@ -77,7 +79,7 @@ def valid_witnesses(hint,ob,records):
         matched=[r for refs,cell,r in records.get(form,[]) if refs and cell and
                  r.get("id")==w.get("library_id") and r.get("field_oid")==w.get("field_oid") and
                  sorted(refs)==w.get("field_evidence") and cell==w.get("datatype_evidence") and
-                 r.get("acquisition_role")!="derived_read_only" and _phrase(r.get("form_domain"))==_phrase(ob.get("domain")) and
+                 collectable_role(r) and _phrase(r.get("form_domain"))==_phrase(ob.get("domain")) and
                  kind and _TYPES.get(_phrase(r.get("data_type_raw")))==kind and
                  label and _phrase(r.get("concept"))==label and scope_matches(ob,r)]
         if len(matched)!=1: return False

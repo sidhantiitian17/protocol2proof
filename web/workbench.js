@@ -1,4 +1,4 @@
-import {comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
+import {matrixPreview,comparisonStats,endpoint,makeDecision,pretty,studyChoices,nextVersion,draftChoices,watchResultInputs,conflictText,draftStateLabel,crosswalkAttestation,canAttestCrosswalk,reviewReadiness,triagePage,blockerSummary,preparationHint,preparationPage,priorityRows,propertyOptions,reviewPacket,dmpReviewEvidence} from './logic.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const note=(id,msg)=>{$(id).textContent=msg};
@@ -38,7 +38,7 @@ function chooseStudy(){
  const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
 }
 function switchVersion(){
- resetScenario(null);resetCrosswalk();resetTriage();resetPreparation();
+ resetMatrix();resetScenario(null);resetCrosswalk();resetTriage();resetPreparation();
  epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
  for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
  for(const id of ['decision-status','lookup-status','comparison-status','amend-status'])note(id,'');
@@ -257,7 +257,39 @@ async function loadCrosswalk(){
   if(eligible.length){opts('crosswalk-row',eligible.map(r=>[r.review_key,r.review_key]));showMapping();}
  }catch(e){if(at===epoch&&t===mappingSerial){mappingData=null;$('crosswalk-form').hidden=true;note('crosswalk-status','Mapping review unavailable: '+e.message);}}
 }
+function resetMatrix(){
+ $('matrix-cells').replaceChildren();$('matrix-download').hidden=true;$('matrix-download').removeAttribute('href');
+ $('matrix-load').disabled=false;note('matrix-status','Open to review this study version.');
+}
+async function inspectMatrix(){
+ if(!scope)return;
+ const at=epoch;resetMatrix();$('matrix-load').disabled=true;note('matrix-status','Loading source evidence…');
+ try{
+  const result=await request('candidate-matrix');if(at!==epoch)return;
+  const rows=matrixPreview(result), target=$('matrix-cells'), link=$('matrix-download');
+  link.href=endpoint('candidate-matrix',scope.study,scope.version,{download:'true'});link.hidden=false;
+  note('matrix-status',rows.length?rows.length+' review hypotheses. None are approved.':'No candidate cells met the evidence rules. This is not proof that no forms are needed.');
+  let pos=0;
+  function more(){
+   for(const r of rows.slice(pos,pos+12)){
+    const d=el('details'),summary=el('summary',r.form_oid+' · '+r.encounter_id);
+    d.append(summary);
+    d.ontoggle=()=>{if(!d.open||d.children.length>1)return;
+     for(const w of r.witnesses){
+      d.append(el('h4','Activity '+w.activity_id),el('p',w.identity_basis+' · '+w.usage_basis));
+      if(w.condition)d.append(el('p','Condition: '+w.condition));
+      d.append(rawDisclosure('Source pointers and occurrence',w));
+     }
+    };target.append(d);
+   }
+   pos+=12;if(pos<rows.length){const b=el('button','Show more hypotheses','secondary');b.type='button';b.onclick=()=>{b.remove();more()};target.append(b)}
+  }
+  more();
+ }catch(e){if(at===epoch)note('matrix-status','Candidate matrix unavailable: '+e.message)}
+ finally{if(at===epoch)$('matrix-load').disabled=false}
+}
 function wire(){
+ $('matrix-load').addEventListener('click',inspectMatrix);
  wireTriage();
  $('crosswalk-row').addEventListener('change',showMapping);
  $('crosswalk-form').addEventListener('submit',async e=>{

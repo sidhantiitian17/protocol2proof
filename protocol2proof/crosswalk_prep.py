@@ -1,4 +1,6 @@
 """Prepare acquisition and target evidence for human review; never import or approve it."""
+from .scope_schema import collectable_role
+
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
@@ -99,7 +101,7 @@ def _components(channel,ob,idx,files):
     for r in pool.values():
         evidence=_refs(r,files)
         if not evidence or not _compatible(ob,r): continue
-        if channel=="EDC" and r.get("acquisition_role")=="derived_read_only": continue
+        if channel=="EDC" and not collectable_role(r): continue
         if r.get("domain") and ob.get("domain")!=r["domain"]: continue
         matches=[]
         if name and name==_label(r.get("concept")): matches.append("exact_concept_label")

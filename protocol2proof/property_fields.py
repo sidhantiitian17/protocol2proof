@@ -1,4 +1,6 @@
 """Retrieve child-property/item pairs for a reviewer. This module cannot create a crosswalk."""
+from .scope_schema import collectable_role
+
 from collections import Counter, defaultdict
 import re
 from .candidates import _phrase, _TYPES, sourced_aliases, excluded_activity, alternatives_in_scope
@@ -23,7 +25,7 @@ def field_index(library,ledger):
     for r in in_study:
         f,i=key(r);typ=_TYPES.get(_phrase(r.get("data_type_raw")))
         if not (f and i and r.get("id") and counts[(f,i)]==1 and typ): continue
-        if str(r.get("route") or "").casefold() not in ("both","edc") or r.get("acquisition_role")=="derived_read_only": continue
+        if str(r.get("route") or "").casefold() not in ("both","edc") or not collectable_role(r): continue
         refs=_refs(r,files); meta=r.get("field_metadata_evidence",{})
         dtype=_refs({"evidence":[meta.get("data_type_raw")]},files)
         if not refs or not dtype: continue

@@ -120,6 +120,16 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         build=catalog.build(study,version)
         return page(prepare_crosswalk(build["ledger"],build["library"]),offset,limit)
 
+    @app.get("/api/candidate-matrix")
+    def candidate_matrix(study:str="lantern",version:str="1",download:bool=False):
+        from .candidate_matrix import build_candidate_matrix
+        build=catalog.build(study,version)
+        result=build_candidate_matrix(build["ledger"],build["library"])
+        data={**result,"importable":False,"scope":"clinical_review_hypotheses_only",
+              "notice":"Private reviewer aid. Not a strict draft, sponsor mapping or clinical approval."}
+        headers={"Content-Disposition":'attachment; filename="private-candidate-matrix.json"'} if download else {}
+        return JSONResponse(data,headers=headers)
+
     @app.get("/api/field-review-queue")
     def field_review_queue(study:str="lantern",version:str="1",offset:Annotated[int,Query(ge=0)]=0,
                            limit:Annotated[int,Query(ge=1,le=100)]=50):

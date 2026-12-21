@@ -149,6 +149,14 @@ def exercise(page, base, folder):
     expect(page.locator("#num-f")).to_have_text("8")
     expect(page.get_by_text("Draft outputs · Human review")).to_be_visible()
 
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/candidate-matrix") as matrix:
+        page.locator("#matrix-load").click()
+    assert matrix.value.ok and matrix.value.json()["importable"] is False
+    expect(page.locator("#matrix-download")).to_be_visible()
+    with page.expect_download() as candidate_download:
+        page.locator("#matrix-download").click()
+    assert json.loads(Path(candidate_download.value.path()).read_text()) == matrix.value.json()
+
     crosswalk_journey(page, base)
     expect(page.locator("#prep-body")).to_be_hidden()
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/crosswalk-preparation") as read:
@@ -230,6 +238,13 @@ def positive_candidate_journey(page, base):
     before=state()
     writes=[]
     page.on("request",lambda r: writes.append(r.url) if r.method not in {"GET","HEAD","OPTIONS"} else None)
+    page.locator("#matrix-load").click()
+    cell=page.locator("#matrix-cells > details").first
+    cell.locator("summary").click()
+    expect(cell).to_contain_text("ORBIT.QS")
+    expect(cell).to_contain_text("form usage unconfirmed")
+    cell.get_by_text("Source pointers and occurrence",exact=True).first.click()
+    expect(cell.locator("pre").first).to_contain_text("orbit-review.json#/collection/0")
     page.locator("#prep-load").click()
     row=page.locator("#prep-results > details").filter(has_text="Comfort score")
     row.locator("summary").first.click()

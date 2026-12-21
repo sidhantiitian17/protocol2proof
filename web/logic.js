@@ -33,11 +33,11 @@ export function impactRows(delta){
   }
   return result;
 }
-const localRoutes=new Set(['study','question','queue','export','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence']);
+const localRoutes=new Set(['study','question','queue','export','candidate-matrix','decision','history','amend','compare','source','what-if','crosswalk','crosswalk-review','dmp-candidates','crosswalk-preparation','field-evidence']);
 export function endpoint(route,study,version,extra={}){
  if(!localRoutes.has(route)||!study||!version)throw Error('A local study version is required.');
  const params=new URLSearchParams({study,version});
- for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
+ for(const [k,v] of Object.entries(extra)){if(!['q','persona','other_study','other_version','pointer','offset','limit','form_oid','field_oid','download'].includes(k))throw Error('Unexpected scope parameter');params.set(k,v)}
  return '/api/'+route+'?'+params.toString();
 }
 // A local draft choice can never substitute for the server's current evidence check.
@@ -186,4 +186,13 @@ export function reviewPacket(scope,row,c,p){
  study:scope.study,version:scope.version,channel:row.channel,obligation_id:row.obligation_id,obligation_sha256:row.obligation_sha256,protocol_refs:words(row.evidence),
  property:c.property_id?{id:c.property_id,source_refs:words(c.property_evidence)}:null,missing:words(row.missing),
  dictionary:{form_oid,field_oid,component_sha256,evidence:catalogueRefs(evidence),annotation,collection_note,acquisition_role,source_list,targets},purpose:'Private reviewer work only; no mapping or decision has been recorded.'};
+}
+
+export function matrixPreview(data){
+ if(data?.schema!=='candidate-matrix/1'||data.review_only!==true||data.clinical_signoff!==false||data.importable!==false||!Array.isArray(data.rows))throw Error('Expected private review hypotheses.');
+ for(const r of data.rows){
+  if(!r?.form_oid||!r.encounter_id||r.review_state!=='pending'||r.clinical_signoff!==false||!Array.isArray(r.evidence)||!r.evidence.length||!Array.isArray(r.witnesses)||!r.witnesses.length||
+   !r.witnesses.every(w=>w?.activity_id&&w.identity_basis&&w.usage_basis&&Array.isArray(w.evidence)&&w.evidence.length))throw Error('Unsupported or unevidenced candidate.');
+ }
+ return data.rows;
 }

@@ -6,7 +6,7 @@ The importer is responsible for translating raw sponsor columns into this schema
 import re
 
 
-_APPLICABILITY_DIMENSIONS = frozenset({"arm","arms","cohort","cohorts","population","populations","epoch","epochs"})
+_APPLICABILITY_DIMENSIONS = frozenset({"arm","arms","cohort","cohorts","population","populations","epoch","epochs","participant","participants","subject","subjects"})
 
 
 def unsupported_applicability(key):
@@ -54,3 +54,11 @@ def study_scope_matches(record, ledger):
              or key.startswith(("study_","protocol_"))):
             return False
     return True
+
+
+def collectable_role(record):
+    """Only normalized catalogue roles are admissible. Unknown explicit roles abstain.
+    Source dictionaries emit unspecified for ordinary fields and derived_read_only
+    for computations. Omission is supported for legacy normalized catalogues.
+    """
+    return "acquisition_role" not in record or record["acquisition_role"] == "unspecified"

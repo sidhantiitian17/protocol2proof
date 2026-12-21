@@ -109,7 +109,8 @@ def scope_matches(ob,item):
     exact={"activity_id","concept_id","encounter_id","design_id","timeline_id","instance_id"}
     for k in (*exact,"visit_label","condition","target_day","crosswalk_obligation_id"):
         value=item.get(k)
-        if value is None: continue
+        if k not in item: continue
+        if value is None: return False
         target=ob.get("id" if k=="crosswalk_obligation_id" else k)
         if k in {"condition","visit_label"} and isinstance(target,str) and isinstance(value,str):
             if " ".join(target.split()).casefold()==" ".join(value.split()).casefold(): continue

@@ -3,8 +3,9 @@
 import re
 from .candidates import (make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions,
                          sourced_aliases, property_signatures, typed_form_support, grounded_text_hint)
+from .source_identity import candidate_identity
 from .semantic_forms import direct_title, fingerprint
-from .scope_schema import study_scope_matches
+from .scope_schema import study_scope_matches, supported_scope_keys, collectable_role
 from functools import lru_cache
 from hashlib import sha256
 from json import dumps
@@ -39,12 +40,15 @@ _SCALARS = ("activity_id","concept_id","encounter_id","visit_label","target_day"
 
 
 def _within_scope(item, ob):
+    if not supported_scope_keys(item): return False
     if "crosswalk_obligation_id" in item and item["crosswalk_obligation_id"] != ob["id"]:
         return False
     for key in _SCALARS:
         required=item.get(key)
-        if required is None:
+        if key not in item:
             continue
+        if required is None:
+            return False
         if key=="target_day":
             if type(required) is not int: return False
         elif not isinstance(required,str) or not required.strip():
@@ -71,7 +75,7 @@ def _match(ob, items):
     for item in items:
         if _code(item.get("concept")) != concept:
             continue
-        if item.get("acquisition_role")=="derived_read_only":
+        if not collectable_role(item):
             incomplete.append(str(item.get("id") or "(unnamed)"))
             continue
         if not _within_scope(item,ob):
@@ -165,7 +169,7 @@ def _words(value):
 
 
 def _compatible_proposal(ob, c):
-    if c.get("acquisition_role")=="derived_read_only" or not _within_scope(c,ob):
+    if not collectable_role(c) or not _within_scope(c,ob):
         return False
     if (_label(c.get("route")) not in {"edc", "both"} or not c.get("form_oid")
             or not c.get("form_name") or not _evidence(c)):
@@ -267,12 +271,23 @@ def _form_proposals(ob, items, index):
                for oid,hs in sorted(grounded.items()) if oid not in occupied]
     remaining.sort(key=lambda h:(-len(h["shared_terms"]),h["form_oid"]))
     queue.extend(remaining[:3-len(queue)])
+    identity=candidate_identity(ob,eligible)
     structural,_=fingerprint(ob,eligible)
     def reviewer_queue(existing, assigned=None):
         # New form-identity witnesses cannot establish *where* a form is used.
         # Preserve the existing assignment/evidence pair when the old matcher
         # independently supports one. Otherwise expose witnesses only in review.
+        # Preserve the existing strict assignment and its provenance. A same-form
+        # witness attaches separately and never replaces the underlying evidence.
+        if identity:
+            existing=[dict(h,source_identity=dict(identity["source_identity"],evidence=identity["evidence"],
+                        query_support=identity["query_support"])) if h["form_oid"]==identity["form_oid"] else h for h in existing]
         supplemental=([structural] if structural else [])+[titles[k] for k in sorted(titles)]
+        if identity:
+            supplemental=[dict(h,source_identity=dict(identity["source_identity"],evidence=identity["evidence"],
+                        query_support=identity["query_support"])) if h["form_oid"]==identity["form_oid"] else h for h in supplemental]
+        if identity and not any(h["form_oid"]==identity["form_oid"] for h in existing+supplemental):
+            supplemental.append(identity)
         if not supplemental or alternatives_in_scope(ob):
             return existing[:3]
         result=existing[:1] if assigned is not None else []
@@ -309,6 +324,7 @@ def _collate(study, form_oid, assignments):
             continue
         slot = {key: ob.get(key) for key in ("encounter_id", "visit_label", "target_day",
                 "window_before", "window_after", "condition")}
+        slot.update({k:ob[k] for k in ("design_id","timeline_id") if ob.get(k) is not None})
         slot_key = dumps(slot, sort_keys=True, ensure_ascii=False)
         if slot_key not in visits:
             visits[slot_key] = dict(slot, obligation_ids=[])
@@ -327,6 +343,7 @@ def _collate(study, form_oid, assignments):
                 obligation_ids=sorted(obligations), evidence=sorted(refs),
                 classification=next(iter(classes)) if len(classes)==1 else "Modified",
                 review_state="pending", is_log=log, axes=axes, visits=ordered,
+                log_usage_status="dictionary_capability_only" if log else "no_log_usage_asserted",
                 proposal_only=all(r.get("proposal_only") for _, r in assignments),
                 contains_proposals=any(r.get("proposal_only") for _, r in assignments))
 

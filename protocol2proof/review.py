@@ -669,6 +669,10 @@ def approval_record(row: dict, reviewer: str, reason: str, dependencies: dict | 
             set(dependencies.get("upstream", {})) != set(row.get("source_row_ids", []))):
         raise ValueError("Incomplete referenced catalogue or upstream dependencies")
     family = dependencies["family"]
+    if family == "collation" and (row.get("is_log") or "LOGS" in (row.get("axes") or [])):
+        # Generated aggregate rows know dictionary capability only. Even a caller-
+        # supplied status cannot replace a scoped usage record and its attestation.
+        raise ValueError("LOGS usage needs a separately attested sponsor usage record")
     if family in ASSERTIONS:
         field, ref = ASSERTIONS[family]
         if row.get(field) is not None and (len(dependencies["source"]) != 1 or not
