@@ -36,6 +36,8 @@ class FakeCodex:
         elif task == "test_cases":
             answer = {"checks": [{"id": c["id"], "cases": [{"name": f"Case {n}", "given": f"value {n}", "expected": e}
                       for n, e in enumerate((c["allowed"] or ["1"])[:2], 1)]} for c in given["checks"]]}
+        elif task == "shorten_text":
+            answer = {"criteria": [{"id": c["id"], "text": c["text"][:150]} for c in given["criteria"]]}
         else:
             answer = {"answer": [{"text": given["passages"][0]["title"], "sources": [given["passages"][0]["id"]]}], "missing": ""}
         (Path(cwd) / "answer.json").write_text(json.dumps(self.change(task, answer)))

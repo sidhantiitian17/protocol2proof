@@ -72,12 +72,15 @@ def check(tables, known_variables, settings):
     # These are expected-outcome presence checks, not execution of case logic.
     dynamic = {r["Check ID"] for r in t["EditChecks"] if "dynamic" in
                str(r.get("Check Category / Type") or "").casefold()}
+    derived = {r["Check ID"] for r in t["EditChecks"] if r.get("Check Category / Type") == "Derivation"}
     outcome_checks = set(results) | {r["Check ID"] for r in t["EditChecks"]}
     def cases_cover(k):
-        got = results.get(k,set())
+        got = {"Query" if r == "Soft query" else r for r in results.get(k,set())}      # a soft query is still a query
+        if k in derived:                                                            # a calculation has a result, not a pass or fail
+            return bool({str(r or "").strip() for r in got} - {"", "Query", "No query", "Not evaluated"})
         required = {"Shown","Hidden"} if k in dynamic or got & {"Shown","Hidden"} else {"Query","No query"}
         return required <= got
-    rule("CHK-4", "Edit checks", "Expected-positive and expected-negative cases are listed (not executed)", sorted(outcome_checks),
+    rule("CHK-4", "Edit checks", "Cases cover both outcomes, or give the calculated value (listed, not executed)", sorted(outcome_checks),
          [k for k in sorted(outcome_checks) if not cases_cover(k)], "look")
     reports = {r["ReportID"] for r in t["ReviewReports"]}
     linked = [r for r in t["DMP_Items"] if r.get("ReportID")]

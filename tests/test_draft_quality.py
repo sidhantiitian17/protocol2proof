@@ -131,6 +131,19 @@ class Quality(unittest.TestCase):
         self.assertIn("EC-ONE-SIDED",row["Examples"])
         self.assertEqual(row["Result"],"Look at")
 
+    def test_a_soft_query_and_a_calculated_value_count_as_outcomes(self):
+        def case(kind, *expected):
+            def change(t):
+                t["EditChecks"].append({"Check ID": "EC-X", "CRF Form OID": "FV", "Check Category / Type": kind})
+                t["TestCases"].extend({"Check ID": "EC-X", "Expected Result": e} for e in expected)
+            return "EC-X" in self.results(change)["CHK-4"]["Examples"]
+        self.assertFalse(case("Completeness", "No query", "Soft query"))
+        self.assertFalse(case("Derivation", "24.2"))
+        self.assertTrue(case("Derivation"))
+        self.assertTrue(case("Derivation", "No query"))
+        self.assertTrue(case("Completeness", "Soft query"))
+        self.assertTrue(case("Range", "No query"))
+
     def test_the_page_and_workbook_carry_the_checks(self):
         got = self.client.get("/api/study-draft", params={"study": STUDY, "version": "1.0"}).json()["quality"]
         self.assertGreater(sum(r["Result"] == "Pass" for r in got), 10)

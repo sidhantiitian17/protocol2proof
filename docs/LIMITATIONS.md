@@ -40,7 +40,7 @@ A "locally reviewed" file means that someone typed a name and approved the items
 
 - Matching, rule-based proposals and search give the same result each time and need no language model.
 - AI is off by default. With `--ai`, protocol excerpts and questions go to OpenAI, Anthropic or Google through that provider's command-line tool. Use it only with material you may share.
-- The model suggests CDASH and SDTM targets, log settings, fields and test cases for new content. The app checks the format and the library, labels each value as AI-suggested and keeps it out of reviewed files until a person confirms it. A valid suggestion can still be wrong.
+- The model suggests CDASH and SDTM targets, log settings, fields and test cases for new content, and short forms of eligibility text over 200 characters. A short form with a number or limit the protocol lacks is refused, but one that drops a detail is not: compare it with the full text beside it. The app checks the format and the library, labels each value as AI-suggested and keeps it out of reviewed files until a person confirms it. A valid suggestion can still be wrong.
 - In [our benchmark](BENCHMARK.md), the best model decided 15 of 20 log forms correctly. Check each one.
 - Written answers are checked for sources, numbers and visits. This catches many errors, not all.
 - A model on this device can write answers instead (`P2P_LOCAL_MODEL_URL` and `P2P_LOCAL_MODEL`). It fills no values.

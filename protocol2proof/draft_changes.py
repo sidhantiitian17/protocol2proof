@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 from html import unescape
 import re
 
+from . import draft_design
 from .recall_dev import canonical
 
 AREAS = ("Visits", "Activities", "Eligibility", "Endpoints", "Objectives", "Study design", "Conditions", "Protocol text")
@@ -163,6 +164,17 @@ def output_changes(old, new, teams):
     return out
 
 
+def look_again(tables, edit, teams):
+    """Review items and reports that keep their wording but depend on an endpoint the change touches."""
+    kind, id_ = edit.get("kind"), edit.get("id")
+    visit = next((r["Visit"] for r in tables["Visits"][1] if r["USDM Encounter ID"] == id_), None) if kind == "visit" else None
+    touched = {id_} if kind == "endpoint" else {r["Endpoint ID"] for r in tables["Endpoints"][1] if visit and visit in str(r["Visits"]).split(", ")}
+    text = {("DMP_Items", r["ItemID"]): r.get("Data Review Check") for r in tables["DMP_Items"][1]}
+    text |= {("ReviewReports", r["ReportID"]): r.get("Report") for r in tables["ReviewReports"][1]}
+    return [{"output": name, "team": teams.get(name, ""), "id": item, "text": str(text[name, item] or "")[:200], "endpoints": sorted(touched & set(found))}
+            for (name, item), found in draft_design.endpoint_links(tables).items() if touched & set(found) and not item.startswith("STUDY-")]
+
+
 def _restore(name, tables, wanted):
     wanted, out = Counter(wanted), []
     for row in _rows(name, tables):
@@ -228,7 +240,9 @@ def dependants(kind, id_, items, tables, lineage, teams, library_rows):
         ids = {r["Check ID"] for r in found.get("EditChecks", ())}
         rules["TestCases"] = lambda r: r["Check ID"] in ids
         critical = {f"measures {e}" for e in ([id_] if kind == "endpoint" else [k for k, v in ends.items() if set(v["activities"]) & acts])}
-        found["DMP_Items"] = [r for r in tables["DMP_Items"][1] if r.get("Selected Because") in critical] + found.get("DMP_Items", [])
+        named = {i for (t, i), e in draft_design.endpoint_links(tables).items() if t == "DMP_Items" and kind == "endpoint" and id_ in e}
+        first = [r for r in tables["DMP_Items"][1] if r.get("Selected Because") in critical or r["ItemID"] in named]
+        found["DMP_Items"] = first + [r for r in found.get("DMP_Items", []) if r not in first]
     for output, rule in rules.items():
         found[output] = [r for r in tables[output][1] if rule(r)]
     return [{"output": n, "team": teams.get(n, ""), "rows": len(found[n]), "examples": [_label(r) for r in found[n][:3]]} for n in tables if found.get(n)]

@@ -960,7 +960,7 @@ class DraftDesk:
         rules,_,_,_,_=self._bound()
         diff=draft_changes.output_changes(before,after,rules["teams"])
         receipt=digest(canonical(["local-planning-receipt/1",basis,plan["preview_sha256"],diff]))
-        return {**plan,"basis_sha256":basis,"preview_sha256":receipt,"output_changes":diff,"decisions_carried":0,
+        return {**plan,"basis_sha256":basis,"preview_sha256":receipt,"output_changes":diff,"look_again":draft_changes.look_again(before,body["edit"],rules["teams"]),"decisions_carried":0,
                 "values_carried":0,"can_export":False, **LOCAL_AUTHORITY}
 
     def changes(self, study, version, since):

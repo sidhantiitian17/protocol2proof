@@ -11,9 +11,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .draft_design import endpoint_links
 from .export import _write_line
 
 PENDING = "PENDING"
+OBJECTIVES = (("primary", "3.1"), ("secondary", "3.2"), ("exploratory", "3.3"))      # ICH M11 sections
 LONG = re.compile(r"N[A-Z][0-9A-F]{64}")
 SMALL = {"and", "or", "of", "the", "for", "to", "in", "at", "with", "by", "a", "an", "on"}
 WHY = ("Classification", "Match Score", "Rationale", "Review State")
@@ -147,6 +149,14 @@ def prepare(tables, lineage, library):
             r["Rationale"] = r.get("Selected Because") or (f"Uses data from {', '.join(f['FormName'] for f in used[:4])}" if used else "Study-wide library item")
             r.setdefault("Review State", "Suggested")
             r["_activities"] = sorted({x["Activity ID"] for f in used for x in links.get(f["FormOID"], [])})
+    measures = {r["Endpoint ID"]: _ids(r["Activity IDs"]) for r in out["Endpoints"][1]}
+    linked = endpoint_links(out)
+    for name, key in (("DMP_Items", "ItemID"), ("ReviewReports", "ReportID")):
+        for r in out[name][1]:
+            r["_endpoints"] = linked.get((name, r[key]), [])
+            r["Endpoint IDs"] = ", ".join(r["_endpoints"])
+            if r["_endpoints"] and r["Classification"] == "New":           # written for that endpoint, so only its activities
+                r["_activities"] = sorted({a for e in r["_endpoints"] for a in measures.get(e, ())})
     _new_targets(out, library)
     for r in out["DTA_Concepts"][1]:
         r["Match Score"] = {"Reused": 1.0}.get(r["Classification"])
@@ -158,6 +168,10 @@ def prepare(tables, lineage, library):
         r["Source"] = r.get("Source Activity IDs") or (form or {}).get("Source Activity IDs")
         r["Test cases"] = "\n".join(cases.get(r["Check ID"], []))
     return out, lineage, names
+
+
+def _ids(text):
+    return [x.strip() for x in str(text or "").split(",") if x.strip()]
 
 
 def _new_targets(out, library):
@@ -223,20 +237,28 @@ def collation(out):
 def trace(out, activities, before=None):
     """One lineage row for each component: where it came from, which library, and what changed since the last version."""
     rows = []
+    ends = {r["Endpoint ID"]: r for r in out["Endpoints"][1]}
+    section = {e: next((n for word, n in OBJECTIVES if word in str(r["Level"]).lower()), "3") for e, r in ends.items()}
+    was_end = {r["Endpoint ID"]: r for r in before["Endpoints"][1]} if before else {}
+    moved = {e for e, r in ends.items() if before and any(was_end.get(e, {}).get(c) != r.get(c) for c in ("Endpoint", "Timepoint", "Visits", "Activity IDs"))}
     for name, keys in KEYS.items():
         old = None if before is None else {tuple(r.get(k) for k in keys): r for r in before[name][1]}
         for r in out[name][1]:
-            found = r.get("_activities") or [x.strip() for x in str(r.get("Source Activity IDs") or r.get("Source") or "").split(",") if x.strip()]
+            acts = r.get("_activities") or _ids(r.get("Source Activity IDs") or r.get("Source"))
+            named = r.get("_endpoints") or []
+            found = [*named, *acts]
+            served = named if "_endpoints" in r else [e for e, x in ends.items() if set(_ids(x["Activity IDs"])) & set(acts)]
             key = tuple(r.get(k) for k in keys)
             was = old.get(key) if old is not None else None
             same = was is not None and all(was.get(c) == r.get(c) for c in out[name][0] if c not in ("Source Activity IDs", *WHY))
             level = r.get("LibraryLevel") or r.get("Library Level")
             rows.append({"Artifact": ARTIFACT[name], "Artifact ID": ".".join(str(k) for k in key if k and k != PENDING),
-                "Protocol source": ", ".join(found) or "Study-wide", "Section": ", ".join(sorted({activities.get(a) or ("Schedule of Activities" if a.startswith("ENC") else "Eligibility criteria" if a[:3] in ("IN-", "EX-") else "")
-                                      for a in found} - {""})),
+                "Protocol source": ", ".join(found) or "Study-wide", "Section": ", ".join(sorted({section.get(a) or activities.get(a) or ("Schedule of Activities" if a.startswith("ENC") else "Eligibility criteria" if a[:3] in ("IN-", "EX-") else "")
+                                      for a in found} - {""}, key=lambda s: [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"[.]", s)])),
+                "Endpoints": ", ".join(served), "Affected if": f"{', '.join(named)} changes" if named else "",
                 "Library origin": "Created for this study" if r["Classification"] == "New" else " ".join(str(x) for x in ("Library:", r.get("FormOID") or r.get("CRF Form OID") or key[0], r.get("Version"), f"({level})" if level else "") if x),
                 "Classification": r["Classification"],
-                "Change status": "First version" if old is None else "Added" if was is None else "Unchanged" if same else "Changed",
+                "Change status": "First version" if old is None else "Added" if was is None else "Changed" if not same else f"Affected: {', '.join(e for e in named if e in moved)} changed" if moved & set(named) else "Unchanged",
                 "Review State": r.get("Review State")})
     return rows
 
@@ -307,8 +329,8 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
             "Codelist", "SDTM Target", "Core", "LibraryLevel", *WHY], _cdash(out)), *extra("New_Form_Proposals", "New_Form_Proposals")]),
         "Edit_Check_Specification": ("Edit Check Specification", ["Each test case reads: case: input → expected result."],
             [sheet("EditChecks", "EditChecks", "Source", "Test cases", *WHY), sheet("TestCases", "TestCases")]),
-        "Data_Management_Plan": ("Data Management Plan", [], [sheet("DMP_Items", "DMP_Items", *WHY), sheet("Endpoints", "Endpoints")]),
-        "Report_List": ("Data Review Report List", [], [sheet("ReviewReports", "ReviewReports", *WHY)]),
+        "Data_Management_Plan": ("Data Management Plan", [], [sheet("DMP_Items", "DMP_Items", "Endpoint IDs", *WHY), sheet("Endpoints", "Endpoints")]),
+        "Report_List": ("Data Review Report List", [], [sheet("ReviewReports", "ReviewReports", "Endpoint IDs", *WHY)]),
         "Data_Transfer_Agreement": ("Data Transfer Agreement", ["Start with Reader_View. The numbered sheets hold the detail."],
             [sheet("Reader_View", "DTA_Summary"), sheet("1_Study_Selection", "DTA_Study"),
              ("2_DTA_Data_Type", types[0], [r for r in types[1] if r["DTAID"] in kinds]),
@@ -317,8 +339,8 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
              sheet("6b_Reconciliation", "DTA_Reconciliation"), sheet("6c_Unit_Conversions", "DTA_Conversions")]),
         "SDTM_Metadata": ("SDTM Metadata", [], [sheet("Datasets", "SDTM_Datasets", *WHY), sheet("Variables", "SDTM_Variables", *WHY),
             sheet("Codelists", "SDTM_Codelists"), *extra("New_Variables", "New_SDTM_Metadata"), *(sheet(n[5:], n) for n in TRIAL)]),
-        "Lineage": ("Lineage", ["Artifacts has one row for each component. Form_Matches explains each activity-to-form match."],
-            [("Artifacts", ["Artifact", "Artifact ID", "Protocol source", "Section", "Library origin", "Classification", "Change status", "Review State"],
+        "Lineage": ("Lineage", ["Artifacts has one row for each component. Endpoints lists the endpoints its activities measure. Affected if names an endpoint the item depends on. Form_Matches explains each activity-to-form match."],
+            [("Artifacts", ["Artifact", "Artifact ID", "Protocol source", "Section", "Endpoints", "Affected if", "Library origin", "Classification", "Change status", "Review State"],
               trace(out, activities, old)),
              ("Form_Matches", ["FormOID", "Activity ID", "Activity", "Classification", "Match Score", "Rationale", "Evidence", "Protocol Source", "Review State",
               "Reviewer", "Reason"], links)]),

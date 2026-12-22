@@ -713,6 +713,12 @@ $('try').addEventListener('click',async()=>{
      ['added','removed','changed'].filter(k=>c[k]).map(k=>c[k]+' '+k).join(', ')));
     parts.push(make('strong',team||'Study team'),list);
    }
+   const again=plan.look_again||[];
+   if(again.length){
+    const list=make('ul');
+    for(const r of again)list.append(make('li',(outputNames[r.output]||r.output)+': '+r.id+' ('+r.endpoints.join(', ')+'). '+r.text));
+    parts.push(make('strong','Check again: same wording, but they depend on this endpoint'),list);
+   }
    const download=button('Download the changed drafts',async()=>{
     download.disabled=true;
     try{

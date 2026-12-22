@@ -18,7 +18,7 @@ Section numbers refer to the NEST 3.0 participant guide for PS-03.
 | 2.1 | Interpret the protocol reliably and completely | Protocol column; trace of any visit or endpoint | Met |
 | 2.1, 9.1 | Match the library, with class, score and reason | Decision panel; eCRF Specification. Classes are Reused, Reused with modification and New | Met |
 | 2.1, 9.2 | Create new content in line with CDISC | **Build with AI**, or the rule-based proposals without AI; rows marked New | Met as drafts. CDASH and SDTM names need review |
-| 2.1 | Trace each artifact and determine impact | Graph; Lineage workbook; **Try a change** | Met |
+| 2.1, A.5 | Trace each artifact and determine impact | Graph; Lineage workbook, with endpoints and what each item is affected by; **Try a change** | Met. Library review items are linked to primary endpoints only |
 | 2.1, 11 | Present results simply, with few clicks | One-screen home page; role view | Met |
 | 2.2 | eCRF, Collation List, DTA | Study package | Met |
 | 2.2 | Edit checks, DMP, reports | Study package | Met. The app marks some DMP limits `PENDING` |

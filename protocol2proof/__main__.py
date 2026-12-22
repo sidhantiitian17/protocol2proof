@@ -3,6 +3,7 @@ import argparse
 import os
 import shutil
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -67,4 +68,5 @@ def main(argv=None):
 
 
 if __name__=="__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # stopping the launcher also stops the server it started
     raise SystemExit(main())
