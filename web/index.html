@@ -27,6 +27,13 @@
 <details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
 <details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
 <div id="draft-impact-body" aria-live="polite"></div></details>
+<details id="draft-ask"><summary>Search this study locally</summary><form id="draft-ask-form"><label for="draft-question">Question</label>
+<div class="draft-bar"><input id="draft-question" maxlength="500" placeholder="Which forms are collected at Week 26?"><button type="submit" class="primary" id="draft-ask-send">Ask</button></div></form>
+<p id="draft-ask-model" class="hint"></p><div id="draft-answer" aria-live="polite"></div></details>
+<details id="draft-quality"><summary id="draft-quality-title">Automatic checks</summary><ul id="draft-quality-list"></ul>
+<p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the locally reviewed trial design</a>.</p></details>
+<details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>
+<form id="draft-values-form"></form><p class="hint">Saved values appear in the draft. Review the current snapshot separately before they can appear in a locally reviewed export.</p><label for="draft-value-reason">Value review reason</label><input id="draft-value-reason" maxlength="256"><button id="draft-value-review" type="button" disabled>Confirm current supplied values for local review</button><p id="draft-value-reviewed-state"></p><p id="draft-values-status" role="status" class="mini"></p></details>
 <h3>Outputs</h3><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
 <a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download locally reviewed draft</a></div>
 <p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>

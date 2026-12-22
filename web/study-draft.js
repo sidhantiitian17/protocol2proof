@@ -1,5 +1,7 @@
 /* Suggested study build. All protocol and library text is written with textContent. */
 import {refreshDependants,setImpactScope} from './draft-impact.js';
+import {refreshValues,setValueScope} from './draft-values.js';
+import {setAskScope} from './draft-ask.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Locally approved',rejected:'Rejected',stale:'Review again'};
@@ -22,12 +24,12 @@ const say=text=>{$('status').textContent=text};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;setImpactScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;setImpactScope(next);setValueScope(next,refresh);setAskScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
  try{const r=await fetch(url('/api/study-draft'));if(!r.ok)throw Error('HTTP '+r.status);const got=await r.json();if(mine!==seq||where!==scope)return false;
-  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();return true;
+  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();refreshValues();return true;
  }catch(err){if(mine===seq)say('Could not load the study draft ('+err.message+').');return false}
 }
 async function send(items,reason=''){
@@ -79,8 +81,14 @@ const TITLES={Forms:'eCRF forms',Fields:'eCRF fields',Codelists:'eCRF codelists'
 function tables(){
  const s=$('table'),keep=s.value||'Form_by_Visit';s.replaceChildren(...Object.entries(data.tables).map(([k,t])=>make('option',`${TITLES[k]??k} (${t.total})`,{value:k})));s.value=keep;grid();
  $('download').href=url('/api/study-draft.xlsx',{scope:'draft'});const blocking=data.open.filter(o=>o['Blocks reviewed export']==='Yes');$('reviewed').href=url('/api/study-draft.xlsx',{scope:'reviewed'});$('reviewed').hidden=blocking.length>0;
- $('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
+ $('design-file').href=url('/api/study-draft/trial-design.zip');quality();$('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
  $('open').replaceChildren(...data.open.map(o=>make('li',`${o.Activity}: ${o.Issue}`)),...data.unassigned.map(u=>make('li',`${formName(u.form)} is mentioned in the protocol but no activity uses it: “${u.text}”`)));
+}
+export const qualityCount=rows=>['Fix','Look at','Pass','Nothing to check'].map(r=>[r,rows.filter(q=>q.Result===r).length]);
+function quality(){
+ const [[,fix],[,look],[,pass],[,unassessed]]=qualityCount(data.quality);$('quality-title').textContent=`Automatic checks: ${fix} to fix, ${look} to look at, ${pass} passed, ${unassessed} not assessed`;
+ const order=['Fix','Look at','Pass','Nothing to check'];$('quality-list').replaceChildren(...data.quality.filter(q=>order.includes(q.Result)).sort((a,b)=>order.indexOf(a.Result)-order.indexOf(b.Result)).map(q=>{
+  const li=make('li');li.append(make('strong',`${q.Result}: `),document.createTextNode(q['What is checked']+(q.Problems?`. ${q.Problems} of ${q['Rows checked']}: ${q.Examples}${q.Problems>5?'; …':''}`:'')));return li}));
 }
 function grid(){
  const t=data.tables[$('table').value],table=make('table'),head=make('tr'),body=make('tbody');head.append(...t.columns.map(c=>make('th',c,{scope:'col'})));const thead=make('thead');thead.append(head);
