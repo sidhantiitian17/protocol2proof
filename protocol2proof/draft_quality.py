@@ -1,7 +1,7 @@
 """Automatic checks on a study draft, and its trial design as Dataset-JSON for an outside conformance tool.
 
-These rules find broken links and values that cannot be right. They are not the CDISC conformance rules;
-``core_check`` runs those with the published engine.
+These rules test local structure, not CDISC conformance. See docs/XPT-rehearsal.md for the separate
+synthetic CORE SQL SDTMIG experiment; exporting a workbook never runs that engine.
 """
 from collections import Counter
 from io import BytesIO

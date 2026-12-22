@@ -1,0 +1,24 @@
+name: One-time synthetic CORE SQL proof
+on:
+  push:
+    branches: [proof/core-sql-v025-once]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.repository == 'sidhantiitian17/protocol2proof' && !github.event.deleted && github.ref == 'refs/heads/proof/core-sql-v025-once'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch only the exact public push without checkout credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch -q --depth=1 https://github.com/sidhantiitian17/protocol2proof.git "$GITHUB_SHA"
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Isolated baseline and single-mutation synthetic comparison
+        shell: bash
+        run: timeout --signal=TERM --kill-after=30s 50m bash tools/temporary-hosted-sql.sh

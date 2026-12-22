@@ -1,4 +1,4 @@
-"""Run the published CDISC CORE engine on a trial design download and sort what it says.
+"""Legacy Dataset-JSON adapter for a compatible CDISC Pandas engine. Not the CORE SQL SDTMIG route.
 
 The engine is not a dependency. Clone https://github.com/cdisc-org/cdisc-rules-engine, install it in its own
 Python 3.12 environment, and pass both paths. Example:

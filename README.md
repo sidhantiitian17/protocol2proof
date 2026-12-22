@@ -14,6 +14,7 @@ To use your own participant kit, restart with `python -m protocol2proof start --
 
 | Source | What Protocol2Proof uses it for |
 | --- | --- |
+| [CDISC Open Rules](https://www.cdisc.org/ja/node/10022) / [Verisian CORE SQL v1.0.0](https://github.com/verisianHQ/cdisc-rules-engine/releases/tag/v1.0.0) | [Synthetic five-domain validation rehearsal](docs/XPT-rehearsal.md). The production rule engine and its dependencies are not bundled in the app. No actual conformance result could be obtained on the restricted development host. |
 | [CDISC COSMoS](https://github.com/cdisc-org/COSMoS#license) | Public Biomedical Concept and SDTM Dataset Specialization metadata for standards-reference checks. Content based on COSMoS is used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); its software license is separate (MIT). |
 | [CDISC 360i: Pilot Study LZZT](https://github.com/cdisc-org/360i/tree/24bd98bdcea3db3046436e6a749bbbc92196fe12/data/protocol/LZZT) | CDISC study-design metadata (CC BY 4.0) exercises the scoped USDM loader: 118 direct activity/encounter pairs, not sponsor form mappings. A blank annotated CRF and legacy SDTM Define were inspected separately as metadata-only reference artifacts. No patient records were used or redistributed. |
 | [pharmaverse sdtm.oak: Path to Automation](https://pharmaverse.github.io/sdtm.oak/articles/study_sdtm_spec.html) | The documented **draft** column definitions informed our study-mapping worksheet. We did not run the R transformation engine or copy its example datasets. |
