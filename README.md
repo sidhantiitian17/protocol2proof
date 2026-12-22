@@ -7,8 +7,8 @@ Protocol2Proof turns a digital clinical trial protocol into draft study specific
 ## What it does
 
 1. **Reads the protocol.** Visits, activities, endpoints, conditions and eligibility come from the USDM JSON.
-2. **Matches it to the library.** Each match has a classification, a score and a reason. Gaps become new study forms.
-3. **Fills the gaps with AI.** A language model suggests CDASH variables, SDTM targets, log settings and test cases. The app checks every suggestion and labels it.
+2. **Matches it to the library.** Each match is Reused, Reused with modification or New, with a score and a reason. Gaps become new study forms.
+3. **Fills the gaps.** Built-in rules propose variables for each new field. With AI on, a language model suggests CDASH variables, SDTM targets, log settings and test cases. The app checks every suggestion and labels it.
 4. **Shows the whole chain.** One screen links protocol, activities, forms and outputs. Select anything to trace it both ways.
 5. **Handles change.** Compare two protocol versions, try a change before it is made, or compare two studies.
 6. **Delivers the files.** One download holds a workbook for each deliverable, in the library's own layout.
@@ -33,7 +33,7 @@ To turn the AI on, add one of these. Each uses a command-line tool you have alre
 | `--ai claude` | Claude Sonnet 5.6 |
 | `--ai antigravity` | Gemini Hydrogen |
 
-Add `--ai-model NAME` to choose another model, and `--ai-cache ~/.cache/protocol2proof-ai` to keep answers between runs. With AI on, protocol excerpts and questions go to that provider. More in [the AI core](docs/AI-CORE.md).
+Claude Opus 5.6 scored highest in [our benchmark](docs/BENCHMARK.md), within the margin of chance: use `--ai claude --ai-model claude-opus-5-6`. Add `--ai-model NAME` to choose any other model, and `--ai-cache ~/.cache/protocol2proof-ai` to keep answers between runs. With AI on, protocol excerpts and questions go to that provider. More in [the AI core](docs/AI-CORE.md).
 
 ## What you can download
 
@@ -43,19 +43,20 @@ Add `--ai-model NAME` to choose another model, and `--ai-cache ~/.cache/protocol
 | --- | --- |
 | Collation List | Visits, windows and the form-by-visit matrix, in the format of the sample lists |
 | eCRF Specification | Forms, fields and codelists, reused and new |
-| CDASH Metadata | CDASH variable and SDTM target for each field |
+| CDASH Metadata | CDASH variable and SDTM target for each field, and the rule-based proposals for new fields |
 | Edit Check Specification | Library checks plus study checks, with test cases |
 | Data Management Plan | Review items, risk indicators, limits and critical data |
 | Report List | Data review reports |
 | Data Transfer Agreement | A plain-language reader view, then the full detail |
 | SDTM Metadata | Datasets, variables, codelists and the trial design domains |
 | Lineage | Source, protocol section, library origin and change status of every component |
-| Open Items | Everything that still needs a person |
+| Open Items | Everything that still needs a person, automatic checks and recorded decisions |
 
 ## Find your way around
 
 - [Demo script](docs/DEMO.md): a five-minute walkthrough
 - [Requirement map](docs/REQUIREMENTS.md): where each part of the problem statement is met, and what is not
+- [Limitations](docs/LIMITATIONS.md): what has not been reviewed or proven
 - [AI core](docs/AI-CORE.md): how the model is instructed, limited and checked
 - [Model benchmark](docs/BENCHMARK.md): how five AI models scored on this app, with [bar charts](docs/benchmark.html)
 - [Engine notes](docs/ENGINE-NOTES.md): background on the rules engine
@@ -79,7 +80,7 @@ node --test web/tests/*.test.mjs
 ## Limits
 
 - Every output is a draft for human review. Nothing here is for clinical or regulatory use.
-- No clinical expert has reviewed the mappings. Agreement with the kit's library is not clinical validation.
+- **Independent expert review has not been done.** Agreement with the kit's library is not clinical validation. See the [full limitations](docs/LIMITATIONS.md).
 - Reviewer names are typed in, not verified. Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
 - Participant kit files are not in this repository and must not be committed.
 

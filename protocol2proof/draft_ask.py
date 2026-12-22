@@ -1,4 +1,9 @@
-"""Local retrieval of draft records. No outbound transport or clinical interpretation."""
+"""Questions about one study draft, answered from its own records.
+
+Search always works. An operator may also name a language model that runs on this device. Only a loopback address is
+accepted, so no study text can leave the device. A model's sentence is kept only when it cites passages it was given and
+every number, visit and measurement in it appears in them. The passages are always shown with it.
+"""
 from collections import Counter
 from dataclasses import dataclass, field
 import json
@@ -7,6 +12,7 @@ import os
 import re
 from urllib.parse import urlsplit
 
+import httpx
 
 
 MAX_QUESTION = 500
@@ -52,6 +58,21 @@ def configured(environ=os.environ):
     return None
 
 
+def on_this_device(environ=os.environ):
+    """A model with an OpenAI-style chat endpoint on a loopback address, or None. Any other address is refused."""
+    url, name = environ.get("P2P_LOCAL_MODEL_URL", "").strip().rstrip("/"), environ.get("P2P_LOCAL_MODEL", "").strip()
+    if not url and not name:
+        return None
+    try:
+        parts = urlsplit(url)
+        parts.port
+    except ValueError:
+        parts = urlsplit("")
+    if not name or parts.scheme != "http" or parts.hostname not in LOCAL or parts.username or parts.query or parts.fragment:
+        raise ModelFailed("The model setting was ignored. Set P2P_LOCAL_MODEL_URL to an address on this device, such as http://127.0.0.1:11434/v1, and P2P_LOCAL_MODEL to its name.")
+    return Model(url, name)
+
+
 # ---- passages ---------------------------------------------------------------------------
 
 def _pieces(text):
@@ -76,7 +97,16 @@ def passages(facts, view, names):
     folders = {r["FolderOID"]: r["Visit"] for r in t["Visits"]}
     for folder, visit in folders.items():
         at = [f"{r['FormName']}: {r[folder]}" for r in t["Form_by_Visit"] if r.get(folder)]
-        add("Schedule", f"Schedule entries at {visit}", f"{len(at)} forms: " + (", ".join(at) or "none"), "Collation")
+        # A list can be cut between entries without changing its meaning. Prose is never cut.
+        parts, line = [], ""
+        for entry in at or ["none"]:
+            if line and len(line) + len(entry) > CHUNK - 60:
+                parts.append(line)
+                line = ""
+            line += (", " if line else "") + entry
+        parts.append(line)
+        for n, part in enumerate(parts, 1):
+            add("Schedule", f"Schedule entries at {visit}", f"{len(at)} forms" + (f" (part {n} of {len(parts)})" if len(parts) > 1 else "") + ": " + part, "Collation")
     for r in t["Form_by_Visit"]:
         when = [f"{v}: {r[f]}" for f, v in folders.items() if r.get(f)]
         add("Schedule", f"Visits for {r['FormName']}", ("LOGS: X. " if r.get("LOGS") == "X" else "") +
@@ -163,6 +193,9 @@ def search(question, found, limit, *, per_kind=PER_KIND, strict=True):
         visits,_ = _anchors(question)
         if visits and visits <= _anchors(found[n]["title"])[0]:
             score *= 3
+            # "Which forms ... at Week 4?" asks for the schedule, not for every record that mentions the visit.
+            if found[n]["kind"] == "Schedule" and wanted & {"form", "collected", "schedule"}:
+                score *= 3
         if score:
             ranked.append((-score, n))
     out, used = [], Counter()
@@ -175,10 +208,71 @@ def search(question, found, limit, *, per_kind=PER_KIND, strict=True):
     return out
 
 
+# ---- model ------------------------------------------------------------------------------
+
+def _call(model, question, chosen, transport=None):
+    body = {"model": model.name, "messages": [{"role": "system", "content": RULES}, {"role": "user", "content": json.dumps(
+        {"question": question, "passages": {f"S{n}": f"{p['kind']} | {p['title']} | {p['text']}" for n, p in enumerate(chosen, 1)}}, ensure_ascii=False)}]}
+    try:
+        with httpx.Client(trust_env=False, timeout=httpx.Timeout(90, connect=10), follow_redirects=False, transport=transport) as client:
+            r = client.post(model.url + "/chat/completions", json=body)
+    except httpx.HTTPError as exc:
+        raise ModelFailed(f"The model on this device did not answer ({type(exc).__name__}).") from None
+    if r.status_code != 200:
+        hint = "check P2P_LOCAL_MODEL_URL and P2P_LOCAL_MODEL" if r.status_code == 404 else "try again later"
+        raise ModelFailed(f"The model on this device refused the request (HTTP {r.status_code}); {hint}.")
+    try:
+        text = r.json()["choices"][0]["message"]["content"]
+        start, end = text.index("{"), text.rindex("}") + 1
+        answer = json.loads(text[start:end])["answer"]
+        if not isinstance(answer, list):
+            raise ValueError
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        raise ModelFailed("The model's reply was not in the expected form, so it is not shown.") from None
+    return answer
+
+
+def _numbers(text):
+    return {n.replace(",", "").strip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", str(text))}
+
+
+def supported(answer, chosen):
+    """Split sentences into those the cited passages can back and a count of the rest."""
+    kept, dropped = [], 0
+    for part in answer[:20]:
+        text, sources = (part.get("text"), part.get("sources")) if isinstance(part, dict) else (None, None)
+        cited = [int(s[1:]) - 1 for s in sources if isinstance(s, str) and re.fullmatch(r"S[1-9]\d?", s)] if isinstance(sources, list) else []
+        cited = list(dict.fromkeys(c for c in cited if c < len(chosen)))
+        ok = isinstance(text, str) and 0 < len(text) <= 1000 and cited and len(cited) == len(set(map(str, sources)))
+        # "Week 26" must appear as such in a cited passage, not as a week in one and a 26 in another.
+        places, values = _anchors(text) if ok else (set(), set())
+        shown = [_anchors(f"{chosen[c]['title']}. {chosen[c]['text']}") for c in cited]
+        ok = ok and places <= set().union(*(a for a, _ in shown), set()) and values <= set().union(*(b for _, b in shown), set())
+        # A yes or no is a judgement the passages do not make.
+        ok = ok and not re.match(r"\s*(?:yes|no)\b", text, re.I)
+        if ok and _numbers(text) <= set().union(*(_numbers(f"{chosen[c]['title']} {chosen[c]['text']} {chosen[c]['source']}") for c in cited)):
+            kept.append({"text": text.strip(), "sources": cited})
+        else:
+            dropped += 1
+    return kept, dropped
+
+
 def ask(question, found, model=None, transport=None):
     if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION:
         raise AskRefused(f"Enter a question of up to {MAX_QUESTION} characters.")
     chosen = search(question, found, SHOWN)
-    return {"mode": "search", "sentences": [], "removed": 0, "passages": chosen,
-            "note": ("Matching source excerpts, not an answer or clinical approval. PENDING is unresolved; a local decision is not sponsor sign-off." if chosen else
-                     "No matching record in this study. This does not establish absence.")}
+    out = {"mode": "search", "sentences": [], "removed": 0, "passages": chosen,
+           "note": ("Matching source excerpts, not an answer or clinical approval. PENDING is unresolved; a local decision is not sponsor sign-off." if chosen else
+                    "No matching record in this study. This does not establish absence.")}
+    # Checked again here: a model elsewhere is never called, however it was set.
+    if not model or not chosen or model.host not in LOCAL:
+        return out
+    try:
+        kept, dropped = supported(_call(model, " ".join(question.split()), chosen, transport), chosen)
+    except ModelFailed as exc:
+        return {**out, "note": f"{exc} {out['note']}"}
+    if not kept:
+        return {**out, "removed": dropped, "note": f"The model gave no answer that these records support. {out['note']}"}
+    # Every passage stays on the page and keeps its number, so a reader can check a sentence against all of them.
+    return {**out, "mode": "answer", "sentences": [{"text": k["text"], "sources": [n + 1 for n in k["sources"]]} for k in kept], "removed": dropped,
+            "note": "Written by the model on this device from the records below. Check each sentence against its source. It is not clinical approval."}

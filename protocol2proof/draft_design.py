@@ -162,14 +162,17 @@ def study_checks(tables, criteria=(), pending="PENDING"):
             continue
         name, form = str(r.get("Question Text") or "").strip().rstrip("?"), forms[r["FormOID"]]["FormName"]
         at = dict(variable=r.get("CDASH Variable"), source=r.get("Source Activity IDs"))
+        optional = r.get("Core") == "Optional"                             # the protocol concept does not require an answer
         if str(r.get("Data Type")).lower() in ("date", "datetime"):
-            add(r["FormOID"], r["FieldOID"], "Date plausibility", f"{name} ({form}) must be present and must not be in the future.",
-                f"{name} is missing or in the future. Please verify the date.",
-                [("Past date", "Yesterday", "No query"), ("Today", "Today", "No query"), ("Future date", "Tomorrow", "Query"), ("Blank", "No date", "Query")], **at)
+            add(r["FormOID"], r["FieldOID"], "Date plausibility", f"{name} ({form}) must {'' if optional else 'be present and must '}not be in the future.",
+                f"{name} is {'' if optional else 'missing or '}in the future. Please verify the date.",
+                [("Past date", "Yesterday", "No query"), ("Today", "Today", "No query"), ("Future date", "Tomorrow", "Query"), ("Blank", "No date", "No query" if optional else "Query")], **at)
         else:
-            add(r["FormOID"], r["FieldOID"], "Required if", f"{name} is required when the {form} form is completed.",
+            ask = "Soft query" if optional else "Query"
+            add(r["FormOID"], r["FieldOID"], "Completeness" if optional else "Required if",
+                f"{name} is {'expected but optional' if optional else 'required'} when the {form} form is completed.",
                 f"{name} is missing. Please complete it or give the reason it was not done.",
-                [("Answered", "Form completed, value entered", "No query"), ("Blank", "Form completed, no value", "Query")], **at)
+                [("Answered", "Form completed, value entered", "No query"), ("Blank", "Form completed, no value", ask)], action=ask, **at)
     seen = {}
     for r in tables["Occurrences"][1]:
         seen.setdefault(r["FormOID"], []).append((r["Activity ID"], tuple(c.get("text") or "" for c in json.loads(r["Conditions"] or "[]"))))

@@ -65,6 +65,7 @@ Neither PS-03 document asks for one, so none was tested.
 - Part of the app’s model connection code was edited while the first runs were under way. The scoring, test items and model instructions did not change.
 - GPT-6.3 Astra and GPT-6.2 Sol both left several laboratory activities without a form. We read Astra’s saved reply: the blanks were its own answer, so they count as misses.
 - The benchmark was built and run with Claude Code, and two of the models tested are Claude models. The answer keys come from the kit and the rules, not from a model.
+- The models ran on the app as it stood before the final release merge. That merge added rule-based proposals and changed some draft rows, so a new run may give slightly different scores.
 - Times and tokens include each command-line client’s own overhead, so they compare the setups as you would use them, not the bare models.
 
 ## Run it again

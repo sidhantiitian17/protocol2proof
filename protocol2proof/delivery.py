@@ -105,7 +105,7 @@ def _domains(text):
     return set(re.findall(r"\b[A-Z]{2}\b", str(text or "")))
 
 
-def prepare(tables, lineage, library, *, elsewhere=()):
+def prepare(tables, lineage, library):
     """The draft tables with readable IDs and, on every component, why it is there."""
     names = short_ids(tables, {r["FormOID"] for r in library["forms"][1]})
     out = {k: (list(c), [{a: renamed(b, names) for a, b in r.items()} for r in rows]) for k, (c, rows) in tables.items()}
@@ -114,7 +114,7 @@ def prepare(tables, lineage, library, *, elsewhere=()):
     for r in lineage:
         links.setdefault(r["FormOID"], []).append(r)
     forms = {r["FormOID"]: r for r in out["Forms"][1]}
-    elsewhere = {n.casefold() for n in elsewhere}
+    candidates = {r["FormOID"]: f"{r['Library candidate']}: {r['Why']}" for r in out.get("New_Forms", ((), ()))[1]}
 
     def why(form):
         found = [r for r in links.get(form, []) if r.get("Match Score") is not None]
@@ -125,7 +125,7 @@ def prepare(tables, lineage, library, *, elsewhere=()):
         score, text = why(r["FormOID"])
         fresh = r["Classification"] == "New"
         r["Match Score"], r["Rationale"] = (None, "No library form covers this protocol activity") if fresh else (score, text)
-        r["Library Candidate"] = "Yes: another loaded study also needs it" if fresh and r["FormName"].casefold() in elsewhere else "Review" if fresh else ""
+        r["Library Candidate"] = candidates.get(r["FormOID"], "Review") if fresh else ""
         r["_reason"] = f"Part of form {r['FormName']}"
     for name in ("Fields", "EditChecks"):
         for r in out[name][1]:
@@ -278,13 +278,14 @@ def _with(columns, *more):
     return [*(c for c in columns if c not in drop and c not in more), *more]
 
 
-def package(study, version, tables, lineage, open_items, library, *, activities, before=None, elsewhere=(), history=(), note=None, reviewed=False):
+def package(study, version, tables, lineage, open_items, library, *, activities, before=None, history=(), quality=(), note=None, reviewed=False):
     """The whole study package as a zip of workbooks."""
-    out, links, names = prepare(tables, lineage, library, elsewhere=elsewhere)
+    out, links, names = prepare(tables, lineage, library)
     old = prepare(*before, library)[0] if before else None
     visits, columns, matrix, conditions, undecided = collation(out)
     state = note or ("Reviewed mappings only." if reviewed else "Draft. Rows marked Suggested have not been approved by a reviewer.")
-    head = [f"{study} | Protocol version {version}", state, "PENDING marks a value a person must supply; see the Open Items workbook."]
+    head = [f"{study} | Protocol version {version}", state, "PENDING marks a value a person must supply; see the Open Items workbook.",
+            "Independent expert review has not been done. Not for clinical or regulatory use."]
     t = lambda name: out[name]
     kinds = {r["DTAID"] for r in t("DTA_Study")[1]}
     types = library.get("dta_types", ([], []))
@@ -293,6 +294,8 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
     seen = set()
     items = [o for o in items if not (key := tuple(map(str, o.values()))) in seen and not seen.add(key)]
     sheet = lambda title, name, *more: (title, _with(t(name)[0], *more), t(name)[1])
+    extra = lambda title, name: [sheet(title, name)] if t(name)[1] else []        # only when the study has new forms
+    out.update({k: out.get(k, ([], [])) for k in ("New_Form_Proposals", "New_SDTM_Metadata")})
     books = {
         "Collation_List": ("Collation List: Form-by-Visit Matrix", ["X = form expected at that visit. LOGS = log form that can be entered at any time.",
             "Conditions lists the forms that apply only to some participants."],
@@ -301,7 +304,7 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
         "eCRF_Specification": ("eCRF Specification", ["Match Score is the score of the library form match, from 0 to 1. New components have none."],
             [sheet("Forms", "Forms", *WHY, "Library Candidate"), sheet("Fields", "Fields", *WHY), sheet("Codelists", "Codelists")]),
         "CDASH_Metadata": ("CDASH Metadata", [], [("Form_Templates", ["Form", "FieldOID", "CDASH Variable", "Question Text", "Field Name", "Data Type",
-            "Codelist", "SDTM Target", "Core", "LibraryLevel", *WHY], _cdash(out))]),
+            "Codelist", "SDTM Target", "Core", "LibraryLevel", *WHY], _cdash(out)), *extra("New_Form_Proposals", "New_Form_Proposals")]),
         "Edit_Check_Specification": ("Edit Check Specification", ["Each test case reads: case: input → expected result."],
             [sheet("EditChecks", "EditChecks", "Source", "Test cases", *WHY), sheet("TestCases", "TestCases")]),
         "Data_Management_Plan": ("Data Management Plan", [], [sheet("DMP_Items", "DMP_Items", *WHY), sheet("Endpoints", "Endpoints")]),
@@ -313,7 +316,7 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
              sheet("6_Transfer_Requirements", "DTA_Requirements"), sheet("6a_Transfer_Variables", "DTA_Variables"),
              sheet("6b_Reconciliation", "DTA_Reconciliation"), sheet("6c_Unit_Conversions", "DTA_Conversions")]),
         "SDTM_Metadata": ("SDTM Metadata", [], [sheet("Datasets", "SDTM_Datasets", *WHY), sheet("Variables", "SDTM_Variables", *WHY),
-            sheet("Codelists", "SDTM_Codelists"), *(sheet(n[5:], n) for n in TRIAL)]),
+            sheet("Codelists", "SDTM_Codelists"), *extra("New_Variables", "New_SDTM_Metadata"), *(sheet(n[5:], n) for n in TRIAL)]),
         "Lineage": ("Lineage", ["Artifacts has one row for each component. Form_Matches explains each activity-to-form match."],
             [("Artifacts", ["Artifact", "Artifact ID", "Protocol source", "Section", "Library origin", "Classification", "Change status", "Review State"],
               trace(out, activities, old)),
@@ -321,7 +324,8 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
               "Reviewer", "Reason"], links)]),
         "Open_Items": ("Open Items", ["Everything that still needs a person."],
             [("Open_Items", ["Item", "Activity", "Issue", "Blocks reviewed export"], items),
-             ("Decisions", ["ts", "key", "action", "forms", "new_name", "reviewer", "reason"], list(history))]),
+             ("Automatic_Checks", list(quality[0]) if quality else ["Rule"], list(quality)),
+             ("Decisions", ["ts", "key", "action", "forms", "new_name", "modification", "reviewer", "reason"], list(history))]),
     }
     buffer = BytesIO()
     prefix = ("HYPOTHETICAL_" if note else "") + re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}")
