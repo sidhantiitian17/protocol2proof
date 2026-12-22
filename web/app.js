@@ -1,5 +1,6 @@
 import {setEngineeringScope} from './engineering-desk.js';
 import {setDraftScope} from './study-draft.js';
+import {wireIntake} from './draft-impact.js';
 import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
 import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,scopeCard,warningSummary,reviewReadiness} from './logic.js';
 const $=id=>document.getElementById(id);
@@ -101,4 +102,4 @@ async function load(scope){
  }catch(err){if(current!==seq)return;data=null;render();showTools(null);$('notice').textContent='Could not load this study ('+String(err.message)+'). No records are shown.';$('retry').hidden=false}
  finally{if(current===seq)$('desk').removeAttribute('aria-busy')}
 }
-$('retry').addEventListener('click',()=>activeScope?load(activeScope):discover());$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);startWorkbench(load);
+$('retry').addEventListener('click',()=>activeScope?load(activeScope):discover());$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);wireIntake(discover);startWorkbench(load);

@@ -1,24 +1,27 @@
 /* Suggested study build. All protocol and library text is written with textContent. */
+import {refreshDependants,setImpactScope} from './draft-impact.js';
 const $=id=>document.getElementById('draft-'+id);
-const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
+export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Approved',rejected:'Rejected',stale:'Review again'};
 const WHY={activity:'activity description',concepts:'data concept',schedule:'visits',conditions:'conditions',eligibility:'eligibility criteria',suggestion:'suggested form',library:'library form',activities:'activities',tests:'tests',visits:'visits',template:'transfer template',arms:'arms and elements',summary:'study summary',endpoints:'endpoints'};
 export const needsReview=item=>item.state==='suggested'||item.state==='stale';
 export const filterItems=(items,show)=>items.filter(i=>show==='all'||(show==='todo'?needsReview(i):i.state===show));
 export const shownForms=item=>item.state==='approved'?item.decision.forms:item.forms;
 export function scoreText(item){return item.match_score==null?item.score_basis:`${Math.round(item.match_score*100)}% · ${item.score_basis}`}
+export const titleOf=k=>TITLES[k]??k;
+export const whyOf=k=>k==='new'?'new in this version':WHY[k]??k;
 let scope=null,data=null,current=null,chosen=new Set(),seq=0,wired=false;
 const url=(path,extra={})=>path+'?'+new URLSearchParams({study:scope.study,version:scope.version,...extra});
 const say=text=>{$('status').textContent=text};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;setImpactScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
  try{const r=await fetch(url('/api/study-draft'));if(!r.ok)throw Error('HTTP '+r.status);const got=await r.json();if(mine!==seq||where!==scope)return false;
-  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();return true;
+  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();return true;
  }catch(err){if(mine===seq)say('Could not load the study draft ('+err.message+').');return false}
 }
 async function send(items,reason=''){

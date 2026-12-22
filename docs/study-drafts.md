@@ -27,6 +27,16 @@ A protocol test is **Reused** when test, specimen and unit agree with the templa
 
 Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: a numeric range, a future date, or an end before a start. The rest are counted as needing a person.
 
+## Open a protocol file
+Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
+
+## What a change touches
+**Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
+
+**What depends on…** takes one visit, endpoint or activity and lists the output rows that follow from it. For a visit these are the schedule, visit check, trial visit and vendor visit, not the fields of every form used there.
+
+Both describe the draft, including suggestions nobody has approved. Team names are set in `draft_rules.json`.
+
 **Amendments.** An approval depends on the activity, concepts, visits, conditions, eligibility criteria (for the eligibility form), suggestion and library form. If one changes in the next version, only that approval is marked *Review again*, with the reason. Study-level items name the part that changed, such as visits, tests or endpoints. Renumbered source IDs do not count as a change.
 
 **Settings.** `protocol2proof/draft_rules.json` describes the forms the matcher needs by domain and name, and which data source wording belongs to which transfer template. Set `P2P_DRAFT_RULES` to use another file. If a description matches no form, or more than one, the draft is refused.
@@ -34,6 +44,7 @@ Days are counted without a Day 0 unless the protocol schedules one. Library chec
 Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The table refuses updates and deletes. Reviewer names are typed, not authenticated.
 
 ## Limits
+- A change list shows where to look. It does not judge clinical importance.
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
 - "Reused with modification" is suggested for vendor tests, not for forms.

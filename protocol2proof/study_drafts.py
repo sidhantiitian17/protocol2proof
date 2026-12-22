@@ -17,10 +17,12 @@ import sqlite3
 from threading import Lock
 
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
-from . import draft_design
+from . import draft_changes, draft_design
+from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
 from .library import _read_workbook, _zip_inputs
@@ -604,8 +606,63 @@ class DraftDesk:
                     preview_rows=rules["preview_rows"])
 
 
-def attach(app, catalog, read_json, store=None):
+    def changes(self, study, version, since):
+        """Protocol differences, draft output differences and items to look at again. Decisions play no part."""
+        rules, _, tables, recipe, _ = self._bound()
+        found = {}
+        for v in (since, version):
+            doc, items, _, notes = self.items(study, v)
+            ver, design = _design(doc)
+            out, _, _ = build(doc, with_state(items, []), tables, reviewed=False, log_only=recipe["log_only"], notes=notes)
+            found[v] = draft_changes.facts(ver, design, _ext, visits(doc)), items, out
+        (old, was, before), (new, now, after) = found[since], found[version]
+        outputs = draft_changes.output_changes(before, after, rules["teams"])
+        return {"since": since, "protocol": draft_changes.compare(old, new), "outputs": outputs,
+                "unchanged_outputs": [k for k in after if k not in {o["output"] for o in outputs}],
+                "review_again": draft_changes.review_again(was, now)}
+
+    def impact(self, study, version, kind=None, id_=None):
+        v = self.view(study, version)
+        rules, forms, tables, _, _ = self._bound()
+        live = [i for i in v["items"] if i["state"] != "rejected"]
+        if kind is None:
+            return {"subjects": draft_changes.subjects(live, v["tables"]["Visits"][1])}
+        form_rows = {r["FormOID"]: r for r in tables["forms"][1]}
+
+        def library_rows(chosen):
+            down = _downstream(tables, set(chosen) & set(form_rows), form_rows, v["tables"]["Fields"][1])
+            down["dmp"] = [r for r in down["dmp"] if r["Selected Because"] != "applies to all forms"]
+            return {name: down[key] for name, key in DOWNSTREAM.items()}
+        return {"outputs": draft_changes.dependants(kind, id_, live, v["tables"], v["lineage"], rules["teams"], library_rows)}
+
+
+DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "dmp", "ReviewReports": "reports", "SDTM_Variables": "variables"}
+
+
+def attach(app, catalog, read_json, read_body, store=None):
     desk = DraftDesk(catalog, store)
+
+    @app.post("/api/study-draft/protocol")
+    async def open_file(request: Request):
+        raw = await read_body(request, MAX_BYTES, "The protocol file")
+        try:
+            return await run_in_threadpool(open_protocol, catalog, raw, desk.view)
+        except IntakeRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/study-draft/changes")
+    def study_changes(study: str, version: str, since: str):
+        try:
+            return desk.changes(study, version, since)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/study-draft/impact")
+    def study_impact(study: str, version: str, kind: str | None = None, id: str | None = None):
+        try:
+            return desk.impact(study, version, kind, id)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/study-draft")
     def study_draft(study: str, version: str):

@@ -1,4 +1,5 @@
 """Real browser, real server, synthetic kit: suggestion, refusal, approval, amendment and download."""
+import json
 import os
 from pathlib import Path
 import socket
@@ -12,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-from test_study_drafts import STUDY, write_kit  # noqa: E402
+from test_study_drafts import STUDY, protocol, write_kit  # noqa: E402
 
 
 def journey(page, base):
@@ -44,6 +45,17 @@ def journey(page, base):
     page.locator("#version").select_option("2.0")
     expect(todo).to_have_text("To review (3)")
     expect(page.locator("#draft-detail")).to_contain_text("Changed since")
+    page.locator("#draft-changes-title").click()
+    expect(page.locator("#draft-changes-body")).to_contain_text("Aged 21 or over")
+    page.locator("#draft-impact summary").click()
+    page.locator("#draft-subject").select_option("endpoint|EP-1")
+    expect(page.locator("#draft-impact-body")).to_contain_text("EDC build")
+    third = protocol("2.0")
+    third["study"]["versions"][0]["versionIdentifier"] = "3.0"
+    page.locator("#draft-file").set_input_files({"name": "v3.json", "mimeType": "application/json", "buffer": json.dumps(third).encode()})
+    page.locator("#draft-open-file").click()
+    expect(page.locator("#draft-changes-title")).to_have_text("Changes since version 2.0")
+    expect(page.locator("#version")).to_have_value("3.0")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
