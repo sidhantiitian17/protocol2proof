@@ -244,10 +244,15 @@ class _Kit:
                 oid=r["FormOID"]
                 if oid in forms or r["IsLog"] not in ("Yes","No"):raise ValueError("invalid library form")
                 forms[oid]=dict(name=r["FormName"],keywords=r.get("Keywords",""),domain=r.get("Primary SDTM Domain"),
-                                description=r.get("Description",""),is_log=r["IsLog"]=="Yes",questions=[],evidence=[cite])
+                                description=r.get("Description",""),is_log=r["IsLog"]=="Yes",questions=[],fields=[],evidence=[cite])
             else:
                 if r["FormOID"] not in forms:raise ValueError("orphan field")
                 if r.get("Question Text"):forms[r["FormOID"]]["questions"].append(r["Question Text"])
+                forms[r["FormOID"]]["fields"].append(dict(id=r.get("FieldOID"),question=r.get("Question Text"),
+                    short_question=r.get("Short Question Text"),datatype=r.get("Data Type"),
+                    domain=r.get("SDTM Target Domain"),role=("derived_read_only" if
+                    "derived" in str(r.get("Annotation","")).casefold() or "read-only" in str(r.get("Annotation","")).casefold()
+                    else "unspecified"),evidence=[cite]))
         if warnings:raise ValueError("missing/malformed library table")
         return forms
     def selection_library(self):
@@ -287,23 +292,56 @@ class _Kit:
         if sum(len(r["cells"]) for r in result)!=sample.positive_cells:raise ValueError("frozen reference denominator changed")
         return result
 
-def evaluate(path,cohort,oracle_logs):
+V2_COMPONENTS=frozenset({"field_coverage","lab_route","lesion_bundle"})
+
+def parse_matcher_mode(guarded,research):
+    if guarded and research:raise ValueError("research nominations and guarded review are separate profiles")
+    return "research_nominations" if research else ("guarded_field_review_v2" if guarded else "v0.14_review")
+
+def matcher_settings(v2,without):
+    excluded=frozenset(without)
+    if excluded - V2_COMPONENTS or (excluded and not v2):raise ValueError("v2 ablations require --matcher-v2 and a known component")
+    return {"v2":True,"v2_components":V2_COMPONENTS-excluded} if v2 else {}
+
+def parse_research_policy(raw,pin):
+    if len(raw)>64*1024 or digest(raw)!=pin:raise ValueError("research policy size/digest mismatch")
+    def unique(items):
+        if len(items)!=len(dict(items)):raise ValueError("duplicate policy key")
+        return dict(items)
+    policy=json.loads(raw,object_pairs_hook=unique)
+    if (not isinstance(policy,dict) or set(policy)!={"profile","log_only"} or
+            policy["profile"]!="research-review-policy/1" or not isinstance(policy["log_only"],dict)):
+        raise ValueError("wrong research policy schema")
+    logs=policy["log_only"]
+    if not all(isinstance(v,str) and bool(v.strip()) and v==v.strip() for row in logs.items() for v in row):
+        raise ValueError("every log-only assertion needs an OID and a source citation")
+    return logs
+
+def evaluate(path,cohort,oracle_logs,*,settings=None,research=False,disabled=(),research_log_only=None):
     from .recall_matcher import predict
     kit=_Kit(path); forms=kit.library(); normalized=kit.selection_library(); report={}
     for index,target_sample in enumerate(cohort):
         train_sample=cohort[1-index]; target=target_sample.scope;train=train_sample.scope;targetdoc=kit.source(target)
-        base=baseline_review(target,targetdoc,normalized)
+        base=[] if research else baseline_review(target,targetdoc,normalized)
         def infer(config):
-            return validate_new_witnesses(target,targetdoc,combine_review(base,predict(targetdoc,forms,study=target.study,version=target.version,**config)))
+            return validate_new_witnesses(target,targetdoc,combine_review(base,predict(targetdoc,forms,study=target.study,version=target.version,**(settings or {}),**config)))
         def training_only():
             config=fit_policy(train,target,kit.source(train),kit.reference(train_sample,forms),forms)
             return infer(config)
         source_sha=digest(canonical(targetdoc)); lib_sha=digest(canonical(forms))
         # Source-only first, then each fold gets a fresh fit with its other-study labels only.
         target_reader=lambda:kit.reference(target_sample,forms)
-        modes={"baseline_source_review":run_fold(target,lambda:base,target_reader),
-               "source_only":run_fold(target,lambda:infer({}),target_reader),
-               "leave_one_study_out":run_fold(target,training_only,target_reader)}
+        if research:
+            from .research_nominations import nominate
+            def research_build():
+                # Experimental review hypotheses, never completed sponsor mappings.
+                rows=nominate(targetdoc,forms,study=target.study,version=target.version,disabled=disabled,log_only=research_log_only or {})
+                return validate_new_witnesses(target,targetdoc,rows)
+            modes={"research_nominations_source_only":run_fold(target,research_build,target_reader)}
+        else:
+            modes={"baseline_source_review":run_fold(target,lambda:base,target_reader),
+                   "source_only":run_fold(target,lambda:infer({}),target_reader),
+                   "leave_one_study_out":run_fold(target,training_only,target_reader)}
         refs=target_reader()
         # Config from user's diagnosis, used ONLY as a reference-conditioned diagnostic.
         report[target.study]=dict(version=target.version,train=train.study,reference_sha256=target_sample.reference_sha256,source_sha256=source_sha,library_sha256=lib_sha,
@@ -313,25 +351,49 @@ def evaluate(path,cohort,oracle_logs):
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument("kit",type=Path)
     ap.add_argument("--predict",metavar="STUDY",help="write local source-only review proposals; no reference reader")
+    ap.add_argument("--research-nominations",action="store_true",help="non-authoritative research profile; no production decisions or reference-trained config")
+    ap.add_argument("--research-policy",type=Path,help="optional operator log-only hypotheses, never inferred from the target")
+    ap.add_argument("--research-policy-sha256",help="expected digest of separate private research policy")
+    ap.add_argument("--matcher-v2",action="store_true",help="use guarded v2 source evidence; off by default")
+    ap.add_argument("--without",action="append",choices=sorted(V2_COMPONENTS),default=[],help="v2 ablation, repeatable")
     ap.add_argument("--version",default="1.0",help="versionIdentifier for --predict")
     ap.add_argument("--cohort",type=Path,help="private pre-registered public-sample configuration (evaluation only)")
     ap.add_argument("--cohort-sha256",help="pre-registered SHA-256 of the private configuration")
     args=ap.parse_args()
+    try:
+        mode=parse_matcher_mode(args.matcher_v2,args.research_nominations)
+        settings=matcher_settings(args.matcher_v2,args.without) if not args.research_nominations else {}
+    except ValueError as ex:ap.error(str(ex))
+    policy={}
+    if args.research_policy or args.research_policy_sha256:
+        if not (args.research_nominations and args.research_policy and args.research_policy_sha256):
+            ap.error("research policy requires --research-nominations and both policy path and digest")
+        with args.research_policy.open("rb") as f:policy=parse_research_policy(_bounded(f,64*1024),args.research_policy_sha256)
     if args.predict and (args.cohort or args.cohort_sha256):
         ap.error("source prediction never takes a reference cohort")
     if args.predict:
         from .recall_matcher import predict
         kit=_Kit(args.kit); scope=StudyScope(args.predict,args.version); doc=kit.source(scope)
-        rows=combine_review(baseline_review(scope,doc,kit.selection_library()),
-                            predict(doc,kit.library(),study=scope.study,version=scope.version))
+        if args.research_nominations:
+            from .research_nominations import nominate
+            rows=nominate(doc,kit.library(),study=scope.study,version=scope.version,disabled=args.without,log_only=policy)
+        else:
+            rows=combine_review(baseline_review(scope,doc,kit.selection_library()),
+                                predict(doc,kit.library(),study=scope.study,version=scope.version,**settings))
         validate_new_witnesses(scope,doc,rows)
         result={"scope":"private research suggestions only; expert review pending","study":scope.study,
                 "version":scope.version,"rows":rows,"prediction_sha256":freeze(rows)[1]}
     else:
         if not args.cohort or not args.cohort_sha256:ap.error("evaluation requires --cohort and --cohort-sha256")
         with args.cohort.open("rb") as f: raw=_bounded(f,64*1024)
-        cohort,logs=parse_cohort(raw,args.cohort_sha256);result=evaluate(args.kit,cohort,logs)
+        cohort,logs=parse_cohort(raw,args.cohort_sha256);result=evaluate(args.kit,cohort,logs,settings=settings,research=args.research_nominations,disabled=args.without,research_log_only=policy)
         result["cohort_sha256"]=args.cohort_sha256
+    result["requested_matcher"]=mode
+    if args.research_nominations:
+        result["disabled_components"]=args.without
+        result["research_policy_sha256"]=args.research_policy_sha256
+        result["external_log_policy_applied"]=bool(policy)
+    if args.matcher_v2:result["enabled_components"]=sorted(settings["v2_components"])
     print(json.dumps(result,sort_keys=True,indent=2,allow_nan=False))
 
 if __name__=="__main__":main()

@@ -28,3 +28,14 @@ explains how to run the local predictor and compare exact IDs with activity-alig
 without changing sponsor exports. Credit: Prashast's supplied recall plan and diagnostic scripts,
 and the NEST competition's participant USDM, catalogue and sample Collation materials.
 Independent clinical expert review is still pending.
+
+The opt-in [second recall experiment](docs/recall-review.md#second-recall-plan-three-separate-claims)
+credits Prashast's source-only matcher and explicitly separates a reproduced development
+benchmark, guarded software output and unreviewed research nominations. A private blind
+activity-review packet generator is included; clinical expert validation remains pending.
+
+For activities with no biomedical concept, [guarded nominations](docs/no-bc-evidence-gate.md)
+require scoped source evidence and never approve an assignment. The permissive
+[development comparator](docs/recall-review.md) keeps historical hypotheses separate;
+[private blinded scoring](docs/private-blind-activity-scoring.md) checks frozen independent
+labels without interpreting missing votes as negatives. Independent expert review is still pending.

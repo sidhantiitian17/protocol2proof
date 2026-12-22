@@ -13,6 +13,7 @@ from .candidates import alternatives_in_scope, editions, excluded_activity, sour
 from .collection import _id
 from .ingest import _ext, load_protocol
 from .scope_schema import unsupported_applicability
+from .recall_v2 import Hypothesis, conditionally_scoped, decisions, enabled_components, no_bc_destination_compatible
 
 
 _NONAFFIRMATIVE = re.compile(
@@ -230,7 +231,8 @@ def _granted(ob, domain, forms, aliases, bundles):
     return [(oid, "catalogue_scope_conflict", refs) for oid, _, _, refs in incompatible], bool(incompatible)
 
 
-def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, version):
+def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, version,
+            v2=False, v2_components=None):
     """Return review-only form rows with namespaced source/visit witnesses.
 
     Supplied aliases and bundle members are explicit, cited reference-independent
@@ -239,6 +241,7 @@ def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, 
     never enter the predicted cell list. All coordinates are local encounter IDs
     (never fuzzy or fabricated visit names), or the independent LOGS axis.
     """
+    components = enabled_components(v2, v2_components)
     ledger = load_protocol(document)
     if (study, str(version)) != (ledger["study_id"], ledger["version"]):
         raise ValueError("study/version does not match the selected source document")
@@ -250,8 +253,17 @@ def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, 
     output = {}
     new_by_activity = defaultdict(list)
     has_candidate = set()
+    by_occurrence = defaultdict(list)
+    enhancements = {}
 
-    def record(oid, kind, form, ob, cells, pend, why, refs):
+    def occurrence(ob):
+        return tuple(ob[k] for k in ("design_id", "timeline_id", "instance_id", "activity_id", "encounter_id"))
+
+    if components:
+        for row in ledger["obligations"]:
+            by_occurrence[occurrence(row)].append(row)
+
+    def record(oid, kind, form, ob, cells, pend, why, refs, fields=()):
         row = output.setdefault(oid, dict(id=oid, kind=kind, name=form["name"],
             domain=form.get("domain"), activities=set(), cells=set(), pending=set(),
             provenance=[], study=study, version=str(version), review_only=True, clinical_signoff=False))
@@ -268,6 +280,7 @@ def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, 
             "default_next_instance_id": instance.get("defaultConditionId"),
             "evidence": sorted(set(ob["evidence"] + ob["route_evidence"] + supplemental_route_refs(ob)
                                    + list(refs) + list(form.get("evidence", ())))),
+            **({"field_witnesses": list(fields)} if fields else {}),
             "log_basis": ("caller_configured_log_only" if oid in logs else "catalogue_capability_hypothesis")
             if "LOGS" in cells else None,
         })
@@ -276,7 +289,7 @@ def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, 
         did, aid, eid = (ob[k] for k in ("design_id", "activity_id", "encounter_id"))
         activity = acts.get((did, aid))
         if (not activity or not _text(ob["activity_name"]) or not ob["evidence"]
-                or not permits_edc_review(ob) or excluded_activity(ob) or alternatives_in_scope(ob)):
+                or excluded_activity(ob) or alternatives_in_scope(ob)):
             continue
         scope_text = " ".join(ob[k] or "" for k in ("activity_name", "concept", "description", "condition"))
         if _NONAFFIRMATIVE.search(scope_text):
@@ -284,11 +297,50 @@ def predict(document, forms, *, aliases=None, bundles=None, log_only=(), study, 
         encounter = encounters.get((did, eid), {})
         instance = instances.get((did, ob["timeline_id"], ob["instance_id"]), {})
         known_domain = _domain(ob.get("domain")) or _domain(_ext(activity, "targetSdtmDomain"))
-        candidates, refused = _granted(ob, known_domain, catalog, alias, bundle)
         act_key = did, aid
         unsupported = _blocked_scope(ob, activity, encounter, instance, instances, epochs)
+        if components and conditionally_scoped(ob):
+            unsupported = True
         scheduled = bool(eligible_axis := (eid if encounter and instance and
                                           not _EVENT.search(scope_text) else None))
+        route_ok = permits_edc_review(ob)
+        candidates, refused = _granted(ob, known_domain, catalog, alias, bundle) if route_ok else ([], False)
+        enhanced = []
+        pinned = any(why in {"cited_bundle", "bundle_scope_conflict", "registry_alias"} for _,why,_ in candidates)
+        if components and not pinned and scheduled:
+            key = occurrence(ob)
+            if key not in enhancements:
+                enhancements[key] = decisions(by_occurrence[key], catalog, components, _compatible)
+            enhanced = enhancements[key]
+        if enhanced:
+            has_candidate.add(act_key)
+            enhanced_oids = {hint.oid for hint in enhanced}
+            conflicts = [Hypothesis(oid, "v2_identity_conflict", True, refs)
+                         for oid, why, refs in candidates
+                         if oid not in enhanced_oids and why in {"catalogue_title", "source_synonym"}]
+            competing_identity = bool(conflicts) and any(h.basis.startswith("v2_typed_coverage") for h in enhanced)
+            for hint in enhanced + (conflicts if competing_identity else []):
+                form = catalog[hint.oid]
+                # Typed field witnesses establish identity, not an unconditional repeat policy.
+                axes = {eligible_axis} if hint.oid not in logs else set()
+                if hint.oid in logs and not hint.scheduled_only:
+                    axes.add("LOGS")
+                if not axes:
+                    continue
+                unresolved = hint.pending or unsupported or competing_identity
+                basis = ("scope_pending" if unsupported else "v2_identity_conflict" if competing_identity
+                         else hint.basis)
+                record(hint.oid, "library", form, ob, set() if unresolved else axes,
+                       axes if unresolved else set(), basis,
+                       hint.evidence + ((logs[hint.oid],) if hint.oid in logs else ()), hint.fields)
+            continue
+        if not route_ok:
+            continue
+        if components and candidates and not pinned:
+            category = _ext(activity, "category")
+            candidates = [(oid, why, refs) if no_bc_destination_compatible(ob, catalog[oid], category)
+                          else (oid, "v2_no_bc_scope_conflict", refs) for oid,why,refs in candidates]
+            refused |= any(why == "v2_no_bc_scope_conflict" for _,why,_ in candidates)
         if not candidates:
             if scheduled and not unsupported and _specific(ob["activity_name"]):
                 new_by_activity[act_key].append((ob, known_domain))
