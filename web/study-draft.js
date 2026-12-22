@@ -1,6 +1,7 @@
 /* Suggested study build. All protocol and library text is written with textContent. */
 import {refreshDependants,setImpactScope} from './draft-impact.js';
 import {refreshValues,setValueScope} from './draft-values.js';
+import {setPreviewScope} from './draft-preview.js';
 import {setAskScope} from './draft-ask.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
@@ -24,7 +25,7 @@ const say=text=>{$('status').textContent=text};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;setImpactScope(next);setValueScope(next,refresh);setAskScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;document.dispatchEvent(new CustomEvent('studio:queue',{detail:null}));setImpactScope(next);setValueScope(next,refresh);setAskScope(next);setPreviewScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
@@ -49,6 +50,7 @@ function render(){
  say(left?`${data.items.length-left} of ${data.items.length} items reviewed.`:'All items are reviewed.');
  $('select').textContent=chosen.size?'Clear selection':'Select strong matches';$('bulk').textContent=chosen.size?`Approve ${chosen.size} selected`:'Approve selected';$('bulk').disabled=!chosen.size;
  $('items').replaceChildren(...rows.map(row));if(!rows.length)$('items').append(make('li','Nothing in this list.'));detail();tables();
+ document.dispatchEvent(new CustomEvent('studio:queue',{detail:{scope,items:data.items.map(({kind,state})=>({kind,state})),open:data.open.map(o=>({'Blocks reviewed export':o['Blocks reviewed export']}))}}));
 }
 function row(i){
  const li=make('li');if(i.key===current)li.dataset.current='';

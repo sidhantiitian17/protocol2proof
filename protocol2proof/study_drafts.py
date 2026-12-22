@@ -22,7 +22,9 @@ from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
 from .draft_occurrences import activity_occurrences, population_basis, provisional_oid
-from . import draft_ask, draft_changes, draft_design, draft_quality, draft_values
+from . import draft_ask, draft_changes, draft_compare, draft_design, draft_new_forms, draft_quality, draft_values, draft_whatif
+from .draft_lineage_scoped import lineage_graph, lineage_records
+from .ingest import _ext as declared_extension
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
@@ -405,8 +407,8 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
                                   "Decode": c["code"].get("decode"), "Order": order})
             fields.append({"FormOID": oid, "FieldOID": field, "Question Text": p["name"], "Short Question Text": p["name"],
                 "CDASH Variable": PENDING, "Data Type": "codelist" if codes else p.get("datatype"),
-                "Codelist/Unit": field + "_CL" if codes else None, "SDTM Target Domain": entry["domain"] or PENDING,
-                "SDTM Target Variable": PENDING, "LibraryLevel": "Study", **extra})
+                "Codelist/Unit": field + "_CL" if codes else None, "LibraryLevel": "Study", **extra,
+                **draft_new_forms.field_authority("Protocol biomedical-concept property", declared_extension(concepts[bid],"targetSdtmDomain"))})
     library = {o for o, e in chosen.items() if not e["new"]}
     down = _downstream(tables, library, form_rows, fields, open_items)
     extra = ("Classification", "Review State", "Source Activity IDs")
@@ -419,7 +421,7 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
     endpoint_rows = [{**r, **mark} for e, mark in ends for r in draft_design.endpoint_rows([e], by_activity)]
     dta = lambda name, *more: (head(name, *more, "Review State"), study_level[name])
     out = {
-        "Forms": (head("forms", *extra), forms), "Fields": (head("fields", "Target Resolution", *extra), fields),
+        "Forms": (head("forms", *extra), forms), "Fields": (head("fields", "Target Resolution", *draft_new_forms.FIELD_COLUMNS, *extra), fields),
         "Codelists": (head("codelists"), [r for r in tables["codelists"][1] if r["CodelistID"] in used] + codelists),
         "Visits": (list(VISIT_COLUMNS), plan),
         "Occurrences": (["FormOID", "Activity ID", "Timeline ID", "Instance ID", "Encounter ID", "Applicability",
@@ -538,7 +540,7 @@ def draft_content_digest(book):
     return h.hexdigest()
 
 
-def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=(), value_review=None):
+def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=(), value_review=None, trace=None):
     book = Workbook()
     book.remove(book.active)
     status = ("Local rehearsal: typed reviewer names are not authenticated. Reviewed mappings only. Not clinical, sponsor or regulatory approval." if reviewed else
@@ -557,6 +559,10 @@ def workbook(study, version, tables, open_items, lineage, history, *, reviewed, 
         _add_sheet(book, name, columns, rows)
     _add_sheet(book, "Lineage", ("FormOID", "Activity ID", "Activity", "Classification", "Review State", "Match Score",
                "Rationale", "Evidence", "Protocol Source", "Reviewer", "Reason"), lineage)
+    if trace is not None:
+        rows, coverage = trace
+        _add_sheet(book, "Lineage_Records", ("Study","Version","Scope","Activity","Review state","Kind","Source","Target","Evidence"), rows)
+        _add_sheet(book, "Lineage_Coverage", ("Measure","Value"), [{"Measure":k,"Value":v} for k,v in coverage.items()])
     _add_sheet(book, "Open_Items", ("Item", "Activity", "Issue", "Blocks reviewed export"), open_items)
     _add_sheet(book, "Automatic_Checks", draft_quality.COLUMNS, quality)
     _add_sheet(book, "Supplied_Values", draft_values.VALUES, draft_values.supplied_rows(gaps))
@@ -781,7 +787,11 @@ class DraftDesk:
             supplied = []
         out, designs = draft_values.design_forms(out, supplied, scope=scope)
         gaps = draft_values.status(draft_values.gaps(out, scope=scope), supplied)
-        out = draft_values.apply(out, gaps)
+        from collections import Counter
+        pair_counts = Counter((r["Domain"],r["Variable"]) for r in tables["variables"][1])
+        if reviewed:
+            draft_values.withhold_unverified_targets(out,gaps,pair_counts)
+        out = draft_values.apply(out, gaps, reviewed_export=reviewed, pair_counts=pair_counts)
         columns, cases = out["TestCases"]
         have = {r["Check ID"] for r in cases}
         uncovered = [r for r in out["EditChecks"][1] if r["Check ID"] not in have]
@@ -807,6 +817,48 @@ class DraftDesk:
         return dict(value_review=value_review, value_scope=scope, value_revision=max((h["id"] for h in value_events),default=0), has_value_events=any(h["key"]!="__VALUE_REVIEW__" for h in value_events), quality=quality, items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
                     preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
+    def source_projection(self, study, version, doc):
+        """Recompile a local source-only projection, with no mapping or supplied-value history."""
+        rules, forms, tables, recipe, routes = self._bound()
+        items, _ = suggest(doc, forms, tables, recipe, routes, study=study, version=version)
+        extra, notes = study_items(doc, tables, rules, items)
+        out, _, _ = build(doc, with_state(items + extra, []), tables, reviewed=False,
+                          log_only=recipe["log_only"], notes=notes)
+        return out
+
+    def compare_sources(self, study, version, other, other_version):
+        if study == other:
+            raise HTTPException(400, "Choose distinct studies; use changes for two versions of one study.")
+        def project(s,v):
+            return self.source_projection(s,v,self.items(s,v)[0])
+        return {**draft_compare.compare(project(study,version),project(other,other_version)),
+                "studies":[[study,version],[other,other_version]],"decisions_used":0, **LOCAL_AUTHORITY}
+
+    def preview_basis(self, study, version, source_pin):
+        rules, _, tables, recipe, routes = self._bound()
+        return digest(canonical(["local-preview-inputs/1", study, version, source_pin, rules, tables, recipe, routes]))
+
+    def preview_choices(self, study, version):
+        options = draft_whatif.options(self.items(study,version)[0])
+        return {**options, "basis_sha256": self.preview_basis(study,version,options["source_sha256"])}
+
+    def planning_preview(self, study, version, body):
+        if not isinstance(body,dict) or set(body)!={"source_sha256","basis_sha256","edit"}:
+            raise HTTPException(400,"Send the current source and catalogue pins and one edit; no version is created.")
+        doc=self.items(study,version)[0]
+        basis=self.preview_basis(study,version,digest(canonical(doc)))
+        if body["source_sha256"]!=digest(canonical(doc)) or body["basis_sha256"]!=basis:
+            raise HTTPException(409,"Source or catalogue changed. Reload the preview choices.")
+        plan=draft_whatif.preview(doc,study,version,body["edit"],source_sha256=body["source_sha256"])
+        after_doc=plan.pop("document")
+        before=self.source_projection(study,version,doc)
+        after=self.source_projection(study,version,after_doc)
+        rules,_,_,_,_=self._bound()
+        diff=draft_changes.output_changes(before,after,rules["teams"])
+        receipt=digest(canonical(["local-planning-receipt/1",basis,plan["preview_sha256"],diff]))
+        return {**plan,"basis_sha256":basis,"preview_sha256":receipt,"output_changes":diff,"decisions_carried":0,
+                "values_carried":0,"can_export":False, **LOCAL_AUTHORITY}
+
     def changes(self, study, version, since):
         """Protocol differences, draft output differences and items to look at again. Decisions play no part."""
         rules, _, tables, recipe, _ = self._bound()
@@ -818,7 +870,8 @@ class DraftDesk:
             found[v] = draft_changes.facts(ver, design, _ext, visits(doc)), items, out
         (old, was, before), (new, now, after) = found[since], found[version]
         outputs = draft_changes.output_changes(before, after, rules["teams"])
-        return {"since": since, "protocol": draft_changes.compare(old, new), "outputs": outputs,
+        return {"since": since, "protocol": draft_changes.compare(old, new),
+                "protocol_all": draft_changes.compare(old,new,include_unchanged=True), "outputs": outputs,
                 "unchanged_outputs": [k for k in after if k not in {o["output"] for o in outputs}],
                 "review_again": draft_changes.review_again(was, now)}
 
@@ -844,7 +897,7 @@ class DraftDesk:
         return {"outputs": draft_changes.dependants(kind, id_, live, v["tables"], v["lineage"], rules["teams"], library_rows)}
 
 
-LOCAL_AUTHORITY = {"review_authority": "local_rehearsal", "authenticated_reviewer": False, "clinical_signoff": False}
+LOCAL_AUTHORITY = {"persona_authorizes": False, "review_authority": "local_rehearsal", "authenticated_reviewer": False, "clinical_signoff": False}
 
 DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "dmp", "ReviewReports": "reports", "SDTM_Variables": "variables"}
 
@@ -941,6 +994,28 @@ def attach(app, catalog, read_json, read_body, store=None):
             raise HTTPException(409, str(exc)) from exc
         return {"recorded":1, **LOCAL_AUTHORITY}
 
+    @app.get("/api/study-draft/lineage")
+    def inspect_lineage(study: str, version: str, activity_id: str, scope: str="draft"):
+        if scope not in {"draft","reviewed"}: raise HTTPException(400,"Choose draft or reviewed scope.")
+        v=desk.view(study,version,reviewed=scope=="reviewed")
+        return lineage_graph(study,version,v,activity_id=activity_id,scope=scope)
+
+    @app.get("/api/study-draft/compare")
+    def cross_study_sources(study: str, version: str, other: str, other_version: str):
+        return desk.compare_sources(study,version,other,other_version)
+
+    @app.get("/api/study-draft/what-if")
+    def preview_choices(study: str, version: str):
+        return desk.preview_choices(study,version)
+
+    @app.post("/api/study-draft/what-if")
+    async def try_change(request: Request, study: str, version: str):
+        body=await read_json(request)
+        try:
+            return await run_in_threadpool(desk.planning_preview,study,version,body)
+        except (DraftUnavailable,draft_whatif.WhatIfRefused) as exc:
+            raise HTTPException(400,str(exc)) from exc
+
     @app.get("/api/study-draft/changes")
     def study_changes(study: str, version: str, since: str):
         try:
@@ -994,6 +1069,6 @@ def attach(app, catalog, read_json, read_body, store=None):
         if reviewed and blocking:
             raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed export.")
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_local-rehearsal_{scope}.xlsx")
-        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"], value_review=v["value_review"]),
+        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"], value_review=v["value_review"], trace=lineage_records(study,version,v,scope=scope)),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{name}"'})

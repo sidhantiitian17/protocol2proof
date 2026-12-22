@@ -30,7 +30,7 @@ def wait_for_review_transition(page, remaining):
 
 
 def tutorial_journey(page, base, folder):
-    page.goto(base, wait_until="domcontentloaded")
+    page.goto(base.rstrip("/")+"/evidence", wait_until="domcontentloaded")
     expect(page.locator("#study-picker")).to_have_value("lantern")
     page.locator("#study-picker").select_option("lantern-workbook")
     expect(page.locator("#notice")).to_have_text("Showing SYNTH-LANTERN-WORKBOOK · version 1.0.")

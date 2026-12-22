@@ -226,6 +226,7 @@ class StudyCatalog:
         return {"default_study":"lantern","studies":[
             {"id":s, "label":{"lantern":"Lantern","orbit":"Orbit","lantern-workbook":"Lantern · Eight-family tutorial"}.get(s,s),
              "source":"synthetic" if s in {"lantern","orbit","lantern-workbook"} else "private_participant_kit" if s in supplied else "opened_this_session",
+             "version_sources":{v:("opened_this_session" if (s,v) in self.uploads else "private_participant_kit" if (s,v) in self._members else "synthetic") for v in versions},
              "versions":sorted(versions,key=_version_sort)}
             for s,versions in studies.items()]}
 

@@ -10,6 +10,7 @@ import sqlite3
 from threading import Lock
 
 from .draft_design import CASES
+from .draft_new_forms import SDTM_PAIR, field_authority, field_value_authority
 from .recall_dev import canonical, digest
 
 PENDING = "PENDING"
@@ -122,7 +123,26 @@ def status(found, history):
     return found
 
 
-def apply(tables, found):
+def withhold_unverified_targets(tables, gaps, pair_counts):
+    """Account for reviewed-but-unverifiable entries without labeling them in use."""
+    new = {(r["FormOID"],r["FieldOID"]) for r in tables["Fields"][1] if r.get("Classification")=="New"}
+    paired = {}
+    for g in gaps:
+        ident = tuple(g["ident"])
+        if g["table"]!="Fields" or ident not in new or g["state"]!="filled":
+            continue
+        if g["column"]=="CDASH Variable":
+            g["state"] = "withheld"
+        elif g["column"] in SDTM_PAIR:
+            paired.setdefault(ident, {})[g["column"]] = g
+    for pair in paired.values():
+        key = tuple(pair.get(col, {}).get("value") for col in SDTM_PAIR)
+        if pair_counts.get(key,0)!=1:
+            for gap in pair.values():
+                gap["state"] = "withheld"
+
+
+def apply(tables, found, *, reviewed_export=False, pair_counts=None):
     """Return tables with confirmed values in place. Inputs are left untouched."""
     out = {k: (c, list(rows)) for k, (c, rows) in tables.items()}
     slots, cells, summary = {}, {}, {}
@@ -140,6 +160,8 @@ def apply(tables, found):
         columns = {c for t, _, c in cells if t == table}
         for n, row in enumerate(rows):
             new = {c: cells[table, canonical(_key_of(table, row)), c] for c in columns if (table, canonical(_key_of(table, row)), c) in cells}
+            if new and table == "Fields" and row.get("Classification") == "New":
+                new = field_value_authority(new, reviewed_export=reviewed_export, pair_counts=pair_counts or {})
             if new:
                 rows[n] = {**row, **new}
     if slots:
@@ -181,7 +203,7 @@ def _refresh_cards(tables, slots):
 
 def supplied_rows(found):
     return [dict(zip(VALUES, (g["group"], g["label"], g["field"], g["value"], g["entered"]["reviewer"], g["entered"]["ts"], g["entered"]["version"],
-                              "In use" if g["state"] == "filled" else "Confirm for this version"))) for g in found if g["value"]]
+                              "In use" if g["state"] == "filled" else "Withheld: unverified target" if g["state"]=="withheld" else "Confirm for this version"))) for g in found if g["value"]]
 
 
 # ---- test cases written by a person ------------------------------------------------------
@@ -233,8 +255,8 @@ def design_forms(tables, history, *, scope=()):
                 lists.append({"CodelistID": field + "_CL", "CodedValue": choice.upper(), "Decode": choice, "Order": order})
             fields.append({"FormOID": oid, "FieldOID": field, "Question Text": question, "Short Question Text": question, "CDASH Variable": PENDING,
                 "Data Type": TYPES[kind], "Codelist/Unit": field + "_CL" if TYPES[kind] == "codelist" else None,
-                "SDTM Target Domain": f.get("Primary SDTM Domain") or PENDING, "SDTM Target Variable": PENDING, "LibraryLevel": "Study",
-                **{k: f.get(k) for k in ("Classification", "Review State", "Source Activity IDs")}})
+                "LibraryLevel": "Study", **{k: f.get(k) for k in ("Classification", "Review State", "Source Activity IDs")},
+                **field_authority("Locally authored field design; not a protocol property")})
     return {**tables, "Fields": (tables["Fields"][0], fields), "Codelists": (tables["Codelists"][0], lists)}, forms
 
 

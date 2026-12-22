@@ -3,7 +3,9 @@ import {make,titleOf,whyOf} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
 export const previousVersion=(versions,current)=>versions[versions.indexOf(current)-1]??null;
 export function changeText(c){
- if(c.change!=='changed')return (c.change==='added'?'Added. ':'Removed. ')+(c.after||c.before);
+ if(c.change==='unchanged')return 'Unchanged.';
+ if(c.change==='added'||c.change==='removed')return (c.change==='added'?'Added. ':'Removed. ')+(c.after||c.before);
+ if(c.change!=='changed'&&c.change!=='modified')return 'Unclassified change.';
  if(c.aspect==='visits')return [c.before&&`No longer at: ${c.before}.`,c.after&&`Now also at: ${c.after}.`].filter(Boolean).join(' ');
  return `${c.aspect[0].toUpperCase()+c.aspect.slice(1)}: “${c.before||'blank'}” became “${c.after||'blank'}”`;
 }
@@ -31,6 +33,9 @@ async function changes(){
  if(d.review_again.length)out.push(make('h3','Decisions to look at again'),list(d.review_again.map(i=>line(i.activity+':',i.changed.map(whyOf).join(', ')))));
  out.push(make('h3','What changed in the protocol'));if(!d.protocol.length)out.push(make('p','Nothing changed in the parts this view reads.'));
  for(const area of new Set(d.protocol.map(c=>c.area)))out.push(make('h4',area),list(d.protocol.filter(c=>c.area===area).map(c=>line(c.what+':',changeText(c)))));
+ const unchanged=(d.protocol_all??[]).filter(c=>c.change==='unchanged');
+ if(unchanged.length){const group=make('details');group.append(make('summary',unchanged.length+' unchanged protocol facts'),
+  list(unchanged.map(c=>line(c.what+':',changeText(c)))));out.push(group)}
  return out;
 }
 async function subjects(){

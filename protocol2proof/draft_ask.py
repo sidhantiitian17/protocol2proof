@@ -121,9 +121,32 @@ def _words(text):
     return words + [f"{a}_{b}" for a, b in zip(words, words[1:]) if b[0].isdigit()]
 
 
+# Deliberately lexical, not a clinical unit converter. Source IDs are not numbers.
+_VISIT = re.compile(r"\b(week|day|visit|month)\s+([+-]?\d+(?:\.\d+)?)\b", re.I)
+_MEASURE = re.compile(
+    r"(?<![\w.\-/+])([+-]?\d+(?:\.\d+)?)\s*"
+    r"((?:[A-Za-zµμ]+(?:/[A-Za-zµμ]+)+)|(?:mg|mcg|µg|μg|ug|ng|pg|kg|g|mL|ml|L|IU|mU|mmol|nmol|%))(?![\w/])")
+_SOURCE = re.compile(r"\bsource\s*:\s*([\w.-]+)", re.I)
+
+
+def _anchors(text):
+    return ({(a.lower(), b) for a,b in _VISIT.findall(text)}, set(_MEASURE.findall(text)))
+
+
+def _matches(question, row):
+    asked_visits, asked_values = _anchors(question)
+    places, values = set(), set()
+    for key in ("title","text"):  # never conjoin a number in a title with a unit in the body
+        v,m = _anchors(row[key])
+        places.update(v); values.update(m)
+    return (asked_visits <= places and asked_values <= values
+            and all(key == row["source"] for key in _SOURCE.findall(question)))
+
+
 def search(question, found, limit):
     """BM25 with titles counted twice, and no kind allowed to crowd out the rest."""
     wanted = set(_words(question))
+    found = [row for row in found if _matches(question,row)]
     docs = [Counter(_words(p["kind"]) + _words(p["title"]) * 2 + _words(p["text"])) for p in found]
     if not wanted or not docs:
         return []
@@ -132,6 +155,9 @@ def search(question, found, limit):
     ranked = []
     for n, d in enumerate(docs):
         score = sum(math.log(1 + (len(docs) - seen[w] + .5) / (seen[w] + .5)) * d[w] * 2.2 / (d[w] + 1.2 * (.25 + .75 * sizes[n] / mean)) for w in wanted if d[w])
+        visits,_ = _anchors(question)
+        if visits and visits <= _anchors(found[n]["title"])[0]:
+            score *= 3
         if score:
             ranked.append((-score, n))
     out, used = [], Counter()
@@ -149,5 +175,5 @@ def ask(question, found, model=None, transport=None):
         raise AskRefused(f"Enter a question of up to {MAX_QUESTION} characters.")
     chosen = search(question, found, SHOWN)
     return {"mode": "search", "sentences": [], "removed": 0, "passages": chosen,
-            "note": ("Matching draft records; not a verified clinical interpretation." if chosen else
+            "note": ("Matching source excerpts, not an answer or clinical approval. PENDING is unresolved; a local decision is not sponsor sign-off." if chosen else
                      "No matching record in this study. This does not establish absence.")}

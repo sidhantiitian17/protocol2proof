@@ -29,18 +29,20 @@ export async function startWorkbench(onLoad){
 export async function discover(pick){
  note('notice','Loading registered local studies…');
  try{const result=await response('/api/studies');studies=studyChoices(result);if(!studies.length)throw Error('No versioned studies registered.');
- opts('study-picker',studies.map(x=>[x.id,x.label??x.id]),pick?.study??result.default_study);
+ opts('study-picker',studies.map(x=>[x.id,x.label??x.id]),pick?.study??(document.getElementById("studio-role")?result.studio_default:result.default_study));
  chooseStudy(pick?.version);
  }catch(e){scope=null;note('notice','Study catalogue unavailable: '+e.message);$('retry').hidden=false;$('export').hidden=true;}
 }
 function chooseStudy(version){
  const current=$('study-picker').value;versions(current,'version');if(typeof version==='string')$('version').value=version;const alternatives=studies.filter(s=>s.id!==current);opts('other-study',alternatives.map(s=>[s.id,s.label??s.id]));versions($('other-study').value,'other-version');
- const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
+ switchVersion();
 }
 function switchVersion(){
  resetGaps();
  resetMatrix();resetScenario(null);resetCrosswalk();resetTriage();resetPreparation();
- epoch++;scope={study:$('study-picker').value,version:$('version').value};build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
+ epoch++;scope={study:$('study-picker').value,version:$('version').value};
+ const source=studies.find(s=>s.id===scope.study)?.version_sources?.[scope.version];note('study-source',({synthetic:'Source: invented tutorial',synthetic_demo:'Source: invented Studio demo, not participant data',private_participant_kit:'Source: local participant kit',opened_this_session:'Source: locally opened file'})[source]??'Source not labeled');
+ build=null;queue=[];pageSize=30;resetDecision();$('export').hidden=true;
  for(const id of ['lookup-result','comparison-result','queue','reconciliation','history-output','amend-output'])$(id).replaceChildren();
  for(const id of ['decision-status','lookup-status','comparison-status','amend-status'])note(id,'');
  $('amend-form').hidden=true;$('carry-confirm').checked=false;note('queue-status','Loading review queue…');opts('persona',[['','All teams']]);$('search').value='';loadStudy(scope);

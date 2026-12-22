@@ -11,7 +11,18 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js", "draft-preview.js", "draft-lineage-scoped.js", "studio.html", "studio.css", "studio.js", "studio-queue.js"}
+
+
+class _LoopbackHost(TrustedHostMiddleware):
+    async def __call__(self, scope, receive, send):
+        # Older Starlette versions split on colon; recognize only the exact
+        # bracketed IPv6 loopback authority, leaving Origin and Host unchanged.
+        import re
+        hosts = [v for k,v in scope.get("headers",()) if k.lower()==b"host"]
+        if len(hosts)==1 and re.fullmatch(rb"\[::1\](?::[0-9]{1,5})?", hosts[0]):
+            return await self.app(scope,receive,send)
+        return await super().__call__(scope,receive,send)
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
@@ -20,7 +31,7 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     # Deliberately disallow public-host access and cross-origin mutation. This is
     # a local review application, not an authenticated shared deployment.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost","127.0.0.1","testserver"])
+    app.add_middleware(_LoopbackHost, allowed_hosts=["localhost","127.0.0.1","testserver"])
     from .reviewed_rule_export import configured_rule_inputs
     catalog=catalog or StudyCatalog(os.environ.get("P2P_LOCAL_KIT"),crosswalk_inputs=configured_crosswalk(os.environ),
                                     rule_inputs=configured_rule_inputs(os.environ))
@@ -59,7 +70,17 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         return JSONResponse({"detail":"INVALID_LOCAL_ARCHIVE"},status_code=400)
 
     @app.get("/api/studies")
-    def studies(): return catalog.list()
+    def studies():
+        result=catalog.list()
+        mode=getattr(catalog,"launch_mode",None)
+        options=[s for s in result["studies"] if s["source"]=="private_participant_kit"]
+        if mode=="synthetic_demo":
+            for s in options:
+                s["source"]="synthetic_demo"
+                s["version_sources"]={v:("synthetic_demo" if src=="private_participant_kit" else src) for v,src in s["version_sources"].items()}
+        selected=options[0]["id"] if options and mode in {"explicit_kit","synthetic_demo"} else result["default_study"]
+        return {**result,"studio_default":selected,"local_rehearsal":True,
+                "launch_mode":mode if mode in {"explicit_kit","synthetic_demo"} else "legacy"}
 
     @app.get("/api/study")
     def study_view(study:str="lantern",version:str="1"):
@@ -305,6 +326,10 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     @app.get("/")
     def index():
+        return asset("studio.html" if (root/"studio.html").is_file() else "index.html")
+
+    @app.get("/evidence")
+    def evidence_index():
         return asset("index.html")
 
     @app.get("/web/{name}")

@@ -86,7 +86,7 @@ def excerpt(before, after, words=6, limit=60):
     return cut(a, spans[0][1], spans[-1][2]), cut(b, spans[0][3], spans[-1][4])
 
 
-def compare(old, new):
+def compare(old, new, *, include_unchanged=False):
     """Match only unique source IDs within their own fact type."""
     out = []
     for area in AREAS:
@@ -107,16 +107,19 @@ def compare(old, new):
                     left.remove(match)
                     right.remove(f)
         for a, b in pairs:
+            start=len(out)
             aspects = [("wording", a[2], b[2])] if a[2] != b[2] else []
-            aspects += [(k, a[3].get(k, ""), b[3].get(k, "")) for k in b[3] if a[3].get(k, "") != b[3].get(k, "")]
+            aspects += [(k, a[3].get(k, ""), b[3].get(k, "")) for k in sorted(a[3].keys() | b[3].keys()) if a[3].get(k, "") != b[3].get(k, "")]
             for aspect, x, y in aspects:
-                if isinstance(y, list):                          # say which visits left and which joined
+                if isinstance(x, list) or isinstance(y, list):                          # say which visits left and which joined
                     x, y = (", ".join(v for v in p if v not in q) for p, q in ((x, y), (y, x)))
                     if not x and not y:
                         continue                                 # the same visits in another order
                 else:
                     x, y = excerpt(x, y)
-                out.append({"area": area, "what": b[2], "change": "changed", "aspect": aspect, "before": x, "after": y})
+                out.append({"area": area, "what": b[2], "change": "modified" if include_unchanged else "changed", "aspect": aspect, "before": x, "after": y})
+            if include_unchanged and len(out)==start:
+                out.append({"area":area, "what":b[2], "change":"unchanged", "aspect":"", "before":"", "after":""})
         for change, rows in (("added", right), ("removed", left)):
             for f in rows:
                 note = "; ".join(f"{k}: {', '.join(v) if isinstance(v, list) else excerpt('', v)[1]}" for k, v in f[3].items() if v)
@@ -152,7 +155,9 @@ def output_changes(old, new, teams):
         changed = 0
         if keys:
             ident = lambda r: tuple(r.get(k) for k in keys)
-            changed = sum((Counter(map(ident, gone)) & Counter(map(ident, came))).values())
+            original, revised = (Counter(map(ident, _rows(name,t))) for t in (old,new))
+            changed = sum(1 for k in set(map(ident,gone)) & set(map(ident,came))
+                          if all(x not in (None, "") for x in k) and original[k] == revised[k] == 1)
         if gone or came:
             out.append({"output": name, "team": teams.get(name, ""), "added": len(came) - changed, "removed": len(gone) - changed, "changed": changed})
     return out

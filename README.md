@@ -4,6 +4,12 @@ An evidence-locked clinical study compiler prototype. Converts structured, synth
 
 Development uses isolated branches and test-first changes. Only original source code and independently generated synthetic fixtures belong in this repository; do not commit supplied study materials, organizer-only files, clinical records, credentials or generated outputs. Not for clinical or regulatory use.
 
+## Try the local Study Studio
+
+With the [Python dependencies installed](docs/RUN.md), run `python -m protocol2proof start` and open **http://127.0.0.1:8000/**. The launcher creates two invented practice studies, including an amendment, with no kit, API key or account required. Select a perspective to focus the queue; it does **not** grant authority. Review a suggested item, compare the amendment, or download the visibly labelled draft workbook. The original evidence desk is at `/evidence`.
+
+To use your own participant kit, restart with `python -m protocol2proof start --kit /absolute/path/to/participant-kit.zip`. These loopback rehearsals start in fresh local sessions. A typed name is not authentication, a session decision is not clinical approval, and study search quotes local evidence rather than contacting an AI provider. For authenticated roles use the [separate shared service](docs/SHARED-SYNTHETIC.md).
+
 ## Public standards and credits
 
 | Source | What Protocol2Proof uses it for |

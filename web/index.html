@@ -27,6 +27,11 @@
 <details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
 <details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
 <div id="draft-impact-body" aria-live="polite"></div></details>
+<details id="draft-plan-tools"><summary>Explore a planning scenario, trace an activity, or compare studies</summary>
+<h3>Preview a hypothetical change</h3><p>Recompile a copy of this protocol without changing the source. No approvals or supplied values are copied.</p>
+<form id="draft-plan-form"><label>Change to explore <select id="draft-plan-kind"></select></label><div id="draft-plan-fields"></div><button type="submit" id="draft-plan-go" disabled>Preview change</button></form><div id="draft-plan-result" aria-live="polite"></div>
+<h3>Trace an activity</h3><label>Activity <select id="draft-trace-activity"></select></label><label>Trace scope <select id="draft-trace-scope"><option value="draft">Draft</option><option value="reviewed">Locally reviewed</option></select></label><button id="draft-trace-go" type="button">Show source links</button><div id="draft-trace-result" aria-live="polite"></div>
+<h3>Compare source catalogues</h3><label>Other study and version <select id="draft-compare-other"></select></label><button id="draft-compare-go" type="button">Compare identifiers</button><div id="draft-compare-result" aria-live="polite"></div></details>
 <details id="draft-ask"><summary>Search this study locally</summary><form id="draft-ask-form"><label for="draft-question">Question</label>
 <div class="draft-bar"><input id="draft-question" maxlength="500" placeholder="Which forms are collected at Week 26?"><button type="submit" class="primary" id="draft-ask-send">Ask</button></div></form>
 <p id="draft-ask-model" class="hint"></p><div id="draft-answer" aria-live="polite"></div></details>

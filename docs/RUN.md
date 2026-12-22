@@ -7,12 +7,18 @@ python -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-python -m uvicorn protocol2proof.api:app --host 127.0.0.1 --port 8000
+python -m protocol2proof start
 ```
 
 Open **http://127.0.0.1:8000/**. No account, secret, browser upload or external model
-is required. The browser reads the local JSON API. Both demo versions are compiled
-from nested source at request time; they are not canned API responses.
+is required. The Studio opens two authored practice studies (including one with two versions).
+Default startup ignores ambient kit, review database and provider settings. Restarting the
+CLI discards session decisions. To use an existing authorized local kit, start a new session
+with `python -m protocol2proof start --kit /absolute/path/to/participant-kit.zip`.
+The five perspectives filter the overview; none authorizes a user. The local search returns
+source excerpts, not verified clinical answers, and never sends protocol text to a provider.
+Choose **Open evidence desk** at `/evidence` for the original workflow. Its LANTERN
+versions below are compiled from source; they are not canned API responses.
 
 | Request | Result |
 | --- | --- |
@@ -41,6 +47,10 @@ The server reads only protocol/companion DOCX entries in the participant
 protocol directory and the seven recognized participant library workbooks.
 It never extracts the archive or reads organizer-only answer workbooks. The
 ZIP stays outside this repository. Start a new process if its contents change.
+For disposable Studio use the explicit `--kit` launcher above. For the **advanced
+legacy direct-ASGI interface only**, you may explicitly configure the process
+environment and optional persistence as follows. The Studio launcher intentionally
+does **not** inherit these environment variables.
 
 ```sh
 export P2P_LOCAL_KIT='/absolute/path/to/participant-kit.zip'
