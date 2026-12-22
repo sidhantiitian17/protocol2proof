@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {acceptFile,stageScope} from '../studio-intake.js';
+test('scope changes and oversize files invalidate previews',()=>{assert.equal(acceptFile('doc',{name:'p.docx',size:900}),true);assert.equal(acceptFile('doc',{name:'x.xlsm',size:4}),false);assert.equal(acceptFile('sheet',{name:'x.xlsx',size:40000000}),false);assert.notEqual(stageScope('A','1'),stageScope('A','2'));});

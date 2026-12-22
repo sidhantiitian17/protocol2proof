@@ -103,3 +103,5 @@ async function load(scope){
  finally{if(current===seq)$('desk').removeAttribute('aria-busy')}
 }
 $('retry').addEventListener('click',()=>activeScope?load(activeScope):discover());$('search').addEventListener('input',obligations);$('state').addEventListener('change',obligations);wireIntake(discover);startWorkbench(load);
+
+if(document.getElementById('intake-doc'))import('./studio-intake.js').then(({wireStudioIntake,wireSheet})=>{wireStudioIntake(discover);wireSheet(discover)});

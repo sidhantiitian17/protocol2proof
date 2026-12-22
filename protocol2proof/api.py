@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js", "draft-preview.js", "draft-lineage-scoped.js", "studio.html", "studio.css", "studio.js", "studio-queue.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js", "draft-preview.js", "draft-lineage-scoped.js", "studio.html", "studio.css", "studio.js", "studio-queue.js", "studio-intake.js"}
 
 
 class _LoopbackHost(TrustedHostMiddleware):
@@ -129,12 +129,12 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def question(q:Annotated[str,Query(max_length=250)],study:str="lantern",version:str="1"):
         return catalog.question(study,version,q)
 
-    async def local_body(request,limit=16384,what="Decision"):
+    async def local_body(request,limit=16384,what="Decision",types=("application/json",)):
         origin=request.headers.get("origin")
         if origin and (urlsplit(origin).netloc != request.headers.get("host") or urlsplit(origin).scheme != request.url.scheme):
             raise HTTPException(403,"Cross-origin decision not allowed.")
-        if request.headers.get("content-type","").split(";")[0]!="application/json":
-            raise HTTPException(415,"Expected JSON.")
+        if request.headers.get("content-type","").split(";")[0].strip() not in types:
+            raise HTTPException(415,"Unsupported request content type.")
         data=bytearray()
         async for chunk in request.stream():
             if len(data)+len(chunk)>limit: raise HTTPException(413,f"{what} exceeds size limit.")

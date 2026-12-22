@@ -168,6 +168,7 @@ class StudyCatalog:
         self._library_reader, self._reconcile = library_reader, reconciler
         self._members = {}
         self.uploads, self.upload_lock = {}, Lock()       # opened this session, never written to disk
+        self.document_receipts = {}
         self._private_library = None
         self._crosswalk_inputs = dict(crosswalk_inputs or {})
         from copy import deepcopy
@@ -215,6 +216,7 @@ class StudyCatalog:
 
     def unregister(self,study,version):
         self.uploads.pop((study,version),None)
+        self.document_receipts.pop((study,version),None)
         self._members={k:v for k,v in self._members.items() if k!=(study,version)}
         for cache in (self._occurrence_graph,self._inputs,self._compiled,self._crosswalk_cache): cache.cache_clear()
 
