@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
@@ -417,6 +418,25 @@ class StudyDrafts(unittest.TestCase):
                          "TRANSFER:T-LAB", "CHECKS:VISITS", "QUALITY:ENDPOINTS"})
         self.assertEqual(state["DESIGN:SDTM"], ("stale", ["eligibility"]))
         self.assertEqual({i["state"] for i in self.draft("1.0")["items"]}, {"approved"})
+
+    def test_inserting_a_visit_reopens_only_the_transfers_that_use_it(self):
+        base = protocol
+
+        def amended(version):
+            doc = base("1.0")
+            ver = doc["study"]["versions"][0]
+            ver["versionIdentifier"] = version
+            if version == "2.0":
+                design = ver["studyDesigns"][0]
+                design["encounters"].insert(0, {"id": "ENC-00", "label": "Call", "description": "Telephone call"})
+                design["scheduleTimelines"][0]["instances"].insert(0, {"id": "SAI-00", "encounterId": "ENC-00", "activityIds": ["ACT-06"]})
+            return doc
+        with patch(f"{__name__}.protocol", amended):
+            write_kit(Path(self.tmp.name) / "amended.zip")
+        self.client = TestClient(create_app(catalog=StudyCatalog(Path(self.tmp.name) / "amended.zip")))
+        self.approve_all()
+        state = {i["key"]: i["state"] for i in self.draft("2.0")["items"]}
+        self.assertEqual({k for k, v in state.items() if v == "stale"}, {"ACT-06", "DESIGN:SDTM"})
 
     # export
     def test_draft_and_reviewed_workbooks_state_what_they_are(self):

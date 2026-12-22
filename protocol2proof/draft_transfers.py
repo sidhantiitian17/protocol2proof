@@ -142,7 +142,8 @@ def transfers(activities, concepts, ext, seen_at, plan, tables, rules, study):
                 ("How often", template), ("Format", template), ("Visits", f"{len(used)} visits"), ("Checks against EDC", f"{len(rows['dta_reconciliation'])} rules in all"))
                 if card[k]] + [{"kind": "Needs attention", "text": t, "source": "" } for t in attention],
             "basis": {"activities": [[a["id"], a["name"], ext(a).get("dataSource")] for a in acts], "tests": rows["dta_concepts"],
-                      "visits": rows["dta_visits"], "template": [rows[n] for n in ("dta_requirements", "dta_variables", "dta_reconciliation")]}})
+                      "visits": [{k: v for k, v in r.items() if k != "VisitNumber"} for r in rows["dta_visits"]],   # a position, not content
+                      "template": [rows[n] for n in ("dta_requirements", "dta_variables", "dta_reconciliation")]}})
     notes = [{"Item": a["id"], "Activity": a["name"], "Issue": f"No transfer template fits the source \"{clause}\"", "Blocks reviewed export": "No"}
              for a, clause in unmatched]
     return items, notes
