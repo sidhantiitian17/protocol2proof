@@ -21,7 +21,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
-from . import draft_changes, draft_design, draft_values
+from . import draft_changes, draft_design, draft_quality, draft_values
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
@@ -454,7 +454,7 @@ def _downstream(tables, library, form_rows, fields):
     return out
 
 
-def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=()):
+def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=()):
     book = Workbook()
     book.remove(book.active)
     status = ("Reviewed mappings only. Not clinical, sponsor or regulatory approval." if reviewed else
@@ -469,6 +469,7 @@ def workbook(study, version, tables, open_items, lineage, history, *, reviewed, 
     _add_sheet(book, "Lineage", ("FormOID", "Activity ID", "Activity", "Classification", "Review State", "Match Score",
                "Rationale", "Evidence", "Protocol Source", "Reviewer", "Reason"), lineage)
     _add_sheet(book, "Open_Items", ("Item", "Activity", "Issue", "Blocks reviewed export"), open_items)
+    _add_sheet(book, "Automatic_Checks", draft_quality.COLUMNS, quality)
     _add_sheet(book, "Supplied_Values", draft_values.VALUES, draft_values.supplied_rows(gaps))
     _add_sheet(book, "Decisions", ("id", "ts", "version", "key", "action", "forms", "new_name", "new_log", "reviewer",
                "reason", "bulk"), history)
@@ -627,7 +628,11 @@ class DraftDesk:
         if len(uncovered) > len(done):
             note("TestCases", "Library edit checks",
                  f"{len(uncovered) - len(done)} checks need test cases written by a person; their wording does not fix an outcome")
-        return dict(items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
+        variables = defaultdict(set)
+        for r in tables["variables"][1]:
+            variables[r["Domain"]].add(r["Variable"])
+        quality = draft_quality.check(out, variables, rules["quality"])
+        return dict(quality=quality, items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
                     preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
     def changes(self, study, version, since):
@@ -674,6 +679,16 @@ def attach(app, catalog, read_json, read_body, store=None):
         except IntakeRefused as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    @app.get("/api/study-draft/trial-design.zip")
+    def trial_design_file(study: str, version: str):
+        try:
+            v = desk.view(study, version)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_trial-design.zip")
+        return Response(draft_quality.datasets(study, version, v["tables"]), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     @app.get("/api/study-draft/values")
     def open_values(study: str, version: str):
         try:
@@ -686,8 +701,9 @@ def attach(app, catalog, read_json, read_body, store=None):
         shown = ("key", "group", "label", "field", "current", "max", "format", "basis", "value", "entered", "state")
         return {"values": [{k: g[k] for k in shown} for g in v["gaps"]], "forms": v["designs"], "types": list(draft_values.TYPES),
                 "checks": [{"key": draft_values.case_key(c["Check ID"]), "id": c["Check ID"], "logic": c.get("Condition / Logic (Plain English)"),
-                            "message": c.get("Query / Message Text"), "basis": draft_values.check_basis(c), "cases": written[c["Check ID"]]}
-                           for c in v["uncovered"]], "results": draft_values.RESULTS}
+                            "message": c.get("Query / Message Text"), "basis": draft_values.check_basis(c), "cases": written[c["Check ID"]],
+                            "results": draft_values.expected_results(c)}
+                           for c in v["uncovered"]]}
 
     @app.post("/api/study-draft/values")
     async def supply_values(request: Request, study: str, version: str):
@@ -723,7 +739,7 @@ def attach(app, catalog, read_json, read_body, store=None):
         except DraftUnavailable as exc:
             return {"available": False, "reason": str(exc)}
         limit = v["preview_rows"]
-        return {"available": True, "clinical_signoff": False, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"],
+        return {"available": True, "clinical_signoff": False, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"], "quality": v["quality"],
                 "unassigned": v["unassigned"],
                 "forms": [{"oid": o, "name": f["name"]} for o, f in desk._bound()[1].items()],
                 "tables": {k: {"columns": c, "rows": [[r.get(x) for x in c] for r in rows[:limit]], "total": len(rows)}
@@ -753,6 +769,6 @@ def attach(app, catalog, read_json, read_body, store=None):
         if reviewed and blocking:
             raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed export.")
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_{scope}.xlsx")
-        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"]),
+        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{name}"'})

@@ -118,5 +118,28 @@
     "DTA_Variables": "Data management and vendor",
     "DTA_Reconciliation": "Data management and vendor",
     "DTA_Conversions": "Data management and vendor"
+  },
+  "quality": {
+    "trial_summary": [
+      "TITLE",
+      "SPONSOR",
+      "STYPE",
+      "TPHASE",
+      "TBLIND",
+      "INTMODEL",
+      "TINDTP",
+      "INDIC",
+      "NARMS",
+      "PLANSUB",
+      "AGEMIN",
+      "AGEMAX",
+      "SEXPOP",
+      "HLTSUBJI",
+      "OBJPRIM",
+      "OUTMSPRI",
+      "SSTDTC",
+      "SDTMVER",
+      "SDTIGVER"
+    ]
   }
 }

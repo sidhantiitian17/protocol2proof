@@ -39,6 +39,12 @@ def journey(page, base):
             page.get_by_label("Reason (needed").fill("Synthetic choice")
         page.locator("#draft-detail").get_by_role("button", name="Approve").click()
         expect(todo).not_to_have_text(before)
+    page.locator("#draft-quality-title").click()
+    expect(page.locator("#draft-quality-title")).to_contain_text("0 to fix")
+    expect(page.locator("#draft-quality-list li").first).to_be_visible()
+    with page.expect_download() as design:
+        page.locator("#draft-design-file").click()
+    assert design.value.suggested_filename.endswith("_trial-design.zip")
     page.locator("#draft-values-title").click()
     page.locator("#draft-group").select_option("v|Vendor transfer: Central Laboratory")
     page.get_by_label("Vendor name: This transfer").fill("Example Labs")

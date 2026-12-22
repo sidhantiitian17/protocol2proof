@@ -41,8 +41,8 @@ function draw(){
   const pick=make('select',null,{id:'draft-check'}),box=make('div');pick.append(...data.checks.map(c=>make('option',`${c.cases.length?'Done · ':''}${c.id}: ${c.logic}`.slice(0,140),{value:c.key})));
   const next=data.checks.find(c=>!c.cases.length);if(next)pick.value=next.key;
   const show=()=>{const c=data.checks.find(x=>x.key===pick.value),rows=[...c.cases];while(rows.length<3)rows.push(['','','']);
-   box.replaceChildren(make('p',c.logic),make('p','Query text: '+(c.message??''),{class:'hint'}),...rows.map((r,n)=>{const d=make('div',null,{class:'draft-case'}),res=make('select');res.append(...data.results.map(x=>make('option',x,{value:x})));
-    const name=make('input',null,{maxlength:80}),given=make('input',null,{maxlength:200});name.value=r[0];given.value=r[1];res.value=r[2]||(n?'No query':'Query');d.append(input(`Case ${n+1}`,'',name),input('Input','',given),input('Expected','',res));return d}))};
+   box.replaceChildren(make('p',c.logic),make('p','Query text: '+(c.message??''),{class:'hint'}),...rows.map((r,n)=>{const d=make('div',null,{class:'draft-case'}),res=c.results.length?make('select'):make('input',null,{maxlength:200});res.append(...c.results.map(x=>make('option',x,{value:x})));
+    const name=make('input',null,{maxlength:80}),given=make('input',null,{maxlength:200});name.value=r[0];given.value=r[1];res.value=r[2]||(c.results[n?1:0]??'');d.append(input(`Case ${n+1}`,'',name),input('Input','',given),input('Expected','',res));return d}))};
   pick.addEventListener('change',show);form.append(input('Edit check','',pick),box);show();
  }
  form.append(make('button','Save',{type:'submit',class:'primary'}));

@@ -10,7 +10,7 @@ DESIGN = {
     "SDTM_TE": ("STUDYID", "DOMAIN", "ETCD", "ELEMENT", "TESTRL", "TEENRL", "TEDUR"),
     "SDTM_TV": ("STUDYID", "DOMAIN", "VISITNUM", "VISIT", "VISITDY", "ARMCD", "TVSTRL", "TVENRL"),
     "SDTM_TI": ("STUDYID", "DOMAIN", "IETESTCD", "IETEST", "IECAT", "TIVERS"),
-    "SDTM_TS": ("STUDYID", "DOMAIN", "TSSEQ", "TSPARMCD", "TSPARM", "TSVAL", "TSVALNF", "TSVALCD", "TSVCDREF", "TSVCDVER"),
+    "SDTM_TS": ("STUDYID", "DOMAIN", "TSSEQ", "TSPARMCD", "TSPARM", "TSVAL", "TSVAL1", "TSVAL2", "TSVALNF", "TSVALCD", "TSVCDREF", "TSVCDVER"),
 }
 PLACEHOLDER = "C17649"
 
@@ -58,28 +58,69 @@ def visit_checks(plan, tables, rules):
     return checks, cases
 
 
+REQUIRED = re.compile(r"\b(?:required|must be (?:specified|answered|entered|described|provided|completed|given)|[Ss]pecify)\b")
+
+
+def _wording(text, category, today):
+    """Cases for one check, or None when its wording leaves the outcome open."""
+    day = timedelta(1)
+    if re.search(r"\bunless\b|\bexcept\b", text):
+        return None
+    limits = re.search(r"should be between (-?\d+(?:\.\d+)?) and (-?\d+(?:\.\d+)?)", text)
+    if limits:
+        low, high = (float(x) for x in limits.groups())
+        step = 10 ** -max(len(x.partition(".")[2]) for x in limits.groups())
+        show = lambda n: f"{n:.4f}".rstrip("0").rstrip(".")
+        return [("Lowest allowed", show(low), "No query"), ("Highest allowed", show(high), "No query"),
+                ("Just below", show(low - step), "Query"), ("Just above", show(high + step), "Query")]
+    if re.search(r"must not be in the future", text):
+        return [("Entered today", f"{today} (today is {today})", "No query"),
+                ("Dated tomorrow", f"{today + day} (today is {today})", "Query")]
+    condition = re.search(r"\(Condition: (.+?)\.?\)\s*$", text)
+    if condition and REQUIRED.search(text) and category == "Required if":
+        c = condition[1]
+        return [("Condition met, answered", f"{c}; field entered", "No query"), ("Condition met, blank", f"{c}; field blank", "Query"),
+                ("Condition not met, blank", f"Not met: {c}; field blank", "No query")]
+    shown = re.fullmatch(r"[^;]+? (?:is|are) shown(?: and required)? only when ([^;,]+?)\.?", text)
+    if category == "Dynamic" and shown:
+        return [("Condition met", shown[1], "Shown"), ("Condition not met", f"Not met: {shown[1]}", "Hidden")]
+    blank = re.fullmatch(r"If ([^,;]+?) then ([^,;]+?) must be blank\.", text)
+    if blank:
+        return [("Left blank", f"{blank[1]}; {blank[2]} blank", "No query"), ("Filled in", f"{blank[1]}; {blank[2]} entered", "Query")]
+    exists = re.fullmatch(r"If ([^,;]+?) then an? ([^,;]+?) record must exist\.", text)
+    if exists:
+        return [("Record exists", f"{exists[1]}; {exists[2]} record present", "No query"), ("No record", f"{exists[1]}; no {exists[2]} record", "Query")]
+    order = re.fullmatch(r"([^,;]+?) must (not be before|be on or after|be before|not be after|be after) the ([^,;]+?)\.(?: Please verify\.)?", text)
+    # Both sides must read as dates: "before the first dose" could also be a time or a visit.
+    if order and all(re.search(r"\bdate\b", side, re.I) for side in order.group(1, 3)) and not re.search(r"\btime\b", text):
+        first, rule, second = order.groups()
+        same = "Query" if rule in ("be before", "be after") else "No query"
+        late_ok = rule in ("not be before", "be on or after", "be after")
+        case = lambda name, d, result: (name, f"{first}: {d}; {second}: {today}", result)
+        return [case("Same day", today, same), case("One day before", today - day, "Query" if late_ok else "No query"),
+                case("One day after", today + day, "No query" if late_ok else "Query")]
+    size = re.fullmatch(r"([^,;]+?) must (be greater than or equal to|be greater than|not exceed) (?:the )?([^,;]+?)\.", text)
+    if size:
+        first, rule, second = size.groups()
+        case = lambda name, how, result: (name, f"{first} {how} {second}", result)
+        return [case("Higher", "above", "Query" if rule == "not exceed" else "No query"),
+                case("Equal", "equal to", "Query" if rule == "be greater than" else "No query"),
+                case("Lower", "below", "No query" if rule == "not exceed" else "Query")]
+    twice = re.match(r"Two (.+? records?|records) (?:exist )?(?:for|have|with) the same ([^.]+)\.", text)
+    if category == "Duplicate record" and twice:
+        return [("One record", f"One record for this {twice[2]}", "No query"), ("Repeated record", f"Two {twice[1]} with the same {twice[2]}", "Query")]
+    return None
+
+
 def library_cases(checks, today=date(2026, 1, 15)):
     """Cases for library checks whose wording fixes the outcome. Others are counted, never guessed."""
     out, without = [], []
     for c in checks:
-        text = str(c.get("Condition / Logic (Plain English)") or "")
-        limits = re.search(r"should be between (-?\d+(?:\.\d+)?) and (-?\d+(?:\.\d+)?)", text)
-        if limits:
-            low, high = (float(x) for x in limits.groups())
-            step = 10 ** -max(len(x.partition(".")[2]) for x in limits.groups())
-            show = lambda n: f"{n:.4f}".rstrip("0").rstrip(".")
-            rows = [("Lowest allowed", show(low), "No query"), ("Highest allowed", show(high), "No query"),
-                    ("Just below", show(low - step), "Query"), ("Just above", show(high + step), "Query")]
-        elif re.search(r"must not be in the future", text):
-            rows = [("Entered today", f"{today} (today is {today})", "No query"),
-                    ("Dated tomorrow", f"{today + timedelta(1)} (today is {today})", "Query")]
-        elif re.search(r"must be on or after the start date", text):
-            rows = [("Same day", f"start {today}, end {today}", "No query"),
-                    ("Ends first", f"start {today}, end {today - timedelta(1)}", "Query")]
-        else:
+        rows = _wording(str(c.get("Condition / Logic (Plain English)") or "").strip(), c.get("Check Category / Type"), today)
+        if rows is None:
             without.append(c["Check ID"])
-            continue
-        out += [dict(zip(CASES, (c["Check ID"], *r))) for r in rows]
+        else:
+            out += [dict(zip(CASES, (c["Check ID"], *r))) for r in rows]
     return out, without
 
 
@@ -136,12 +177,23 @@ def trial_design(version, design, plan, study_id):
     ts = _summary(version, design, base)
     if any(len(str(r["IETEST"] or "")) > 200 for r in ti):
         notes.append(f"{sum(len(str(r['IETEST'] or '')) > 200 for r in ti)} eligibility texts exceed 200 characters and need a short form")
-    if any(len(str(r.get("TSVAL") or "")) > 200 for r in ts):
-        notes.append("Some trial summary values exceed 200 characters and must be split")
+    if any(len(str(r.get("TSVAL2") or "")) > 200 for r in ts):
+        notes.append("A trial summary value exceeds 600 characters and needs a shorter form")
     notes.append("Trial summary wording comes from the protocol; confirm it against controlled terminology submission values")
     if te:
         notes.append("Element durations are not in the protocol file and are left blank")
     return {"SDTM_TA": ta, "SDTM_TE": te, "SDTM_TV": tv, "SDTM_TI": ti, "SDTM_TS": ts}, notes
+
+
+def split_text(text, limit=200, parts=3):
+    """Long trial summary text continues in TSVAL1 and TSVAL2, broken between words. Any rest stays in the last part."""
+    out, left = [], str(text)
+    while len(left) > limit and len(out) < parts - 1:
+        cut = left.rfind(" ", 0, limit + 1)
+        cut = cut if cut > 0 else limit
+        out.append(left[:cut].rstrip())
+        left = left[cut:].lstrip()
+    return {f"TSVAL{n or ''}": part for n, part in enumerate([*out, left])}
 
 
 def _summary(version, design, base):
@@ -151,6 +203,8 @@ def _summary(version, design, base):
     def add(code, label, value):
         value = value if isinstance(value, dict) else {"TSVAL": value}
         if value.get("TSVAL") not in (None, "") or value.get("TSVALNF"):
+            if value.get("TSVAL"):
+                value = {**value, **split_text(value["TSVAL"])}
             rows.append(base("TS", TSSEQ=1 + sum(r["TSPARMCD"] == code for r in rows), TSPARMCD=code, TSPARM=label, **value))
     titles = {(t.get("type") or {}).get("decode"): t.get("text") for t in version.get("titles", [])}
     add("TITLE", "Trial Title", titles.get("Official Study Title"))

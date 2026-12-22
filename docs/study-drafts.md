@@ -20,12 +20,12 @@ These sit at the end of the same list and are decided the same way.
 |---|---|---|
 | Vendor transfer, one per external data source | Tests, visits, file rules, variables, checks against EDC and unit conversions from the library's transfer template, with a one-row plain-language summary | Vendor name, visit codes, dates, and any test the library has no code for |
 | Visit window checks | One check for each visit with a fixed day, plus test cases for the target day, both limits, one day outside each limit, and no date | Windows for repeats of a recurring visit |
-| SDTM trial design | TA, TE, TV, TI and TS, from what the protocol file states | Element durations, short forms of criteria over 200 characters, terminology confirmation |
+| SDTM trial design | TA, TE, TV, TI and TS, from what the protocol file states | Element durations, short forms of criteria over 200 characters, terminology confirmation, study start date and SDTM versions |
 | Endpoints and critical data | Each endpoint linked to its activities, visits and forms, and a critical-to-quality item for each form behind a primary endpoint | Role and review frequency |
 
 A protocol test is **Reused** when test, specimen and unit agree with the template, **Reused with modification** when the code or unit differs, and **New** when no library code exists. A unit conversion for a test does not register it. An external source that fits no template is listed as an open item.
 
-Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: a numeric range, a future date, or an end before a start. The rest are counted as needing a person.
+Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: ranges, future dates, date order, required-if, must-be-blank, a linked record, one value above another, repeated records, and show-only-when rules. Wording with an exception or a second rule is left to a person and counted.
 
 ## Open a protocol file
 Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
@@ -39,6 +39,17 @@ Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the pa
 - Blank a value to reopen it. The log keeps every entry.
 
 Open values do not block the reviewed download. The workbook states how many are left.
+
+## Automatic checks
+The draft is checked every time it is built. Each rule is marked *Fix*, *Look at* or *Pass*, with examples: repeated IDs, missing codelists, forms with no visit, checks with no form or one-sided test cases, endpoints with no form, trial arms with undefined elements, text over SDTM limits, and vendor visits or codes that do not match. The *Automatic_Checks* sheet holds the full list. They do not block the reviewed download.
+
+These are this project's own rules. To run the published CDISC CORE rules, download the trial design datasets (Dataset-JSON 1.1) from the same panel. Then clone the [engine](https://github.com/cdisc-org/cdisc-rules-engine), install it in its own Python 3.12 environment, and run:
+
+```sh
+python -m protocol2proof.core_check trial-design.zip --engine /path/to/cdisc-rules-engine --python /path/to/engine-env/bin/python
+```
+
+The summary separates findings, rules that need subject data or Define-XML, and rules that could not run. A rule that could not run is not a pass.
 
 ## What a change touches
 **Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
@@ -62,4 +73,4 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 - Supplied values are checked for format, not for clinical or vendor correctness.
 - Test cases are a specification. They have not been run in an EDC system.
 - KRI and QTL limits are the library's defaults, not study-specific limits.
-- The SDTM drafts have not been checked with a conformance tool.
+- CORE covers the five trial design datasets only. It does not show that a study is ready to submit.

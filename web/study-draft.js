@@ -73,8 +73,14 @@ const TITLES={Forms:'eCRF forms',Fields:'eCRF fields',Codelists:'eCRF codelists'
 function tables(){
  const s=$('table'),keep=s.value||'Form_by_Visit';s.replaceChildren(...Object.entries(data.tables).map(([k,t])=>make('option',`${TITLES[k]??k} (${t.total})`,{value:k})));s.value=keep;grid();
  $('download').href=url('/api/study-draft.xlsx',{scope:'draft'});const blocking=data.open.filter(o=>o['Blocks reviewed export']==='Yes');$('reviewed').href=url('/api/study-draft.xlsx',{scope:'reviewed'});$('reviewed').hidden=blocking.length>0;
- $('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
+ $('design-file').href=url('/api/study-draft/trial-design.zip');quality();$('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
  $('open').replaceChildren(...data.open.map(o=>make('li',`${o.Activity}: ${o.Issue}`)),...data.unassigned.map(u=>make('li',`${formName(u.form)} is mentioned in the protocol but no activity uses it: “${u.text}”`)));
+}
+export const qualityCount=rows=>['Fix','Look at','Pass'].map(r=>[r,rows.filter(q=>q.Result===r).length]);
+function quality(){
+ const [[,fix],[,look],[,pass]]=qualityCount(data.quality);$('quality-title').textContent=`Automatic checks: ${fix} to fix, ${look} to look at, ${pass} passed`;
+ const order=['Fix','Look at','Pass'];$('quality-list').replaceChildren(...data.quality.filter(q=>order.includes(q.Result)).sort((a,b)=>order.indexOf(a.Result)-order.indexOf(b.Result)).map(q=>{
+  const li=make('li');li.append(make('strong',`${q.Result}: `),document.createTextNode(q['What is checked']+(q.Problems?`. ${q.Problems} of ${q['Rows checked']}: ${q.Examples}${q.Problems>5?'; …':''}`:'')));return li}));
 }
 function grid(){
  const t=data.tables[$('table').value],table=make('table'),head=make('tr'),body=make('tbody');head.append(...t.columns.map(c=>make('th',c,{scope:'col'})));const thead=make('thead');thead.append(head);

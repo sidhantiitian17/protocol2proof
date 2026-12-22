@@ -130,6 +130,13 @@ class DraftValues(unittest.TestCase):
         self.assertEqual([list(r.values()) for r in self.table("TestCases") if r["Check ID"] == "EC-3"], [["EC-3", *c] for c in cases])
         self.assertFalse(any(o["Item"] == "TestCases" for o in self.draft()["open"]))
 
+    def test_missing_trial_summary_parameters_can_be_supplied(self):
+        self.assertEqual(self.fill(**{"TS|SSTDTC": "1 March 2027"}).status_code, 400)
+        self.saved(**{"TS|SSTDTC": "2027-03-01", "TS|SDTIGVER": "3.4"})
+        ts = {r["TSPARMCD"]: r for r in self.table("SDTM_TS")}
+        self.assertEqual((ts["SSTDTC"]["TSVAL"], ts["SSTDTC"]["STUDYID"], ts["SDTIGVER"]["TSVAL"]), ("2027-03-01", STUDY, "3.4"))
+        self.assertNotIn("SDTMVER", ts)
+
     def test_the_reviewed_workbook_shows_who_supplied_what(self):
         self.saved(**{"DTA|T-LAB|Vendor name": "=1+1"})
         self.approve_all()

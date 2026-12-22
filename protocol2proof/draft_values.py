@@ -15,7 +15,6 @@ from .recall_dev import canonical, digest
 PENDING = "PENDING"
 MAX_ENTRIES = 200
 MAX_CASES = 12
-RESULTS = ("Query", "No query", "Not evaluated")
 VALUES = ("Group", "Row", "Field", "Value", "Entered by", "Entered (UTC)", "Protocol version", "Status")
 VARIABLE = (r"[A-Z][A-Z0-9_]{0,7}", "up to 8 capital letters, digits or underscores, starting with a letter")
 SLOT = re.compile(r"<(Vendor name|DTA version|date)>")
@@ -30,6 +29,9 @@ FORMAT = {"CDASH Variable": (r"[A-Z][A-Z0-9_]{0,15}", "up to 16 capital letters,
           "SDTM Target Variable": VARIABLE, "VendorTestCode": (r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", "a code without spaces"),
           "SDTM Target Domain": (r"[A-Z]{2}", "two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
           "date": (r"\d{4}-\d{2}-\d{2}", "a date as YYYY-MM-DD")}
+# Trial summary parameters the protocol file does not hold.
+SUMMARY = {"SSTDTC": ("Study Start Date", FORMAT["date"]), "SDTMVER": ("SDTM Version", (r"\d+\.\d+", "a version such as 2.0")),
+           "SDTIGVER": ("SDTM IG Version", (r"\d+\.\d+", "a version such as 3.4"))}
 # Position, review and other people's answers do not change what a value was entered for.
 UNSTABLE = {"Review State", "VisitNumber", "VISITNUM", "TIVERS", "Notes", "Source Activity IDs", "Classification"}
 
@@ -43,7 +45,7 @@ def _group(table, row, names):
         return f"Vendor transfer: {names['transfer'].get(row['DTAID'], row['DTAID'])}"
     if table in ("Fields", "Forms"):
         return f"New form: {names['form'].get(row['FormOID'], row['FormOID'])}"
-    return {"DMP_Items": "Data management plan", "SDTM_TI": "Eligibility short texts"}[table]
+    return {"DMP_Items": "Data management plan", "SDTM_TI": "SDTM trial design", "SDTM_TS": "SDTM trial design"}[table]
 
 
 def gaps(tables):
@@ -84,6 +86,10 @@ def gaps(tables):
     for row in tables["SDTM_TI"][1]:
         if len(str(row.get("IETEST") or "")) > 200:
             add("SDTM_TI", [row["IETESTCD"]], "IETEST", row, f"{row['IETESTCD']}: {row['IETEST']}", field="Short text (200 characters at most)")
+    have = {r["TSPARMCD"] for r in tables["SDTM_TS"][1]}
+    for code, (label, rule) in SUMMARY.items():
+        if have and code not in have:
+            add("SDTM_TS", [code], "TSVAL", {"TSPARMCD": code}, "Trial summary", field=label, rule=rule, key="TS|" + code)
     return out
 
 
@@ -114,12 +120,14 @@ def status(found, history):
 def apply(tables, found):
     """Return tables with confirmed values in place. Inputs are left untouched."""
     out = {k: (c, list(rows)) for k, (c, rows) in tables.items()}
-    slots, cells = {}, {}
+    slots, cells, summary = {}, {}, {}
     for g in found:
         if g["state"] == "filled":
             if g["key"].startswith("DTA|"):
                 _, dta, slot = g["key"].split("|")
                 slots[dta, slot] = g["value"]
+            elif g["key"].startswith("TS|"):
+                summary[g["key"][3:]] = g["value"]
             else:
                 cells[g["table"], canonical(g["ident"]), g["column"]] = g["value"]
     for table in {t for t, _, _ in cells}:
@@ -135,6 +143,10 @@ def apply(tables, found):
             rows = out[table][1]
             for n, row in enumerate(rows):
                 rows[n] = {k: fill(v, row["DTAID"]) if isinstance(v, str) else v for k, v in row.items()}
+    if summary:
+        first = out["SDTM_TS"][1][0]
+        same = {k: first.get(k) for k in ("STUDYID", "DOMAIN", "Review State")}
+        out["SDTM_TS"][1].extend({**same, "TSSEQ": 1, "TSPARMCD": c, "TSPARM": SUMMARY[c][0], "TSVAL": v} for c, v in summary.items())
     _refresh_cards(out, slots)
     return out
 
@@ -281,7 +293,7 @@ def check_values(body, found, checks, forms=()):
         seen.add(key)
         if key in by_check:
             basis = check_basis(by_check[key])
-            value = _cases(entry.get("cases"))
+            value = _cases(entry.get("cases"), expected_results(by_check[key]))
         elif key in by_form:
             basis, value = by_form[key]["basis"], _fields(entry.get("fields"))
         else:
@@ -298,17 +310,23 @@ def check_values(body, found, checks, forms=()):
     return reviewer, out
 
 
-def _cases(rows):
+def expected_results(check):
+    """What a case may expect. An empty list means a calculated value, typed in."""
+    kind = check.get("Check Category / Type")
+    return [] if kind == "Derivation" else ["Shown", "Hidden"] if kind == "Dynamic" else ["Query", "No query", "Not evaluated"]
+
+
+def _cases(rows, allowed):
     if rows == []:
         return ""
     if not isinstance(rows, list) or len(rows) > MAX_CASES or not all(isinstance(r, list) and len(r) == 3 for r in rows):
         raise ValueRefused(f"Enter up to {MAX_CASES} cases, each with a name, an input and an expected result.")
     out = []
     for name, given, expected in rows:
-        name, given = _line(name, 80, "Case name"), _line(given, 200, "Input")
-        if not name or not given or expected not in RESULTS:
+        name, given, expected = _line(name, 80, "Case name"), _line(given, 200, "Input"), _line(expected, 200, "Expected result")
+        if not name or not given or not expected or (allowed and expected not in allowed):
             raise ValueRefused("Each case needs a name, an input and an expected result.")
         out.append([name, given, expected])
-    if not {"Query", "No query"} <= {r[2] for r in out}:
-        raise ValueRefused("Include at least one case that raises the query and one that does not.")
+    if not set(allowed[:2]) <= {r[2] for r in out}:
+        raise ValueRefused(f"Include at least one case for each outcome: {allowed[0]} and {allowed[1]}.")
     return json.dumps(out, ensure_ascii=False)
