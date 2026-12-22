@@ -77,6 +77,9 @@ def owner_issues(ob,raw,index,cache):
 
 def value_issues(ob,raw):
     """Compare direct declared facts with the selected objects, not another derived row."""
+    from .ingest import _declared_facets, ACTIVITY_FACETS, CONCEPT_FACETS
+    expected_facets = {}
+    first_owner = None
     for ref in ob.get("evidence",[]):
         if not isinstance(ref,str) or not ref.startswith("/"): continue
         kind=ref.rsplit("/",2)[-2] if ref.count("/")>=2 else ""
@@ -88,8 +91,12 @@ def value_issues(ob,raw):
         if kind=="activities" and obj.get("id")==ob.get("activity_id"):
             facts={"activity_name":label,"description":obj.get("description")}
             exts={"source":"dataSource"}
+            expected_facets.update(_declared_facets(obj,ref,ACTIVITY_FACETS))
+            first_owner = first_owner or ref
         elif kind=="biomedicalConcepts" and obj.get("id")==ob.get("concept_id"):
             facts={"concept":label}
+            expected_facets.update(_declared_facets(obj,ref,CONCEPT_FACETS))
+            first_owner = first_owner or ref
             exts={"unit":"protocolUnit","specimen":"specimen","test_code":"proposedTestCode","domain":"targetSdtmDomain"}
         elif kind=="encounters" and obj.get("id")==ob.get("encounter_id"):
             facts={"visit_label":label,"timing_description":obj.get("description")}; exts={}
@@ -101,11 +108,15 @@ def value_issues(ob,raw):
         for field,expected in facts.items():
             if ob.get(field)!=expected: yield ref,field
 
+    if ob.get("source_facets",{}) != expected_facets:
+        yield first_owner or "/study", "source_facets"
+
 
 def scope_matches(ob,item):
     """Verify the cited field against this obligation, independent of candidate ranking."""
     from .scope_schema import supported_scope_keys
-    if not supported_scope_keys(item): return False
+    from .field_visit_rule import visit_compatible
+    if not supported_scope_keys(item) or not visit_compatible(ob,item): return False
     exact={"activity_id","concept_id","encounter_id","design_id","timeline_id","instance_id"}
     for k in (*exact,"visit_label","condition","target_day","crosswalk_obligation_id"):
         value=item.get(k)

@@ -1,4 +1,5 @@
 """Independent review of synthetic protocol-design drafts; no clinical sign-off."""
+from .field_visit_rule import field_visit_rule, rule_citation
 from collections import defaultdict
 from hashlib import sha256
 import json
@@ -266,7 +267,10 @@ def _projection_checks(ledger, artifacts, library, issue):
                         or not study_scope_matches(candidates[0],ledger)):
                     issue("CATALOG_SCOPE_MISMATCH",family,r.get("id"),oid)
                 fields = ("question","form_oid","field_oid","cdash_variable","sdtm_target")
-                if len(candidates)!=1 or any(r.get(k)!=candidates[0].get(k) for k in fields) or not set(candidates[0].get("evidence") or []).issubset(r.get("evidence") or []):
+                expected=set(candidates[0].get("evidence") or []) if len(candidates)==1 else set()
+                if len(candidates)==1 and field_visit_rule(candidates[0]) and rule_citation(candidates[0]):
+                    expected.add(rule_citation(candidates[0]))
+                if len(candidates)!=1 or any(r.get(k)!=candidates[0].get(k) for k in fields) or not expected.issubset(r.get("evidence") or []):
                     issue("CATALOG_PROJECTION_MISMATCH",family,r.get("id"),oid)
     for (oid,family), rows in grouped.items():
         if len(rows)!=1 and family!="collation":
@@ -345,6 +349,9 @@ def _check_citations(obligations, artifacts, library, source_payload, issue, typ
             if table=="collection" and not study_scope_matches(rec,ledger):
                 continue
             refs = strings(rec.get("evidence"))
+            if table=="collection" and refs:
+                if field_visit_rule(rec) and rule_citation(rec):
+                    refs.add(rule_citation(rec))
             if rec.get("id"):
                 index[rec["id"]].update(refs)
             if table=="collection" and rec.get("form_oid"):

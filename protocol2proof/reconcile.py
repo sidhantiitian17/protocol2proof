@@ -4,6 +4,7 @@ Units are activity × encounter presence, never an individual BC, lab value,
 visit rule or a certification of protocol conformity. DOCX archive is read only.
 """
 from collections import defaultdict
+import hashlib
 import io
 from pathlib import Path
 import re
@@ -135,12 +136,55 @@ def _open(source):
         entries = z.infolist()
         if len(entries) > 4096 or sum(e.file_size for e in entries) > 64 * 1024 * 1024:
             raise ValueError("DOCX uncompressed size or entry limit exceeded")
-    return Document(io.BytesIO(data))
+    return Document(io.BytesIO(data)), hashlib.sha256(data).hexdigest()
+
+
+# Mention discovery, NOT a detector of positive assignments. In particular both
+# "recorded on the X form" and "never recorded on the X form" produce a neutral
+# locator; the reviewer must replay the source paragraph to interpret either.
+_FORM_MENTION = re.compile(
+    r"\b(?:recorded|captured|documented|entered|reported|collected)\s+"
+    r"(?:on|in|using|via)\s+(?:the|a|an)\s+"
+    r"(?P<name>(?:[\w’'/-]+[ \t]+){1,12}?form)\b", re.I)
+_GENERIC = {"dedicated", "separate", "case report", "electronic case report", "appropriate",
+            "applicable", "corresponding", "relevant", "specific", "study"}
+
+
+def _form_mentions(doc, tables, docx_sha):
+    rows = []
+    for i, paragraph in enumerate(doc.paragraphs, 1):
+        text = paragraph.text
+        for match in _FORM_MENTION.finditer(text):
+            name = match["name"]
+            if _norm(name).removesuffix(" form") in _GENERIC:
+                continue
+            rows.append({"text":name, "status":"mention_only", "paragraph_ref":f"paragraph:{i}",
+                         "span":list(match.span("name")),
+                         "paragraph_sha256":hashlib.sha256(text.encode()).hexdigest()})
+    methods = []
+    header = {"event type":"event_type", "reportable period start":"reportable_period_start",
+              "reportable period end":"reportable_period_end", "timing for reporting to sponsor":"timing_to_sponsor",
+              "method":"method"}
+    for ti, table in enumerate(tables, 1):
+        if not table:
+            continue
+        columns = [_norm(c) for c in table[0]]
+        if len(columns) != len(header) or set(columns) != set(header):
+            continue
+        for ri, row in enumerate(table[1:], 2):
+            if len(row) != len(columns) or not all(row):
+                continue
+            cells = {header[h]:{"text":v, "ref":f"table:{ti}/row:{ri}/col:{ci}"}
+                     for ci,(h,v) in enumerate(zip(columns,row),1)}
+            if re.search(r"\bforms?\b", cells["method"]["text"], re.I):
+                methods.append({"status":"reporting_method_only", "cells":cells})
+    return {"docx_sha256":docx_sha, "rows":rows, "reporting_methods":methods,
+            "scope":"Selected literal paragraph mentions and reporting-method rows; not sponsor OID, visit or population evidence."}
 
 
 def compare_docx(docx_bytes_or_path, ledger):
     """Compare *cell membership* only. Unknown/inconclusive is never a match."""
-    doc = _open(docx_bytes_or_path)
+    doc, docx_sha = _open(docx_bytes_or_path)
     tables = _tables(doc)
     activities, visits, identity = _entries(tables)
     witness = ScheduleEvidence(tables, _norm)
@@ -159,6 +203,7 @@ def compare_docx(docx_bytes_or_path, ledger):
             issue("IDENTITY_MISMATCH" if actual else "IDENTITY_UNVERIFIED", "cover:identity",
                   f"Cannot confirm {key} against the selected study version.")
             return out
+    out["form_mentions"] = _form_mentions(doc, tables, docx_sha)
     for refs in notes.values():
         for ref in dict.fromkeys(refs):
             issue("FOOTNOTE_REVIEW", ref, "Schedule notes were located; their clinical applicability was not adjudicated.")

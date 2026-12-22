@@ -2,7 +2,9 @@
 from collections import defaultdict
 from functools import lru_cache
 import re
-from .source_identity import candidate_identity
+from .candidate_scope import permits_edc_review, supplemental_axes, supplemental_route_refs
+from .joint_activity import index_titles, companion, plain_scheduled_scope
+from .source_identity import candidate_identity, _qualified_shape
 from .candidates import excluded_activity, alternatives_in_scope, sourced_aliases
 from .collection import _compatible_proposal, _evidence
 from .scope_schema import study_scope_matches, supported_scope_keys
@@ -85,7 +87,7 @@ def _record_refusal(trace, ob, choice, axis, code, contenders):
     route=_evidence({"evidence":ob.get("route_evidence")})
     if not (catalogue and source and route and isinstance(axis,str) and axis.strip()): return
     scopes=ob.get("condition_scopes") or []
-    refs=source+route+list(alias_refs)+_evidence({"evidence":ob.get("description_evidence")})
+    refs=source+route+supplemental_route_refs(ob)+list(alias_refs)+_evidence({"evidence":ob.get("description_evidence")})
     refs.extend(ref for sc in scopes if isinstance(sc,dict) for ref in _evidence(sc))
     reason={"AMBIGUOUS_FORM_IDENTITY":"Multiple compatible source-supported form identities fall inside the selector margin.",
             "LOG_USAGE_NOT_EVIDENCED":"The matched catalogue form supports logging; the selector found no qualifying protocol log use."}[code]
@@ -111,7 +113,7 @@ def _axes(ob,f,fields,event,scope_text):
     repeated=bool(re.search(r"\b(?:ongoing (?:log|record)|continuously recorded|record(?:ed)? (?:each|every) (?:dose|episode|event))\b",scope_text,re.I))
     active_log=log and (event or longitudinal or history or repeated)
     axes=(["LOGS"] if active_log else [])+([ob["encounter_id"]] if ob.get("encounter_id") and not event and not longitudinal else [])
-    return axes,ongo
+    return list(dict.fromkeys([*axes,*supplemental_axes(ob,f)])),ongo
 
 
 def _build(ledger, library, trace):
@@ -125,16 +127,12 @@ def _build(ledger, library, trace):
     for x in library.get("collection",[]):
         if x.get("form_oid") and supported_scope_keys(x) and study_scope_matches(x,ledger):
             by_form[x["form_oid"]].append(x)
+    title_index=index_titles(by_form)
     # Cache only literal text matching, never scoped output.
     scores={}
     cells={}
     for ob in ledger.get("obligations",[]):
-        route=(ob.get("route") or "").casefold()
-        source=ob.get("source") or ""
-        explicit_site=route=="unknown" and re.fullmatch(
-            r"\s*EDC\s*\(\s*(?:local|site|investigator)\s+(?:read|capture|assessment)\s*[,;]\s*"
-            r"(?:central|external)\s+(?:over[- ]?read|review|adjudication)\s*\)\s*",source,re.I)
-        if (route not in ("edc","both") and not explicit_site) or not ob.get("route_evidence"): continue
+        if not permits_edc_review(ob): continue
         if not all(ob.get(k) for k in ("id","design_id","activity_id","evidence")): continue
         if excluded_activity(ob) or alternatives_in_scope(ob): continue
         scope_text=(ob.get("description") or "")+" "+(ob.get("condition") or "")
@@ -152,7 +150,7 @@ def _build(ledger, library, trace):
         choices=[]; eligible=[]
         alias_key=tuple((a['label'],tuple(a['evidence'])) for a in sourced_aliases(ob))
         for oid,fields in by_form.items():
-            f=next((f for f in fields if _compatible_proposal(ob,f)),None)
+            f=next((f for f in fields if _compatible_proposal(ob,f) and permits_edc_review(ob,f)),None)
             if not f: continue
             eligible.append(f)
             key=(f.get("form_name"),f.get("form_keywords"),ob.get("activity_name"),ob.get("concept"),alias_key)
@@ -160,10 +158,25 @@ def _build(ledger, library, trace):
             s,why,refs=scores[key]
             if s>=MIN_SCORE:choices.append((s,oid,why,refs,f,fields))
         if not choices:
-            h=candidate_identity(ob,eligible)
+            identity_rows=list(eligible)
+            basic_labels=[ob.get(k) for k in ("concept","activity_name") if ob.get(k)]
+            # Representatives suffice for metadata identical across a form, but
+            # a qualifier may be evidenced by a *different* catalogue field.
+            for representative in eligible:
+                if any(_qualified_shape(label,representative["form_name"]) for label in basic_labels):
+                    identity_rows.extend(f for f in by_form[representative["form_oid"]] if f is not representative
+                                         and _compatible_proposal(ob,f) and permits_edc_review(ob,f))
+            h=candidate_identity(ob,identity_rows)
+            if (h and h.get("source_identity",{}).get("kind")=="catalogue_qualified_title"
+                    and (event or not plain_scheduled_scope(ob))):
+                h=None
             if h:
                 oid=h["form_oid"];f=next(f for f in eligible if f["form_oid"]==oid)
-                choices.append((MIN_SCORE,oid,h["rank_basis"],h.get("query_support") or [],f,by_form[oid]))
+                choices.append((MIN_SCORE,oid,h["rank_basis"],(h.get("query_support") or [])+(h.get("evidence") or []),f,by_form[oid]))
+            # Typed-property pairs and a shared qualifier (including an
+            # apparently unique catalogue keyword) cannot establish which
+            # analyte was scheduled. Preserve them in form_considerations,
+            # not as selected form x encounter cells.
         choices.sort(key=lambda c:(-c[0],c[1]))
         if not choices: continue
         if len(choices)>1 and choices[0][0]-choices[1][0]<MIN_MARGIN:
@@ -178,14 +191,24 @@ def _build(ledger, library, trace):
         axes,ongo=_axes(ob,f,fields,event,scope_text)
         if trace is not None and f.get("is_log") is True and "LOGS" not in axes:
             _record_refusal(trace,ob,choices[0],"LOGS","LOG_USAGE_NOT_EVIDENCED",[choices[0]])
-        for axis in axes:
+        slots=[(axis,oid,why,f,refs,ongo,{}) for axis in axes]
+        # This is an ACTIVITY-level, scheduled review hint, independent of the
+        # concept/domain that anchored the selected primary. No implicit LOGS,
+        # field mapping, or field/visit authorization for either form.
+        other=companion(ob,f,title_index) if not event and ob.get("encounter_id") in axes else None
+        if other:
+            second,clause=other
+            slots.append((ob["encounter_id"],second["form_oid"],"second exact catalogue title in conjunctive scheduled activity",
+                          second,[],[],{"identity_scope":"activity_clause_only","source_clause":clause}))
+        for axis,oid,why,f,refs,ongo,extra in slots:
             r=cells.setdefault((oid,axis),dict(form_oid=oid,encounter_id=axis,review_state="pending",
                 clinical_signoff=False,obligation_ids=set(),evidence=set(),witnesses=[]))
             ids=_evidence(ob)+_evidence(f)+ob["route_evidence"]+refs+[ref for x in (ongo if axis=="LOGS" else []) for ref in _evidence(x)]
+            ids+=supplemental_route_refs(ob)+supplemental_axes(ob,f).get(axis,[])
             r["evidence"].update(ids);r["obligation_ids"].add(ob["id"])
             r["witnesses"].append(dict(obligation_id=ob["id"],activity_id=ob["activity_id"],
                 instance_id=ob.get("instance_id"),condition=ob.get("condition"),condition_scopes=ob.get("condition_scopes") or [],
-                score=s,identity_basis=why,usage_basis="source event/longitudinal usage and catalogue log capability; unconfirmed" if axis=="LOGS"
-                else "protocol instance lists this activity in this encounter; form usage unconfirmed",evidence=sorted(set(ids))))
+                score=(100 if extra.get("identity_scope")=="activity_clause_only" else s),identity_basis=why,usage_basis="source event/longitudinal usage and catalogue log capability; unconfirmed" if axis=="LOGS"
+                else "protocol instance lists this activity in this encounter; form usage unconfirmed",evidence=sorted(set(ids)),**extra))
     return dict(schema="candidate-matrix/1",study_id=ledger.get("study_id"),version=ledger.get("version"),review_only=True,clinical_signoff=False,rows=[
         dict(cells[k],evidence=sorted(cells[k]["evidence"]),obligation_ids=sorted(cells[k]["obligation_ids"])) for k in sorted(cells)])

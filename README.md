@@ -21,3 +21,10 @@ Development uses isolated branches and test-first changes. Only original source 
 **Independent clinical expert review is still pending.** All included examples are synthetic, and local participant materials remain excluded from the repository. This is a reviewable study-development prototype, **not for clinical or regulatory use**. Clinical applicability, sponsor-specific crosswalks and final standards acceptance require independently sourced evidence and qualified human review. A successful test or schema check is not clinical approval.
 
 See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.
+
+### Experimental collation recall
+The [source-only form proposal and paired-study evaluation guide](docs/recall-review.md)
+explains how to run the local predictor and compare exact IDs with activity-aligned proposals
+without changing sponsor exports. Credit: Prashast's supplied recall plan and diagnostic scripts,
+and the NEST competition's participant USDM, catalogue and sample Collation materials.
+Independent clinical expert review is still pending.

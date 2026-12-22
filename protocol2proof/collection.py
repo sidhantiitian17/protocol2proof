@@ -3,6 +3,7 @@
 import re
 from .candidates import (make_index, search, explicit_form_reason, excluded_activity, alternatives_in_scope, editions,
                          sourced_aliases, property_signatures, typed_form_support, grounded_text_hint)
+from .field_visit_rule import field_visit_rule, is_screening, rule_citation, visit_compatible
 from .source_identity import candidate_identity
 from .semantic_forms import direct_title, fingerprint
 from .scope_schema import study_scope_matches, supported_scope_keys, collectable_role
@@ -32,7 +33,10 @@ def _unit(value):
 
 def _evidence(row):
     vals = row.get("evidence") or []
-    return sorted({x.strip() for x in vals if isinstance(x, str) and x.strip()}) if isinstance(vals, list) else []
+    refs={x.strip() for x in vals if isinstance(x,str) and x.strip()} if isinstance(vals,list) else set()
+    if refs and field_visit_rule(row) and rule_citation(row):
+        refs.add(rule_citation(row))
+    return sorted(refs)
 
 
 _SCALARS = ("activity_id","concept_id","encounter_id","visit_label","target_day","condition",
@@ -40,7 +44,7 @@ _SCALARS = ("activity_id","concept_id","encounter_id","visit_label","target_day"
 
 
 def _within_scope(item, ob):
-    if not supported_scope_keys(item): return False
+    if not supported_scope_keys(item) or not visit_compatible(ob,item): return False
     if "crosswalk_obligation_id" in item and item["crosswalk_obligation_id"] != ob["id"]:
         return False
     for key in _SCALARS:
@@ -379,6 +383,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
     form_rows, hint_cache = {}, {}
     scoped_items = any("crosswalk_obligation_id" in c or "encounter_ids" in c or
                        any(c.get(k) is not None for k in _SCALARS) for c in items)
+    exclusive_visits = any(field_visit_rule(c) for c in items)
     index = make_index(items,_words) if library.get("collection_semantics_partial") else None
     for ob in sorted(ledger.get("obligations") or [], key=lambda o: str(o["id"])):
         route = _label(ob.get("route"))
@@ -391,6 +396,7 @@ def build_collection(ledger: dict, library: dict) -> dict:
         if mapping["classification"] is None and library.get("collection_semantics_partial"):
             cache_key = tuple(ob.get(k) for k in ("concept", "activity_name", "description", "domain",
                          "specimen","unit","test_code","purpose","modality","timing","condition")) + (bool(_evidence(ob)),ob["id"] if scoped_items else None,
+                         is_screening(ob) if exclusive_visits else None,
                          dumps([ob.get("concept_synonyms"),ob.get("concept_properties"),ob.get("description_evidence")],sort_keys=True))
             if cache_key not in hint_cache:
                 hint_cache[cache_key] = _form_proposals(ob, items, index)
