@@ -9,6 +9,7 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -20,18 +21,35 @@ SCOPE = {"CORE-000510": "expects split dataset names", "CORE-000581": "needs sub
 EXPECTED = {f"{d}.json" for d in ("ta", "te", "tv", "ti", "ts")}
 
 
+def _long_text_only(rule, report):
+    """True when a rule objects only to TSVAL1 or TSVAL2, the usual columns for summary text over 200 characters."""
+    details = [d for d in report.get("Issue_Details", []) if d["core_id"] == rule]
+    names = [re.findall(r"[A-Z][A-Z0-9]*", str(d.get("values"))) for d in details]
+    if rule in ("CORE-000550", "CORE-001082"):
+        return bool(names) and all(n and re.fullmatch(r"TSVAL[1-9]", n[0]) for n in names)
+    if rule == "CORE-000852":                                    # order found, then order expected
+        return bool(names) and all(all(re.fullmatch(r"TSVAL[1-9]", w) for w, c in Counter(n).items() if c == 1) for n in names)
+    return False
+
+
 def summarise(report):
     """Split rules into passed, findings, out of scope, not run and could not run."""
     rules = report["Rules_Report"]
     counts = Counter(r["status"] for r in rules)
     unknown = sorted(set(counts) - {"SUCCESS", "SKIPPED", "EXECUTION ERROR", "ISSUE REPORTED"})
-    findings, scope = [], []
+    findings, scope, long_text = [], [], []
     for r in rules:
         if r["status"] == "ISSUE REPORTED":
             issues = [i for i in report["Issue_Summary"] if i["core_id"] == r["core_id"]]
             row = {"rule": r["core_id"], "message": r["message"], "datasets": sorted({i["dataset"] for i in issues})}
-            (scope if r["core_id"] in SCOPE else findings).append({**row, "why": SCOPE.get(r["core_id"], "")})
-    return {"passed": counts["SUCCESS"], "findings": findings, "out_of_scope": scope, "not_applicable": counts["SKIPPED"],
+            if r["core_id"] in SCOPE:
+                scope.append({**row, "why": SCOPE[r["core_id"]]})
+            elif _long_text_only(r["core_id"], report):
+                long_text.append(row)
+            else:
+                row["examples"] = [f"{d['variables']}: {d['values']}"[:300] for d in report.get("Issue_Details", []) if d["core_id"] == r["core_id"]][:3]
+                findings.append(row)
+    return {"passed": counts["SUCCESS"], "findings": findings, "about_long_text_columns_only": long_text, "out_of_scope": scope, "not_applicable": counts["SKIPPED"],
             "could_not_run": sorted(r["core_id"] for r in rules if r["status"] == "EXECUTION ERROR"), "unrecognised_status": unknown}
 
 

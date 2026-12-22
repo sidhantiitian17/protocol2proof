@@ -124,6 +124,16 @@ class Quality(unittest.TestCase):
         self.assertEqual([(f["rule"], f["datasets"]) for f in got["findings"]], [("B", ["TS"])])
         self.assertEqual([f["rule"] for f in got["out_of_scope"]], [known])
 
+    def test_only_objections_to_the_long_text_columns_are_set_apart(self):
+        def one(rule, *values):
+            return summarise({"Rules_Report": [{"core_id": rule, "status": "ISSUE REPORTED", "message": "m"}], "Issue_Summary": [],
+                              "Issue_Details": [{"core_id": rule, "variables": ["v"], "values": v} for v in values]})
+        order = [str(["TSPARM", "TSVAL", "TSVAL1", "TSVALCD"]), str(["TSPARM", "TSVAL", "TSVALCD"])]
+        for got in (one("CORE-000550", ["TSVAL1"]), one("CORE-001082", ["TSVAL2", "Char", "null"]), one("CORE-000852", order)):
+            self.assertEqual((len(got["about_long_text_columns_only"]), got["findings"]), (1, []))
+        for got in (one("CORE-000550", ["TSVAL1"], ["TSFOO"]), one("CORE-000852", [str(["TSVAL1", "TSFOO"]), str([])]), one("CORE-000999", ["TSVAL1"]), one("CORE-000550")):
+            self.assertEqual((len(got["about_long_text_columns_only"]), len(got["findings"])), (0, 1))
+
     def test_engine_runner_refuses_a_missing_engine_and_unexpected_files(self):
         folder = Path(self.tmp.name)
         with self.assertRaisesRegex(SystemExit, "No core.py"):

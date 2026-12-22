@@ -22,7 +22,7 @@ LABELS = {"STUDYID": "Study Identifier", "DOMAIN": "Domain Abbreviation", "ARMCD
     "TVSTRL": "Visit Start Rule", "TVENRL": "Visit End Rule", "IETESTCD": "Incl/Excl Criterion Short Name", "IETEST": "Inclusion/Exclusion Criterion",
     "IECAT": "Inclusion/Exclusion Category", "TIVERS": "Protocol Criteria Versions", "TSSEQ": "Sequence Number",
     "TSPARMCD": "Trial Summary Parameter Short Name", "TSPARM": "Trial Summary Parameter", "TSVAL": "Parameter Value",
-    "TSVAL1": "Parameter Value 1", "TSVAL2": "Parameter Value 2",
+    "TSVAL1": "Parameter Value", "TSVAL2": "Parameter Value",
     "TSVALNF": "Parameter Null Flavor", "TSVALCD": "Parameter Value Code", "TSVCDREF": "Name of the Reference Terminology",
     "TSVCDVER": "Version of the Reference Terminology"}
 PERMISSIBLE = {"TEDUR", "TVENRL", "TIVERS", "VISITDY", "TSVAL1", "TSVAL2", "TSVALNF"}

@@ -49,7 +49,7 @@ These are this project's own rules. To run the published CDISC CORE rules, downl
 python -m protocol2proof.core_check trial-design.zip --engine /path/to/cdisc-rules-engine --python /path/to/engine-env/bin/python
 ```
 
-The summary separates findings, rules that need subject data or Define-XML, and rules that could not run. A rule that could not run is not a pass.
+The summary separates findings, objections to the `TSVAL1` and `TSVAL2` columns that hold summary text over 200 characters, rules that need subject data or Define-XML, and rules that could not run. A rule that could not run is not a pass.
 
 ## What a change touches
 **Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
