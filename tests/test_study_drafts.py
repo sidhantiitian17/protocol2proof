@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
 from protocol2proof.api import create_app
+from protocol2proof.draft_design import shift
 from protocol2proof.service import StudyCatalog
 from protocol2proof.study_drafts import DraftUnavailable, MappingStore, bind_rules, load_rules
 
+STUDY_ITEMS = ["TRANSFER:T-LAB", "CHECKS:VISITS", "DESIGN:SDTM", "QUALITY:ENDPOINTS"]
 PREFIX = "Protocols/Protocols/NEST3.0_Digital_Protocols/"
 STUDY = "SYNTH-020"
 ext = lambda **kv: [{"url": "https://nest3.0/usdm-ext/" + k, "valueString": v} for k, v in kv.items()]
@@ -30,12 +32,14 @@ FORMS = [  # FormOID, FormName, domain, level, IsLog, description, keywords
     ("QCOMP", "Treatment Compliance", "DA", "Global", "No", "Adherence", "adherence"),
     ("QIE", "Eligibility Criteria", "IE", "Global", "No", "Criteria met", "eligibility"),
     ("QGRIP", "Grip Strength", "MK", "Global", "No", "Hand grip", "grip"),
+    ("QVIS", "Subject Visit", "SV", "Global", "Yes", "Visit dates", "attendance"),
     ("QSURG", "Surgical History", "PR", "Global", "No", "Operations", "surgery"),
 ]
 FIELDS = [("QGRIP", "GRIPPERF", "Was grip strength performed?", "GRIPNY", "MK", "MKSTAT"),
           ("QGRIP", "GRIPVAL", "Grip strength result", "kg", "MK", "MKORRES"),
           ("QIE", "IEYN", "Were all criteria met?", "GRIPNY", "IE", "IEORRES"),
-          *[(f[0], f[0] + "DT", f"Date of {f[1].lower()}", None, f[2], f[2] + "DTC") for f in FORMS if f[0] not in ("QGRIP", "QIE")]]
+          ("QVIS", "QVISDT", "What is the date of visit?", None, "SV", "SVSTDTC"),
+          *[(f[0], f[0] + "DT", f"Date of {f[1].lower()}", None, f[2], f[2] + "DTC") for f in FORMS if f[0] not in ("QGRIP", "QIE", "QVIS")]]
 
 
 def workbook(**sheets):
@@ -60,9 +64,18 @@ def library():
             Codelists=[["CodelistID", "CodedValue", "Decode", "Order"], ["GRIPNY", "Y", "Yes", 1], ["OTHER", "Z", "Unused", 1]]),
         "CDASH_Metadata": workbook(Form_Templates=[["Template", "CDASH Variable", "Question Text"],
             ["Grip Strength", "MKPERF", "Was grip strength performed?"], ["Treatment Cycle", "EXCYC", "Cycle"]]),
-        "Data_Transfer_Agreement": workbook(**{"2_DTA_Data_Type": [["DTAID", "Source / Data Type"]],
-            "3_Biomedical_Concepts": [["DTAID", "ConceptID", "ConceptName", "VendorTestCode"]]}),
-        "Data_Management_Plan": workbook(DMP_Items=[["ItemID", "LibraryLevel", "Type", "PrimaryDomain", "Cross Form", "CrossDomains", "ReportID"],
+        "Data_Transfer_Agreement": workbook(**{
+            "1_Study_Selection": [["DTAID", "Attribute", "Value"], ["T-LAB", "Study", "<STUDYID> <DTA version>"], ["T-IRT", "Study", "<STUDYID>"]],
+            "2_DTA_Data_Type": [["DTAID", "Source / Data Type", "TypicalFrequency", "LibraryLevel"], ["T-LAB", "Central Laboratory", "Weekly", "Global"],
+                                ["T-IRT", "Randomisation and Supply (IRT)", "Daily", "Global"]],
+            "3_Biomedical_Concepts": [["DTAID", "ConceptID", "ConceptName", "Specimen", "VendorTestCode", "ReportedUnit", "Dataset Specialization"],
+                ["T-LAB", "C-ZINC", "Zinc", "Serum", "ZINC", "umol/L", 'LB: LBTESTCD = "ZINC"'], ["T-LAB", "C-IRON", "Iron", "Serum", "FE", "ug/dL", 'LB: LBTESTCD = "IRON"'],
+                ["T-IRT", "C-RAND", "Randomisation", "IRT", "RAND", None, "DS"]],
+            "6_Transfer_Requirements": [["DTAID", "Attribute", "Value"], ["T-LAB", "Transfer frequency", "Weekly; cumulative"], ["T-LAB", "Format", "CSV"], ["T-LAB", "Vendor", "<Vendor name>"]],
+            "6a_Transfer_Variables": [["DTAID", "Variable"], ["T-LAB", "ACCSN"], ["T-IRT", "RANDNO"]],
+            "6b_Reconciliation": [["DTAID", "Rule", "Description"], ["T-LAB", "R1", "Match every sample."]],
+            "6c_Unit_Conversions": [["ConversionID", "Test Code", "Test", "Linked Concept ID"], ["U1", "ZINC", "Zinc", "C-ZINC"], ["U2", "BPEP", "B-peptide", None], ["U3", "FE", "Iron", "C-IRON"]]}),
+        "Data_Management_Plan": workbook(DMP_Items=[["ItemID", "LibraryLevel", "Type", "PrimaryDomain", "Cross Form", "CrossDomains", "ReportID", "Role"],
             ["MR-1", "Global", "Manual Review", "MK", None, None, "REP-9"], ["KRI-1", "Global", "KRI", "MK", None, None, None],
             ["MR-2", "Global", "Manual Review", "EX", None, None, "MR-2"], ["MR-3", "Oncology", "Manual Review", "MK", None, None, "MR-3"],
             ["MR-4", "Global", "Manual Review", "MK", "Dose Modification", None, "MR-4"]]),
@@ -72,8 +85,9 @@ def library():
                 ["MK", "STUDYID", "Study", None, "Assigned | Sponsor"], ["MK", "MKORRES", "Result", "CL.GRIP", "Collected | CRF: QGRIP.GRIPVAL"],
                 ["MK", "MKREFL", "Reflex", None, "Collected | CRF: OTHER.REFLEX"], ["EX", "EXDOSE", "Dose", None, "Collected | CRF: QEX.DOSE"]],
             Codelists=[["CodelistID", "Term (Submission Value)", "Decoded Value"], ["CL.GRIP", "KG", "Kilogram"], ["CL.X", "X", "Unused"]]),
-        "Edit_Check_Specification": workbook(EditChecks=[["Check ID", "Target Field", "CRF Form OID"],
-            ["EC-1", "GRIPVAL", "QGRIP"], ["EC-2", "QCYCDT", "QCYC"]]),
+        "Edit_Check_Specification": workbook(EditChecks=[["Check ID", "Target Field", "CRF Form OID", "Condition / Logic (Plain English)"],
+            ["EC-1", "GRIPVAL", "QGRIP", "Grip strength should be between 0 and 90.5 kg."], ["EC-2", "QCYCDT", "QCYC", "Cycle date must not be in the future."],
+            ["EC-3", "GRIPPERF", "QGRIP", "Hand must match the dominant hand."]]),
     }
 
 
@@ -91,10 +105,26 @@ def protocol(version="1.0"):
         "activities": [act("ACT-01", "Grip strength", concepts=["BC-1"]), act("ACT-02", "Balance diary", concepts=["BC-2"]),
             act("ACT-03", "Adverse event assessment", "Safety"), act("ACT-04", "Knee surgery details", "Baseline"),
             act("ACT-05", "Inclusion / exclusion criteria review", "Eligibility"),
-            act("ACT-06", "Zebra whisker appraisal"), act("ACT-07", "Rescue therapy", section="6.1")],
+            act("ACT-06", "Zebra whisker appraisal"), act("ACT-07", "Rescue therapy", section="6.1"),
+            act("ACT-08", "Mineral panel", "Laboratory", "Central laboratory (external)", concepts=["BC-3", "BC-4", "BC-5", "BC-6"]),
+            act("ACT-09", "Balance film", source="Site; film panel (external)", concepts=["BC-2"])],
+        "epochs": [{"id": "EPO-1", "name": "Screening"}, {"id": "EPO-2", "name": "Treatment"}],
+        "arms": [{"id": "ARM-1", "name": "Active"}, {"id": "ARM-2", "name": "Control"}],
+        "elements": [{"id": "EL-1", "name": "Run-in", "transitionStartRule": {"text": "Consent"}, "transitionEndRule": {"text": "Randomised"}},
+                     {"id": "EL-2", "name": "Active"}, {"id": "EL-3", "name": "Control"}],
+        "studyCells": [{"armId": a, "epochId": e, "elementIds": [x]} for a, e, x in (("ARM-1", "EPO-2", "EL-2"), ("ARM-1", "EPO-1", "EL-1"),
+                                                                                      ("ARM-2", "EPO-1", "EL-1"), ("ARM-2", "EPO-2", "EL-3"))],
+        "population": {"plannedEnrollmentNumber": {"value": 60}, "plannedAge": {"minValue": {"value": 6, "unit": {"standardCode": {"decode": "Month"}}}, "maxValue": None},
+                       "plannedSex": [{"decode": "Female"}], "includesHealthySubjects": False},
+        "studyPhase": {"standardCode": {"code": "C1", "decode": "Phase II Trial", "codeSystemVersion": "2025-09-26"}},
+        "model": {"code": "C17649", "decode": "Parallel Study"},
+        "objectives": [{"id": "O1", "text": "Improve grip", "level": {"decode": "Primary Objective"}, "endpoints": [
+            {"id": "EP-1", "text": "Change in grip", "level": {"decode": "Primary Endpoint"}, "extensionAttributes": ext(
+                measuredByActivityIds="ACT-01;ACT-02", assessedAtEncounterIds="ENC-02", analysisTimepoint="Week 4")},
+            {"id": "EP-2", "text": "Falls", "level": {"decode": "Secondary Endpoint"}, "extensionAttributes": ext(measuredByActivityIds="ACT-02")}]}],
         "eligibilityCriteria": [{"id": "IN-1", "name": "IN-1", "criterionItemId": "I-1"}],
         "scheduleTimelines": [{"id": "TL", "timings": [timing("01"), timing("02")], "instances": [
-            at("01", "ACT-01", "ACT-02", "ACT-03", "ACT-04", "ACT-05"), at("02", "ACT-01", "ACT-02", "ACT-03", "ACT-06", "ACT-07")]}]}
+            at("01", "ACT-01", "ACT-02", "ACT-03", "ACT-04", "ACT-05", "ACT-08"), at("02", "ACT-01", "ACT-02", "ACT-03", "ACT-06", "ACT-07")]}]}
     ver = {"id": "V", "versionIdentifier": version, "studyIdentifiers": [{"id": "SI", "text": STUDY}], "studyDesigns": [design],
         "eligibilityCriterionItems": [{"id": "I-1", "text": "Aged 18 or over"}],
         "narrativeContentItems": [{"id": "N1", "name": "6.1", "text": "Rescue therapy on its own form."}], "conditions": [],
@@ -102,11 +132,15 @@ def protocol(version="1.0"):
             {"id": "BC-1", "name": "Grip strength", "extensionAttributes": ext(targetSdtmDomain="MK"),
              "properties": [prop("P1", "Was grip strength performed?", ["Y"]), prop("P2", "Grip strength result")]},
             {"id": "BC-2", "name": "Balance diary", "extensionAttributes": ext(targetSdtmDomain="QS"),
-             "properties": [prop("P3", "Falls since last visit", ["NONE", "SOME"]), prop("P4", "Dizzy spells")]}]}
+             "properties": [prop("P3", "Falls since last visit", ["NONE", "SOME"]), prop("P4", "Dizzy spells")]},
+            *[{"id": i, "name": n, "properties": [], "extensionAttributes": ext(targetSdtmDomain="LB", proposedTestCode=c, specimen=sp, protocolUnit=u)}
+              for i, n, c, sp, u in (("BC-3", "Zinc", "ZINC", "Serum (tube)", "umol/L"), ("BC-4", "Iron", "IRON", "Serum", "umol/L"),
+                                     ("BC-5", "B-peptide (fasting)", "BPEPTIDE", "Serum", "ng/mL"), ("BC-6", "Pro-B-type marker peptide", "PBTM", "Plasma", "ng/L"))]]}
     if version == "2.0":
         design["scheduleTimelines"][0]["instances"][1]["activityIds"].remove("ACT-01")   # schedule change
         ver["eligibilityCriterionItems"][0]["text"] = "Aged 21 or over"                  # criterion change
         ver["biomedicalConcepts"][1]["id"] = design["activities"][1]["biomedicalConceptIds"][0] = "BC-77"  # renumbered only
+        design["activities"][8]["biomedicalConceptIds"] = ["BC-77"]
     return {"study": {"id": "S", "name": STUDY, "versions": [ver], "documentedBy": [
         {"versions": [{"contents": [{"sectionNumber": "6.1", "contentItemId": "N1"}]}]}]}}
 
@@ -166,18 +200,18 @@ class StudyDrafts(unittest.TestCase):
     def approve_all(self, version="1.0"):
         for i in self.draft(version)["items"]:
             if i["state"] in ("suggested", "stale"):
-                extra = {"new_log": "no"} if "NEW" in i["forms"] else {} if i["forms"] else {"forms": ["QCM"]}
+                extra = {"new_log": "no"} if "NEW" in i["forms"] else {} if i["forms"] or i.get("kind") else {"forms": ["QCM"]}
                 self.ok((i["key"], extra), version=version, reason="Synthetic choice")
 
     # 1. the matcher feeds the draft
     def test_every_activity_has_a_suggestion_state_and_evidence_but_no_approval(self):
         d = self.draft()
-        self.assertEqual([i["key"] for i in d["items"]], [f"ACT-0{n}" for n in range(1, 8)])
+        self.assertEqual([i["key"] for i in d["items"]], [f"ACT-0{n}" for n in range(1, 10)] + STUDY_ITEMS)
         self.assertEqual({i["state"] for i in d["items"]}, {"suggested"})
         self.assertFalse(d["clinical_signoff"])
         for i in d["items"]:
-            self.assertTrue(i["evidence"] and all(e["text"] and e["source"] for e in i["evidence"]))
-            self.assertTrue(i["score_basis"])
+            self.assertTrue(i["evidence"] and all(e["text"] and (e["source"] or i.get("kind")) for e in i["evidence"]))
+            self.assertTrue(i["score_basis"] or i["kind"])
 
     def test_classification_and_score_follow_the_evidence(self):
         got = {k: (i["forms"], i["classification"], i["match_score"]) for k in ("ACT-01", "ACT-02", "ACT-03", "ACT-04", "ACT-07")
@@ -223,7 +257,7 @@ class StudyDrafts(unittest.TestCase):
         self.assertEqual(pick("Fields", "FieldOID"), ["GRIPPERF", "GRIPVAL"])
         self.assertEqual(pick("Codelists", "CodelistID"), ["GRIPNY"])
         self.assertEqual(pick("Form_Templates", "Template"), ["Grip Strength"])
-        self.assertEqual(pick("EditChecks", "Check ID"), ["EC-1"])
+        self.assertEqual(pick("EditChecks", "Check ID"), ["EC-1", "EC-3"])
         self.assertEqual(pick("DMP_Items", "ItemID"), ["MR-1", "KRI-1"])  # not other level, not a missing cross form
         self.assertEqual(pick("ReviewReports", "ReportID"), ["REP-9"])    # joined on ReportID, not ItemID
         self.assertEqual(pick("SDTM_Variables", "Variable"), ["STUDYID", "MKORRES"])
@@ -266,6 +300,80 @@ class StudyDrafts(unittest.TestCase):
         r = self.client.get("/api/study-draft.xlsx", params={"study": STUDY, "version": "1.0", "scope": "reviewed"})
         self.assertEqual(r.status_code, 409)
 
+    # study level: transfers
+    def table(self, name, version="1.0"):
+        return self.rows(self.draft(version)["tables"][name])
+
+    def test_transfer_tests_are_reused_modified_or_new_with_the_reason(self):
+        got = {r["ConceptName"]: r for r in self.table("DTA_Concepts")}
+        self.assertEqual((got["Zinc"]["Classification"], got["Zinc"]["VendorTestCode"]), ("Reused", "ZINC"))
+        self.assertEqual(got["Iron"]["Classification"], "Reused with modification")
+        self.assertIn("umol/L in the protocol and ug/dL", got["Iron"]["Rationale"])
+        gap = got["B-peptide (fasting)"]
+        self.assertEqual((gap["Classification"], gap["VendorTestCode"]), ("New", "PENDING"))
+        self.assertIn("conversion uses BPEP, but a conversion does not register", gap["Rationale"])
+        self.assertNotIn("BPEP", got["Pro-B-type marker peptide"]["Rationale"].replace("PBTM", ""))   # a shared word is not a match
+
+    def test_transfer_has_only_its_own_visits_and_a_plain_summary(self):
+        self.assertEqual([r["SponsorVisit"] for r in self.table("DTA_Visit_Map")], ["Baseline"])
+        card, = self.table("DTA_Summary")
+        self.assertEqual((card["How often"], card["Format"], card["Visits"]), ("Weekly; cumulative", "CSV", "Baseline"))
+        self.assertIn("Vendor name", card["Needs attention"])
+        self.assertEqual(self.table("DTA_Study")[0]["Value"], STUDY + " <DTA version>")
+        self.assertEqual([r["ConversionID"] for r in self.table("DTA_Conversions")], ["U1", "U3"])
+        self.assertTrue(any(o["Item"] == "ACT-09" and "film panel" in o["Issue"] for o in self.draft()["open"]))
+
+    # study level: checks and cases
+    def test_each_dated_visit_gets_one_check_whose_cases_agree_with_the_rule(self):
+        checks = [r for r in self.table("EditChecks") if r["Classification"] == "New"]
+        self.assertEqual([(r["Check ID"], r["CRF Form OID"], r["Target Field"]) for r in checks],
+                         [("STUDY-EC-001", "QVIS", "QVISDT"), ("STUDY-EC-002", "QVIS", "QVISDT")])
+        self.assertIn("between Day 27 and Day 31", checks[1]["Condition / Logic (Plain English)"])
+        cases = {r["Case"]: (r["Input"], r["Expected Result"]) for r in self.table("TestCases") if r["Check ID"] == "STUDY-EC-002"}
+        self.assertEqual(cases["Earliest allowed"], ("Day 27", "No query"))
+        self.assertEqual(cases["One day late"], ("Day 32", "Query"))
+        self.assertEqual(cases["Date missing"], ("No date", "Not evaluated"))
+
+    def test_days_skip_zero_only_when_the_study_has_no_day_zero(self):
+        self.assertEqual([shift(1, -2, z) for z in (False, True)], [-2, -1])
+        self.assertEqual([shift(-1, 1, z) for z in (False, True)], [1, 0])
+        for z in (False, True):
+            for day in (-3, -1, 1, 5):
+                for d in range(-6, 7):
+                    self.assertEqual(shift(shift(day, d, z), -d, z), day)
+
+    def test_library_cases_are_written_only_when_the_wording_fixes_the_outcome(self):
+        got = [(r["Input"], r["Expected Result"]) for r in self.table("TestCases") if r["Check ID"] == "EC-1"]
+        self.assertEqual(got, [("0", "No query"), ("90.5", "No query"), ("-0.1", "Query"), ("90.6", "Query")])
+        self.assertFalse([r for r in self.table("TestCases") if r["Check ID"] == "EC-3"])
+        self.assertTrue(any(o["Item"] == "TestCases" and o["Issue"].startswith("1 checks") for o in self.draft()["open"]))
+
+    # study level: trial design and endpoints
+    def test_trial_design_follows_the_protocol_order(self):
+        self.assertEqual([(r["ARMCD"], r["TAETORD"], r["ETCD"], r["TABRANCH"]) for r in self.table("SDTM_TA")],
+            [("ARM1", 1, "EL1", "Assigned to Active"), ("ARM1", 2, "EL2", None), ("ARM2", 1, "EL1", "Assigned to Control"), ("ARM2", 2, "EL3", None)])
+        self.assertEqual([(r["VISITNUM"], r["VISITDY"]) for r in self.table("SDTM_TV")], [(1, 1), (2, 29)])
+        self.assertEqual(self.table("SDTM_TI", "2.0")[0]["IETEST"], "Aged 21 or over")
+        ts = {r["TSPARMCD"]: r for r in self.table("SDTM_TS")}
+        self.assertEqual((ts["AGEMIN"]["TSVAL"], ts["AGEMAX"]["TSVAL"], ts["AGEMAX"]["TSVALNF"]), ("P6M", None, "PINF"))
+        self.assertEqual((ts["SEXPOP"]["TSVAL"], ts["PLANSUB"]["TSVAL"], ts["TPHASE"]["TSVALCD"]), ("F", "60", "C1"))
+        self.assertIsNone(ts["INTMODEL"]["TSVALCD"])                      # placeholder codes are not terminology
+
+    def test_primary_endpoint_marks_its_forms_as_critical(self):
+        self.assertEqual({r["Endpoint ID"]: r["Forms"] for r in self.table("Endpoints")}, {"EP-1": "N02, QGRIP", "EP-2": "N02"})
+        critical = [r for r in self.table("DMP_Items") if r["ItemID"].startswith("STUDY-")]
+        self.assertEqual([(r["ItemID"], r["Selected Because"], r["Role"]) for r in critical],
+                         [("STUDY-CDP-001", "measures EP-1", "PENDING"), ("STUDY-CDP-002", "measures EP-1", "PENDING")])
+        self.ok(("ACT-01", {"action": "reject"}), reason="Not collected")
+        self.assertEqual(self.table("Endpoints")[0]["Forms"], "N02")
+
+    def test_study_items_are_decided_like_any_other(self):
+        self.assertEqual(self.decide(("DESIGN:SDTM", {"forms": ["QGRIP"]})).status_code, 400)
+        self.ok(("DESIGN:SDTM", {"action": "reject"}), reason="Handled elsewhere")
+        self.assertEqual(self.draft()["tables"]["SDTM_TA"]["total"], 0)
+        self.ok(("TRANSFER:T-LAB", {}))
+        self.assertEqual({r["Review State"] for r in self.table("DTA_Variables")}, {"Approved"})
+
     # decisions
     def test_invalid_decisions_store_nothing(self):
         for entries, kw, code in (([("ACT-01", {})], {"reviewer": " "}, 400), ([("ACT-01", {"dep_hash": "0" * 64})], {}, 409),
@@ -305,7 +413,9 @@ class StudyDrafts(unittest.TestCase):
         state = {i["key"]: (i["state"], i["changed"]) for i in self.draft("2.0")["items"]}
         self.assertEqual(state["ACT-01"], ("stale", ["schedule"]))
         self.assertEqual(state["ACT-05"], ("stale", ["eligibility"]))
-        self.assertEqual({k for k, v in state.items() if v[0] == "approved"}, {"ACT-02", "ACT-03", "ACT-04", "ACT-06", "ACT-07"})
+        self.assertEqual({k for k, v in state.items() if v[0] == "approved"}, {"ACT-02", "ACT-03", "ACT-04", "ACT-06", "ACT-07", "ACT-08", "ACT-09",
+                         "TRANSFER:T-LAB", "CHECKS:VISITS", "QUALITY:ENDPOINTS"})
+        self.assertEqual(state["DESIGN:SDTM"], ("stale", ["eligibility"]))
         self.assertEqual({i["state"] for i in self.draft("1.0")["items"]}, {"approved"})
 
     # export
@@ -318,7 +428,7 @@ class StudyDrafts(unittest.TestCase):
         done = self.book("reviewed")
         self.assertIn("Not clinical", done["README"]["B4"].value)
         self.assertEqual({r[header.index("Review State")] for r in done["Forms"].iter_rows(min_row=2, values_only=True)}, {"Approved"})
-        self.assertEqual(done["Decisions"].max_row, 8)
+        self.assertEqual(done["Decisions"].max_row, 14)
         self.assertEqual(done["README"]["B6"].value, self.book("reviewed")["README"]["B6"].value)
 
 

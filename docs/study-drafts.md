@@ -13,15 +13,31 @@ The first section of the local workbench turns a participant kit into a filled d
 
 **New forms** take their fields from the protocol concept. CDASH and SDTM variables are marked `PENDING`; they are never guessed. The `N…` form name is provisional.
 
-**Amendments.** An approval depends on the activity, concepts, visits, conditions, eligibility criteria (for the eligibility form), suggestion and library form. If one changes in the next version, only that approval is marked *Review again*, with the reason. Renumbered source IDs do not count as a change.
+## Study-level items
+These sit at the end of the same list and are decided the same way.
 
-**Settings.** `protocol2proof/draft_rules.json` describes the forms the matcher needs by domain and name. Set `P2P_DRAFT_RULES` to use another file. If a description matches no form, or more than one, the draft is refused.
+| Item | What it drafts | What stays open |
+|---|---|---|
+| Vendor transfer, one per external data source | Tests, visits, file rules, variables, checks against EDC and unit conversions from the library's transfer template, with a one-row plain-language summary | Vendor name, visit codes, dates, and any test the library has no code for |
+| Visit window checks | One check for each visit with a fixed day, plus test cases for the target day, both limits, one day outside each limit, and no date | Windows for repeats of a recurring visit |
+| SDTM trial design | TA, TE, TV, TI and TS, from what the protocol file states | Element durations, short forms of criteria over 200 characters, terminology confirmation |
+| Endpoints and critical data | Each endpoint linked to its activities, visits and forms, and a critical-to-quality item for each form behind a primary endpoint | Role and review frequency |
+
+A protocol test is **Reused** when test, specimen and unit agree with the template, **Reused with modification** when the code or unit differs, and **New** when no library code exists. A unit conversion for a test does not register it. An external source that fits no template is listed as an open item.
+
+Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: a numeric range, a future date, or an end before a start. The rest are counted as needing a person.
+
+**Amendments.** An approval depends on the activity, concepts, visits, conditions, eligibility criteria (for the eligibility form), suggestion and library form. If one changes in the next version, only that approval is marked *Review again*, with the reason. Study-level items name the part that changed, such as visits, tests or endpoints. Renumbered source IDs do not count as a change.
+
+**Settings.** `protocol2proof/draft_rules.json` describes the forms the matcher needs by domain and name, and which data source wording belongs to which transfer template. Set `P2P_DRAFT_RULES` to use another file. If a description matches no form, or more than one, the draft is refused.
 
 Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The table refuses updates and deletes. Reviewer names are typed, not authenticated.
 
 ## Limits
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
-- "Reused with modification" is not suggested automatically.
+- "Reused with modification" is suggested for vendor tests, not for forms.
 - DMP items are chosen by domain and form, so the list is broad.
-- Not covered here: DTA, SDTM trial design, study-specific edit checks with test cases, and KRI or QTL limits.
+- Test cases are a specification. They have not been run in an EDC system.
+- KRI and QTL limits are the library's defaults, not study-specific limits.
+- The SDTM drafts have not been checked with a conformance tool.

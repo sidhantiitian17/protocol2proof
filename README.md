@@ -23,7 +23,7 @@ Development uses isolated branches and test-first changes. Only original source 
 See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.
 
 ### Reviewable study drafts
-With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity and the linked outputs fill in. Suggestions are labelled and never count as approval.
+With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity, then the vendor transfers, visit checks, trial design and endpoints, and the linked outputs fill in. Suggestions are labelled and never count as approval.
 
 ### Experimental collation recall
 The [source-only form proposal and paired-study evaluation guide](docs/recall-review.md)

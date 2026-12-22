@@ -20,7 +20,7 @@ def journey(page, base):
     page.goto(base)
     expect(status).to_contain_text("bundled example")
     page.locator("#study-picker").select_option(STUDY)
-    expect(status).to_contain_text("0 of 7")
+    expect(status).to_contain_text("0 of 13")
     expect(page.locator("#draft-reviewed")).to_be_hidden()
     page.get_by_role("button", name="Select strong matches").click()
     page.locator("#draft-bulk").click()
@@ -33,16 +33,16 @@ def journey(page, base):
         log = page.get_by_label("How is the new form filled in?")
         if log.count():
             log.select_option("no")
-        elif page.get_by_text("No form chosen").count():
+        elif page.locator("#draft-detail").get_by_text("No form chosen").count():
             page.locator("#draft-detail").get_by_label("Add a form").select_option("QCM")
             page.get_by_label("Reason (needed").fill("Synthetic choice")
-        page.get_by_role("button", name="Approve form").click()
+        page.locator("#draft-detail").get_by_role("button", name="Approve").click()
         expect(todo).not_to_have_text(before)
     with page.expect_download() as download:
         page.get_by_role("link", name="Download reviewed").click()
     assert download.value.suggested_filename == f"{STUDY}_V1.0_reviewed.xlsx"
     page.locator("#version").select_option("2.0")
-    expect(todo).to_have_text("To review (2)")
+    expect(todo).to_have_text("To review (3)")
     expect(page.locator("#draft-detail")).to_contain_text("Changed since")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth") <= 390

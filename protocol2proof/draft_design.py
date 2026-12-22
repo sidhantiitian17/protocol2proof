@@ -1,0 +1,232 @@
+"""Study-level drafts read straight from the protocol: visit checks, trial design, endpoints and critical data."""
+from datetime import date, timedelta
+import re
+
+PENDING = "PENDING"
+CASES = ("Check ID", "Case", "Input", "Expected Result")
+ENDPOINTS = ("Endpoint ID", "Level", "Endpoint", "Timepoint", "Activity IDs", "Visits", "Forms")
+DESIGN = {
+    "SDTM_TA": ("STUDYID", "DOMAIN", "ARMCD", "ARM", "TAETORD", "ETCD", "ELEMENT", "TABRANCH", "TATRANS", "EPOCH"),
+    "SDTM_TE": ("STUDYID", "DOMAIN", "ETCD", "ELEMENT", "TESTRL", "TEENRL", "TEDUR"),
+    "SDTM_TV": ("STUDYID", "DOMAIN", "VISITNUM", "VISIT", "VISITDY", "ARMCD", "TVSTRL", "TVENRL"),
+    "SDTM_TI": ("STUDYID", "DOMAIN", "IETESTCD", "IETEST", "IECAT", "TIVERS"),
+    "SDTM_TS": ("STUDYID", "DOMAIN", "TSSEQ", "TSPARMCD", "TSPARM", "TSVAL", "TSVALNF", "TSVALCD", "TSVCDREF", "TSVCDVER"),
+}
+PLACEHOLDER = "C17649"
+
+
+# ---- visit windows ----------------------------------------------------------------------
+
+def shift(day, delta, has_day_zero):
+    """Move along study days. Without a Day 0 the day before Day 1 is Day -1."""
+    if has_day_zero or delta == 0:
+        return day + delta
+    line = lambda n: n if n < 0 else n - 1
+    moved = line(day) + delta
+    return moved if moved < 0 else moved + 1
+
+
+def in_window(day, low, high):
+    return None if day is None else low <= day <= high
+
+
+def visit_checks(plan, tables, rules):
+    """One check per visit with a fixed day, in the library's columns, with cases that can be run."""
+    spec, zero = rules["visit_date"], any(v["TargetDay"] == 0 for v in plan)
+    forms = [r for r in tables["forms"][1] if r.get("Primary SDTM Domain") == spec["domain"] and re.search(spec["form"], r["FormName"], re.I)]
+    fields = [r for r in tables["fields"][1] if len(forms) == 1 and r["FormOID"] == forms[0]["FormOID"] and re.search(spec["question"], r["Question Text"], re.I)]
+    form, field = (forms[0]["FormOID"], fields[0]["FieldOID"]) if len(fields) == 1 else (PENDING, PENDING)
+    checks, cases = [], []
+    for v in plan:
+        if None in (v["TargetDay"], v["WindowBefore(days)"], v["WindowAfter(days)"]):
+            continue
+        target = v["TargetDay"]
+        low, high = shift(target, -v["WindowBefore(days)"], zero), shift(target, v["WindowAfter(days)"], zero)
+        cid = f"STUDY-EC-{len(checks) + 1:03}"
+        window = f"on Day {low}" if low == high else f"between Day {low} and Day {high}"
+        note = " Applies to the first occurrence; later ones need their own rule." if v["Type"] == "Repeating" else ""
+        checks.append({"Check ID": cid, "Library Level": "Study", "Version": "1.0", "CDISC Domain / CRF": "SV (Subject Visits)",
+            "CRF Form OID": form, "Target Field": field, "Check Category / Type": "Visit window",
+            "Condition / Logic (Plain English)": f"{v['Visit']} date must be {window}.{note}", "Action / Severity": "Query",
+            "Query / Message Text": f"{v['Visit']} is outside the protocol window (Day {low} to Day {high}). Please verify the date.",
+            "Classification": "New", "Source Activity IDs": v["USDM Encounter ID"]})
+        for name, day in (("Target day", target), ("Earliest allowed", low), ("Latest allowed", high),
+                          ("One day early", shift(low, -1, zero)), ("One day late", shift(high, 1, zero)), ("Date missing", None)):
+            ok = in_window(day, low, high)
+            cases.append(dict(zip(CASES, (cid, name, "No date" if day is None else f"Day {day}",
+                                          "Not evaluated" if ok is None else "No query" if ok else "Query"))))
+    return checks, cases
+
+
+def library_cases(checks, today=date(2026, 1, 15)):
+    """Cases for library checks whose wording fixes the outcome. Others are counted, never guessed."""
+    out, without = [], []
+    for c in checks:
+        text = str(c.get("Condition / Logic (Plain English)") or "")
+        limits = re.search(r"should be between (-?\d+(?:\.\d+)?) and (-?\d+(?:\.\d+)?)", text)
+        if limits:
+            low, high = (float(x) for x in limits.groups())
+            step = 10 ** -max(len(x.partition(".")[2]) for x in limits.groups())
+            show = lambda n: f"{n:.4f}".rstrip("0").rstrip(".")
+            rows = [("Lowest allowed", show(low), "No query"), ("Highest allowed", show(high), "No query"),
+                    ("Just below", show(low - step), "Query"), ("Just above", show(high + step), "Query")]
+        elif re.search(r"must not be in the future", text):
+            rows = [("Entered today", f"{today} (today is {today})", "No query"),
+                    ("Dated tomorrow", f"{today + timedelta(1)} (today is {today})", "Query")]
+        elif re.search(r"must be on or after the start date", text):
+            rows = [("Same day", f"start {today}, end {today}", "No query"),
+                    ("Ends first", f"start {today}, end {today - timedelta(1)}", "Query")]
+        else:
+            without.append(c["Check ID"])
+            continue
+        out += [dict(zip(CASES, (c["Check ID"], *r))) for r in rows]
+    return out, without
+
+
+# ---- SDTM trial design ------------------------------------------------------------------
+
+def _code(identifier):
+    return re.sub(r"[^A-Z0-9]", "", str(identifier).upper())
+
+
+def _coded(value):
+    value = (value or {}).get("standardCode", value) or {}
+    real = value.get("code") not in (None, PLACEHOLDER)
+    return dict(TSVAL=value.get("decode"), TSVALCD=value.get("code") if real else None,
+                TSVCDREF="CDISC CT" if real else None, TSVCDVER=value.get("codeSystemVersion") if real else None)
+
+
+def _duration(q, null):
+    if not q:
+        return {"TSVAL": None, "TSVALNF": null}
+    unit = str(_coded(q.get("unit")).get("TSVAL") or "").lower()
+    letter = {"year": "Y", "month": "M", "week": "W", "day": "D"}.get(unit.rstrip("s"))
+    value = q["value"]
+    value = int(value) if float(value).is_integer() else value
+    return {"TSVAL": f"P{value}{letter}"} if letter else {"TSVAL": f"{value} {unit}".strip()}
+
+
+def trial_design(version, design, plan, study_id):
+    base = lambda domain, **kw: {"STUDYID": study_id, "DOMAIN": domain, **kw}
+    epochs = {e["id"]: e for e in design.get("epochs", [])}
+    elements = {e["id"]: e for e in design.get("elements", [])}
+    order = {e["id"]: n for n, e in enumerate(design.get("epochs", []))}
+    notes, ta, paths = [], [], {}
+    rule = lambda e, side: (e.get(side) or {}).get("text")
+    for arm in design.get("arms", []):
+        cells = sorted((c for c in design.get("studyCells", []) if c["armId"] == arm["id"]), key=lambda c: order[c["epochId"]])
+        paths[arm["id"]] = [(c["epochId"], e) for c in cells for e in c["elementIds"]]
+    shared = 0
+    if len(paths) > 1:
+        for step in zip(*paths.values()):
+            if len(set(step)) > 1:
+                break
+            shared += 1
+    for arm in design.get("arms", []):
+        for n, (epoch, element) in enumerate(paths[arm["id"]], 1):
+            ta.append(base("TA", ARMCD=_code(arm["id"]), ARM=arm["name"], TAETORD=n, ETCD=_code(element), ELEMENT=elements[element]["name"],
+                TABRANCH=f"Assigned to {arm['name']}" if shared and n == shared else None, EPOCH=str(epochs[epoch]["name"]).upper()))
+    te = [base("TE", ETCD=_code(e["id"]), ELEMENT=e["name"], TESTRL=rule(e, "transitionStartRule"), TEENRL=rule(e, "transitionEndRule"))
+          for e in design.get("elements", [])]
+    tv = [base("TV", VISITNUM=n, VISIT=v["Visit"], VISITDY=v["TargetDay"], TVSTRL=v["Timing (protocol)"]) for n, v in enumerate(plan, 1)]
+    text = {c["id"]: c.get("text") for c in version.get("eligibilityCriterionItems", [])}
+    ti = [base("TI", IETESTCD=_code(c.get("identifier") or c["name"]), IETEST=text.get(c.get("criterionItemId")),
+               IECAT="EXCLUSION" if "exclusion" in str((c.get("category") or {}).get("decode")).lower() else "INCLUSION",
+               TIVERS=version["versionIdentifier"]) for c in design.get("eligibilityCriteria", [])]
+    ts = _summary(version, design, base)
+    if any(len(str(r["IETEST"] or "")) > 200 for r in ti):
+        notes.append(f"{sum(len(str(r['IETEST'] or '')) > 200 for r in ti)} eligibility texts exceed 200 characters and need a short form")
+    if any(len(str(r.get("TSVAL") or "")) > 200 for r in ts):
+        notes.append("Some trial summary values exceed 200 characters and must be split")
+    notes.append("Trial summary wording comes from the protocol; confirm it against controlled terminology submission values")
+    if te:
+        notes.append("Element durations are not in the protocol file and are left blank")
+    return {"SDTM_TA": ta, "SDTM_TE": te, "SDTM_TV": tv, "SDTM_TI": ti, "SDTM_TS": ts}, notes
+
+
+def _summary(version, design, base):
+    """Only parameters the protocol states. Nothing is inferred from prose."""
+    rows, pop = [], design.get("population") or {}
+
+    def add(code, label, value):
+        value = value if isinstance(value, dict) else {"TSVAL": value}
+        if value.get("TSVAL") not in (None, "") or value.get("TSVALNF"):
+            rows.append(base("TS", TSSEQ=1 + sum(r["TSPARMCD"] == code for r in rows), TSPARMCD=code, TSPARM=label, **value))
+    titles = {(t.get("type") or {}).get("decode"): t.get("text") for t in version.get("titles", [])}
+    add("TITLE", "Trial Title", titles.get("Official Study Title"))
+    for o in version.get("organizations", []):
+        if "sponsor" in str((o.get("type") or {}).get("decode")).lower():
+            add("SPONSOR", "Clinical Study Sponsor", o.get("label") or o.get("name"))
+    for code, label, key in (("STYPE", "Study Type", "studyType"), ("TPHASE", "Trial Phase Classification", "studyPhase"),
+                             ("TBLIND", "Trial Blinding Schema", "blindingSchema"), ("INTMODEL", "Intervention Model", "model")):
+        if design.get(key):
+            add(code, label, _coded(design[key]))
+    for t in design.get("intentTypes") or []:
+        add("TINDTP", "Trial Intent Type", _coded(t))
+    for i in design.get("indications") or []:
+        add("INDIC", "Trial Disease/Condition Indication", i.get("name"))
+    if design.get("arms"):
+        add("NARMS", "Planned Number of Arms", str(len(design["arms"])))
+    if pop.get("plannedEnrollmentNumber"):
+        add("PLANSUB", "Planned Number of Subjects", str(int(pop["plannedEnrollmentNumber"]["value"])))
+    age = pop.get("plannedAge")
+    if age:
+        add("AGEMIN", "Planned Minimum Age of Subjects", _duration(age.get("minValue"), "NINF"))
+        add("AGEMAX", "Planned Maximum Age of Subjects", _duration(age.get("maxValue"), "PINF"))
+    sexes = {str(s.get("decode")).lower() for s in pop.get("plannedSex") or []}
+    if sexes:
+        add("SEXPOP", "Sex of Participants", "BOTH" if {"male", "female"} <= sexes else "M" if sexes == {"male"} else "F")
+    if isinstance(pop.get("includesHealthySubjects"), bool):
+        add("HLTSUBJI", "Healthy Subject Indicator", "Y" if pop["includesHealthySubjects"] else "N")
+    for o in design.get("objectives", []):
+        level = str((o.get("level") or {}).get("decode")).lower()
+        if "primary" in level:
+            add("OBJPRIM", "Trial Primary Objective", o.get("text"))
+        elif "secondary" in level:
+            add("OBJSEC", "Trial Secondary Objective", o.get("text"))
+        for e in o.get("endpoints", []):
+            if "primary" in str((e.get("level") or {}).get("decode")).lower():
+                add("OUTMSPRI", "Primary Outcome Measure", e.get("text"))
+    return rows
+
+
+# ---- endpoints --------------------------------------------------------------------------
+
+def endpoints(design, ext, plan):
+    split = lambda s: [x.strip() for x in str(s or "").split(";") if x.strip()]
+    label = {v["USDM Encounter ID"]: v["Visit"] for v in plan}
+    out = []
+    for o in design.get("objectives", []):
+        for e in o.get("endpoints", []):
+            info = ext(e)
+            seen = split(info.get("assessedAtEncounterIds"))
+            out.append({"Endpoint ID": e["id"], "Level": (e.get("level") or {}).get("decode"), "Endpoint": e.get("text"),
+                        "Timepoint": info.get("analysisTimepoint"), "activities": split(info.get("measuredByActivityIds")),
+                        "visits": [label.get(x, x) for x in seen]})
+    return out
+
+
+def endpoint_rows(items, forms_by_activity):
+    return [{**{k: e[k] for k in ("Endpoint ID", "Level", "Endpoint", "Timepoint")}, "Activity IDs": ", ".join(e["activities"]),
+             "Visits": ", ".join(e["visits"]), "Forms": ", ".join(_forms(e, forms_by_activity))} for e in items]
+
+
+def _forms(endpoint, forms_by_activity):
+    return sorted({f for a in endpoint["activities"] for f in forms_by_activity.get(a, ())})
+
+
+def critical_data(items, forms_by_activity, chosen):
+    """Critical-to-quality items for primary endpoints, linked to the forms that supply them."""
+    rows = []
+    for e in items:
+        if "primary" not in str(e["Level"]).lower():
+            continue
+        for oid in _forms(e, forms_by_activity):
+            form = chosen[oid]
+            rows.append({"ItemID": f"STUDY-CDP-{len(rows) + 1:03}", "LibraryLevel": "Study", "Type": "Critical-to-Quality Data",
+                "Type of Issue": "Primary endpoint data", "PrimaryDomain": form["domain"] or PENDING,
+                "Data Review Check": f"Check that every {form['name']} record is complete and in window at: {', '.join(e['visits']) or 'each event'}.",
+                "Additional considerations": f"{e['Endpoint ID']}: {e['Endpoint']}",
+                "Query Text / Action": f"Query: Participant {{patient-number}}: {form['name']} at {{visit}} is missing or incomplete. It supports a primary endpoint; please complete it or explain.",
+                "Role": PENDING, "Suggested frequency": PENDING, "Selected Because": f"measures {e['Endpoint ID']}"})
+    return rows

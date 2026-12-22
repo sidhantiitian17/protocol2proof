@@ -1,19 +1,93 @@
 {
   "schema": "study-draft-rules/1",
-  "collection_form": {"domain": "LB", "name": "\\b(?:sample|specimen) collection\\b"},
+  "collection_form": {
+    "domain": "LB",
+    "name": "\\b(?:sample|specimen) collection\\b"
+  },
   "roles": {
-    "exposure": {"domain": "EX", "name": "^study (?:treatment|drug|intervention) administration$"},
-    "accountability": {"domain": "DA", "name": "\\baccountability\\b"},
-    "dose_modification": {"domain": "EX", "name": "\\bdose modification\\b"},
-    "cycle": {"domain": "EX", "name": "\\btreatment cycle\\b"},
-    "dosimetry": {"domain": "EX", "name": "\\bradio\\w* administration\\b"},
-    "adherence": {"domain": "DA", "name": "\\b(?:compliance|adherence)\\b"},
-    "conmed": {"domain": "CM", "name": "^concomitant medications?$"}
+    "exposure": {
+      "domain": "EX",
+      "name": "^study (?:treatment|drug|intervention) administration$"
+    },
+    "accountability": {
+      "domain": "DA",
+      "name": "\\baccountability\\b"
+    },
+    "dose_modification": {
+      "domain": "EX",
+      "name": "\\bdose modification\\b"
+    },
+    "cycle": {
+      "domain": "EX",
+      "name": "\\btreatment cycle\\b"
+    },
+    "dosimetry": {
+      "domain": "EX",
+      "name": "\\bradio\\w* administration\\b"
+    },
+    "adherence": {
+      "domain": "DA",
+      "name": "\\b(?:compliance|adherence)\\b"
+    },
+    "conmed": {
+      "domain": "CM",
+      "name": "^concomitant medications?$"
+    }
   },
   "log_only": [
-    {"domain": "AE", "name": "^adverse events?$"},
-    {"domain": "CM", "name": "^concomitant medications?$"}
+    {
+      "domain": "AE",
+      "name": "^adverse events?$"
+    },
+    {
+      "domain": "CM",
+      "name": "^concomitant medications?$"
+    }
   ],
-  "background_sections": ["6.9"],
-  "preview_rows": 200
+  "background_sections": [
+    "6.9"
+  ],
+  "preview_rows": 200,
+  "visit_date": {
+    "domain": "SV",
+    "form": "^subject visits?$",
+    "question": "^what is the date of visit"
+  },
+  "external_source": "external|vendor|\\bcentral|\\bIRT\\b",
+  "transfers": [
+    {
+      "template": "^pharmacokinetic",
+      "source": "laborator",
+      "activity": "pharmacokinetic|\\bPK\\b"
+    },
+    {
+      "template": "randomi[sz]ation",
+      "source": "\\bIRT\\b"
+    },
+    {
+      "template": "central ECG",
+      "source": "over-read|central (?:ECG )?read",
+      "activity": "\\bECG\\b"
+    },
+    {
+      "template": "adjudication",
+      "source": "events committee|adjudication"
+    },
+    {
+      "template": "device",
+      "source": "\\bCGM\\b|(?:device|sensor|wearable) vendor"
+    },
+    {
+      "template": "imaging",
+      "source": "imaging reader|\\bBICR\\b|echocardiography laborator|dosimetry core"
+    },
+    {
+      "template": "biomarker",
+      "source": "(?:genotyping|immunology|shedding|biomarker) laborator"
+    },
+    {
+      "template": "^central laborator",
+      "source": "(?:central|reference) laborator"
+    }
+  ]
 }
