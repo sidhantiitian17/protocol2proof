@@ -25,7 +25,7 @@ jobs:
       - name: Python synthetic tests
         run: python -m unittest discover -s tests -v
       - name: Frontend logic and static contracts
-        run: node --test web/tests/*.test.mjs
+        run: node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs
 
   browser:
     runs-on: ubuntu-22.04
@@ -44,6 +44,8 @@ jobs:
         run: python tests/browser_smoke.py
       - name: Exercise local engineering workbench
         run: python tests/browser_engineering.py
+      - name: Exercise proposal desk contract controls
+        run: python tests/browser_proposal_desk.py
       - name: Exercise authenticated synthetic HTTPS workbench
         run: python tests/shared_https_smoke.py --browser
 

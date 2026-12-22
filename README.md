@@ -39,3 +39,7 @@ require scoped source evidence and never approve an assignment. The permissive
 [development comparator](docs/recall-review.md) keeps historical hypotheses separate;
 [private blinded scoring](docs/private-blind-activity-scoring.md) checks frozen independent
 labels without interpreting missing votes as negatives. Independent expert review is still pending.
+
+### Authenticated proposal review and regeneration
+
+The local [review workflow](docs/participant-review.md) takes a source proposal through individual reviewer selection, regenerates a reviewable CRF design and its source-scheduled candidates, and produces pinned JSON/XLSX downloads. Technical row acceptance is independent. **Expert clinical review is still pending.** The user-supplied TRACE review prototype informed this workflow; its implementation, private participant documents and clinical labels are not distributed here. Its reported test counts are not used as evidence for this implementation.

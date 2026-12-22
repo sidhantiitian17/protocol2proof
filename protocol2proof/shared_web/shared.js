@@ -5,7 +5,11 @@ async function api(path, method="GET", body) {
   const opt = {method, credentials:"same-origin", cache:"no-store", headers:{}};
   if (method==="POST") { opt.headers["X-P2P-CSRF"]=csrf; if (body!==undefined) {opt.headers["Content-Type"]="application/json"; opt.body=JSON.stringify(body);} }
   const r=await fetch(path,opt);
-  if (!r.ok) throw new Error((await r.json()).detail || "Request failed");
+  if (!r.ok) {
+    let detail;
+    try {detail=(await r.json()).detail;} catch {}
+    throw Object.assign(new Error(typeof detail==="string"?detail:"Request failed"),{status:r.status});
+  }
   return r.json();
 }
 function message(err) { $("status").textContent = err.message || String(err); }
@@ -22,7 +26,9 @@ function renderRow() {
 }
 async function load() {
   const seq=++generation;
-  current=""; $("decision").hidden=true; $("row").replaceChildren(); $("evidence").textContent="Loading…"; $("history").replaceChildren();
+  current=""; proposalData=null; $("proposal-select").replaceChildren(); $("proposal-select").disabled=true;
+  $("proposal-feedback").textContent=""; resetProposalExport(); renderProposal();
+  $("decision").hidden=true; $("row").replaceChildren(); $("evidence").textContent="Loading…"; $("history").replaceChildren();
   $("answer").hidden=true; $("answer").textContent=""; $("task-list").replaceChildren(); $("chain").replaceChildren();
   for(const id of ["export","trace","crosswalk","compare","source","persona-view","lineage"]) $(id).removeAttribute("href");
   const scope=$("study").value.split(":").map(encodeURIComponent).join("/");
@@ -39,6 +45,7 @@ async function load() {
   $("history").replaceChildren(...events.map(e=>{ const el=document.createElement("li"); el.textContent=e.reviewer+" · "+e.decision+" · "+e.row_id+": "+e.reason; return el; }));
   if(!events.length) $("history").textContent="No decisions yet.";
   renderRow();
+  await loadProposals(base,seq);
 }
 $("login").onsubmit=async event=>{event.preventDefault(); try {
   const key=$("key").value; $("key").value=""; csrf=(await api("/shared/session","POST",{user:$("user").value,key})).csrf;
@@ -90,3 +97,131 @@ $("show-lineage").onclick=async()=>{
  if(obligations.length>12)items.push(part("p","Showing 12 of "+obligations.length+" obligations. Open full artifact lineage for the rest."));
  $("chain").replaceChildren(...items);}catch(e){if(seq===generation)message(e);}
 };
+
+// Review authority is the authenticated server session, not a UI input.
+let proposalData=null, proposalBusy=false;
+function selectedProposal(){return proposalData?.proposals[Number($("proposal-select").value)];}
+function resetProposalExport(message=""){
+  for(const id of ["proposal-download","proposal-download-xlsx"]){
+    $(id).removeAttribute("href"); $(id).hidden=true;
+  }
+  $("proposal-export-state").textContent=message;
+}
+function chosenProposalForms(row, selections){
+  if(!row?.selection_required)return null;
+  const allowed=new Set(row.approvable_forms || []);
+  const chosen=[...selections].map(value=>typeof value==="string"?value:value.value);
+  return chosen.length && new Set(chosen).size===chosen.length && chosen.every(value=>allowed.has(value))
+    ? chosen : null;
+}
+function proposalCanApprove(row, selections){
+  return row?.can_approve===true && !!row.forms?.length &&
+    (!row.selection_required || !!chosenProposalForms(row,selections));
+}
+function renderProposal(){
+  const row=selectedProposal();
+  $("proposal-details").hidden=!row;
+  $("proposal-form").hidden=!row || actor?.role!=="reviewer";
+  $("proposal-generate").disabled=proposalBusy || !proposalData?.proposals.some(r=>r.state==="approved");
+  $("proposal-reason").value="";
+  if(!row)return;
+  $("proposal-tier").textContent=row.tier || "Unclassified";
+  $("proposal-state").textContent=(row.state || "pending")+(row.reason?" · "+row.reason:"");
+  $("proposal-forms").textContent=(row.forms || []).join(", ") || "No supported existing form";
+  $("proposal-alternatives").textContent=(row.alternatives || []).join(", ") || "None documented";
+  $("proposal-cites").replaceChildren(...(row.source_refs || []).map(ref=>{
+    const item=part("li","");
+    if(typeof ref==="string" && ref.startsWith("/")){
+      const link=part("a",ref);link.href=current+"/source?pointer="+encodeURIComponent(ref);
+      link.target="_blank";link.rel="noopener";item.append(link);
+    }else item.textContent=String(ref);
+    return item;
+  }));
+  $("proposal-choice-wrap").hidden=!row.selection_required;
+  $("proposal-choice").replaceChildren(...(row.approvable_forms || []).map(oid=>new Option(oid,oid)));
+  $("proposal-approve").disabled=!proposalCanApprove(row,[]);
+}
+async function loadProposals(base,seq,keep){
+  proposalData=null;
+  $("proposal-select").replaceChildren();
+  $("proposal-select").disabled=true;
+  $("proposal-meta").textContent="Loading proposal snapshot…";
+  resetProposalExport();
+  renderProposal();
+  try{
+    const data=await api(base+"/proposals");
+    if(seq!==generation)return;
+    proposalData=data;
+    $("proposal-select").replaceChildren(...data.proposals.map((row,i)=>new Option(row.activity_id+" · "+row.tier+" · "+row.state,String(i))));
+    const selected=data.proposals.findIndex(r=>r.activity_id===keep);
+    if(selected>=0)$("proposal-select").value=String(selected);
+    $("proposal-select").disabled=!data.proposals.length;
+    $("proposal-meta").textContent=data.proposals.length+" proposals · source "+data.source_sha256.slice(0,12);
+    renderProposal();
+  }catch(e){if(seq===generation)$("proposal-meta").textContent="Proposal snapshot unavailable: "+e.message;}
+}
+$("proposal-select").onchange=renderProposal;
+$("proposal-choice").onchange=()=>{
+  $("proposal-approve").disabled=!proposalCanApprove(selectedProposal(),$("proposal-choice").selectedOptions);
+};
+$("proposal-form").onsubmit=async event=>{
+  event.preventDefault();
+  const row=selectedProposal(), base=current, seq=generation, state=event.submitter?.value;
+  if(proposalBusy || !row || !base || actor?.role!=="reviewer" ||
+    (state!=="rejected" && !(state==="approved" && proposalCanApprove(row,$("proposal-choice").selectedOptions))))return;
+  const selectedForms=state==="approved"?chosenProposalForms(row,$("proposal-choice").selectedOptions):null;
+  const reason=$("proposal-reason").value;
+  proposalBusy=true;resetProposalExport("The prior export is no longer current.");
+  try{
+    await api(base+"/proposal-decision","POST",{activity_id:row.activity_id,proposal_sha256:row.proposal_sha256,
+      revision:row.revision,state,reason,...(selectedForms?{selected_forms:selectedForms}:{})});
+    if(seq===generation){
+      await loadProposals(base,seq,row.activity_id);
+      if(seq===generation)$("proposal-feedback").textContent="Decision recorded.";
+    }
+  }catch(e){if(seq===generation){
+    await loadProposals(base,seq,row.activity_id);
+    if(seq===generation)$("proposal-feedback").textContent="Decision refused. Snapshot refreshed: "+e.message;
+  }} finally{proposalBusy=false;if(seq===generation)renderProposal();}
+};
+$("proposal-generate").onclick=async()=>{
+  const base=current,seq=generation;
+  if(proposalBusy || !base || $("proposal-generate").disabled)return;
+  proposalBusy=true;$("proposal-generate").disabled=true;
+  resetProposalExport("Checking the current decision snapshot…");
+  try{
+    const snapshot=await api(base+"/decision-snapshot");
+    if(seq!==generation)return;
+    if(!/^[0-9a-f]{64}$/.test(snapshot.sha256))throw new Error("Invalid decision snapshot");
+    const uri=base+"/approved-artifacts?snapshot_sha256="+encodeURIComponent(snapshot.sha256);
+    const preview=await api(uri+"&preview=true");
+    if(seq!==generation)return;
+    if(!/^[0-9a-f]{64}$/.test(preview.generation_sha256))throw new Error("Invalid reviewed-artifact generation");
+    const pinned=uri+"&generation_sha256="+encodeURIComponent(preview.generation_sha256);
+    for(const [id,suffix] of [["proposal-download",""],["proposal-download-xlsx","&format=xlsx"]]){
+      $(id).href=pinned+suffix; $(id).hidden=false;
+    }
+    $("proposal-export-state").textContent="Ready · snapshot "+snapshot.sha256.slice(0,12)+
+      " · generation "+preview.generation_sha256.slice(0,12)+" · approved proposals only.";
+  }catch(e){if(seq===generation)resetProposalExport(e.status===409?"Export is stale. Refresh and regenerate.":e.message);}
+  finally{proposalBusy=false;if(seq===generation)renderProposal();}
+};
+for(const [id,ext] of [["proposal-download","json"],["proposal-download-xlsx","xlsx"]]){
+  $(id).onclick=async event=>{
+    event.preventDefault();
+    const link=$(id), uri=link.href, seq=generation;
+    if(link.hidden || !uri || proposalBusy)return;
+    proposalBusy=true;
+    try{
+      const response=await fetch(uri,{credentials:"same-origin",cache:"no-store"});
+      if(!response.ok)throw Object.assign(new Error("Approved export unavailable"),{status:response.status});
+      const file=await response.blob();
+      if(seq!==generation || link.hidden || link.href!==uri)return;
+      const local=URL.createObjectURL(file);
+      const a=document.createElement("a");
+      a.href=local;a.download="approved-artifacts."+ext;a.click();
+      setTimeout(()=>URL.revokeObjectURL(local),30000);
+    }catch(e){if(seq===generation)resetProposalExport(e.status===409?"Export is stale. Refresh and regenerate.":e.message);}
+    finally{proposalBusy=false;if(seq===generation)renderProposal();}
+  };
+}

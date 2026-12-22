@@ -13,6 +13,18 @@
 <option value="clinical-data-manager">Clinical data manager</option><option value="clinical-medical-experts">Clinical &amp; medical experts</option><option value="central-monitor">Central monitor</option><option value="statistician">Statistician</option><option value="trial-leads">Trial leads</option></select></label>
 <button type="button" id="show-tasks">Show task cards</button><section id="task-list" aria-live="polite"></section><p><a id="persona-view" target="_blank" rel="noopener">Open task perspective</a> · <a id="lineage" target="_blank" rel="noopener">Open artifact lineage</a></p>
 <form id="question"><label>Question about this study <input required id="query" maxlength="500" placeholder="What is collected at Intake?"></label><button>Find cited answer</button></form><pre id="answer" hidden></pre>
+<section class="proposal-desk" aria-labelledby="proposal-title"><p class="desk-kicker">SOURCE → REVIEW → DELIVERY</p>
+<h2 id="proposal-title">Form nominations</h2><p>Review one proposal at a time. These decisions are not clinical sign-off.</p>
+<p id="proposal-meta" role="status">No proposal snapshot loaded.</p>
+<label for="proposal-select">Activity proposal</label><select id="proposal-select" disabled></select>
+<dl id="proposal-details" hidden><dt>Evidence tier</dt><dd id="proposal-tier"></dd><dt>Decision state</dt><dd id="proposal-state"></dd><dt>Proposed forms</dt><dd id="proposal-forms"></dd><dt>Other possibilities</dt><dd id="proposal-alternatives"></dd><dt>Source evidence</dt><dd><ul id="proposal-cites"></ul></dd></dl>
+<form id="proposal-form" hidden><div id="proposal-choice-wrap" hidden><label for="proposal-choice">Forms to approve (select explicitly)</label><select id="proposal-choice" multiple></select></div><label for="proposal-reason">Proposal review rationale</label><textarea id="proposal-reason" maxlength="2048" required></textarea>
+<button type="submit" value="approved" id="proposal-approve">Approve selected proposal</button>
+<button type="submit" value="rejected">Reject selected proposal</button></form>
+<p id="proposal-feedback" role="status"></p>
+<button type="button" id="proposal-generate" disabled>Generate approved-only export</button>
+<a id="proposal-download" hidden>Download approved-only export (JSON)</a> · <a id="proposal-download-xlsx" hidden>Download approved-only export (XLSX)</a>
+<p id="proposal-export-state"></p></section>
 <h2>Study review queue</h2><label for="row">Artifact row</label><select id="row"></select><pre id="evidence"></pre>
 <button type="button" id="show-lineage">Trace selected draft row</button><section id="chain" aria-live="polite"></section><p><a id="source" target="_blank" rel="noopener" hidden>Open first cited source field</a></p>
 <form id="decision" hidden><label for="action">Decision</label><select id="action"><option value="accept">Accept as draft</option><option value="reject">Reject</option></select>

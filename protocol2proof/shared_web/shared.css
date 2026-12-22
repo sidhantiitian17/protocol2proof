@@ -4,3 +4,4 @@
 .trace-chain li,.task-card{background:#f2f6f8;border-left:3px solid #357588;padding:.5rem .7rem;overflow-wrap:anywhere}
 .trace-chain strong,.task-card strong{display:block}.trace-chain a{display:block}.task-card{margin:.35rem 0}
 @media(max-width:540px){.trace-chain{grid-template-columns:1fr}}
+.proposal-desk{margin:1.8rem 0;padding:1.15rem;border:1px solid #879ba6;border-top:4px solid #145564;background:#f5f8fa}.proposal-desk h2{margin:.2rem 0;font:600 1.4rem/1.2 Georgia,serif}.proposal-desk dt,.desk-kicker{font-weight:700;color:#145564}.desk-kicker{font-size:.75rem;letter-spacing:.09em;margin:0}.proposal-desk dd{margin:0 0 .45rem;overflow-wrap:anywhere}.proposal-desk button{margin:.25rem .4rem .25rem 0}.proposal-desk button:disabled{background:#51636c;cursor:not-allowed}.proposal-desk a{overflow-wrap:anywhere}

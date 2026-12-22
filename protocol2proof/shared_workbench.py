@@ -44,20 +44,26 @@ def _db(path):
     return sqlite3.connect(path / "accounts.sqlite", timeout=5)
 
 
-def provision(state_dir, user, role, workspace, studies):
+def provision(state_dir, user, role, workspace, studies, *, participant=None):
     """Offline enrollment; returns a 256-bit random key once. No default accounts."""
     if not all(re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", s) for s in (user, workspace)):
         raise ValueError("Invalid account or workspace identifier.")
-    if role not in {"viewer", "reviewer"} or not studies or not set(studies) <= SYNTHETIC:
-        raise ValueError("Choose one supported role and explicitly scoped synthetic versions.")
+    from .participant_review_config import selection
+    cfg,_catalog=selection(participant,"https://localhost")
+    allowed=set(cfg["studies"]) if cfg else SYNTHETIC
+    if role not in {"viewer", "reviewer"} or not studies or not set(studies) <= allowed:
+        raise ValueError("Choose one supported role and explicitly scoped study versions.")
     root = _private_dir(state_dir, create=True)
     key = secrets.token_urlsafe(32)
     with closing(_db(root)) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS accounts(user TEXT PRIMARY KEY,role TEXT NOT NULL,
                    workspace TEXT NOT NULL, studies TEXT NOT NULL, key_hash TEXT NOT NULL, enabled INTEGER NOT NULL)""")
         # No silent overwrite or role escalation on duplicate enrollment.
-        db.execute("INSERT INTO accounts VALUES(?,?,?,?,?,1)",
+        db.execute("INSERT INTO accounts(user,role,workspace,studies,key_hash,enabled) VALUES(?,?,?,?,?,1)",
                    (user, role, workspace, json.dumps(sorted(set(studies))), _digest(key)))
+        if cfg:
+            db.execute("CREATE TABLE IF NOT EXISTS participant_grants(user TEXT PRIMARY KEY,namespace TEXT NOT NULL)")
+            db.execute("INSERT INTO participant_grants VALUES(?,?)",(user,cfg["namespace"]))
     return key
 
 
@@ -69,8 +75,9 @@ def revoke(state_dir, user):
 
 
 class _Access:
-    def __init__(self, root, now):
+    def __init__(self, root, now, participant=None):
         self.root, self.now = root, now
+        self.participant=participant
         self.lock = RLock()
         self.sessions, self.stores = {}, {}
         with closing(_db(root)) as db:
@@ -80,7 +87,18 @@ class _Access:
         with closing(_db(self.root)) as db:
             db.row_factory = sqlite3.Row
             row = db.execute("SELECT * FROM accounts WHERE user=? AND enabled=1", (user,)).fetchone()
-            return dict(row) if row else None
+            if not row:return None
+            a=dict(row)
+            if set(json.loads(a["studies"])) <= SYNTHETIC:return a
+            if self.participant is None:return None
+            binding=db.execute("SELECT namespace FROM participant_grants WHERE user=?", (user,)).fetchone()
+            if not binding or binding[0]!=self.participant["namespace"]:return None
+            visible=sorted(set(json.loads(a["studies"])) & set(self.participant["studies"]))
+            if not visible:return None
+            a["studies"]=json.dumps(visible)
+            a["workspace_label"]=a["workspace"]
+            a["workspace"]+="--"+self.participant["namespace"]
+            return a
 
     def login(self, user, key):
         account = self._account(user)
@@ -148,14 +166,15 @@ async def _json(request, required, optional=()):
     return body
 
 
-def create_shared_app(state_dir, origin, *, now=time.monotonic):
+def create_shared_app(state_dir, origin, *, now=time.monotonic, participant=None):
     """Single-process, HTTPS-only, synthetic-only. Host+port and Origin must match exactly."""
     url = urlsplit(origin)
     if (url.scheme != "https" or not url.hostname or url.username or url.password or
             url.path or url.query or url.fragment or not origin.isascii()):
         raise ValueError("An exact HTTPS origin without a path is required.")
-    access = _Access(_private_dir(state_dir), now)
-    catalog = StudyCatalog()  # deliberately no environment/private kit inputs
+    from .participant_review_config import selection
+    participant,catalog=selection(participant,origin)
+    access = _Access(_private_dir(state_dir), now, participant)
     app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 
     @app.middleware("http")
@@ -199,7 +218,7 @@ def create_shared_app(state_dir, origin, *, now=time.monotonic):
     @app.get("/shared/me")
     def me(req:Request):
         a=access.principal(req)
-        return {"user":a["user"],"workspace":a["workspace"],"role":a["role"],
+        return {"user":a["user"],"workspace":a.get("workspace_label",a["workspace"]),"role":a["role"],
                 "studies":[{"key":s} for s in json.loads(a["studies"])],"draft_only":True}
 
     def permitted_prior(a,study,version):
@@ -339,6 +358,8 @@ def create_shared_app(state_dir, origin, *, now=time.monotonic):
         draft=catalog.reviewed_sponsor_draft(study,version,view,build_id)
         return Response(workbook(draft),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition":'attachment; filename="synthetic-sponsor-draft.xlsx"'})
+    from .proposal_service import attach
+    attach(app,catalog,access,participant,_db,_valid_text)
     return app
 
 
@@ -352,16 +373,19 @@ def main():
     remove=subs.add_parser("revoke"); remove.add_argument("--user",required=True)
     serve=subs.add_parser("serve"); serve.add_argument("--port",type=int,default=8443)
     serve.add_argument("--cert",required=True); serve.add_argument("--key",required=True)
+    for sub in (add,serve):sub.add_argument("--participant-config",type=Path,help="private offline configuration with exact paths, SHA pins and selected versions")
     args=parser.parse_args()
+    from .participant_review_config import load_settings
+    participant=load_settings(args.participant_config) if getattr(args,"participant_config",None) else None
     if args.command=="provision":
         import sys
         if not sys.stdout.isatty(): parser.error("Provision at a private terminal; do not log credentials.")
-        print("One-time display; give only to the named user:",provision(args.state_dir,args.user,args.role,args.workspace,args.study))
+        print("One-time display; give only to the named user:",provision(args.state_dir,args.user,args.role,args.workspace,args.study,participant=participant))
     elif args.command=="revoke": revoke(args.state_dir,args.user)
     else:
         import uvicorn
         origin=f"https://localhost:{args.port}"
-        uvicorn.run(create_shared_app(args.state_dir,origin),host="127.0.0.1",port=args.port,
+        uvicorn.run(create_shared_app(args.state_dir,origin,participant=participant),host="127.0.0.1",port=args.port,
                     ssl_certfile=args.cert,ssl_keyfile=args.key,proxy_headers=False,access_log=False)
 
 
