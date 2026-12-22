@@ -4,6 +4,12 @@ An evidence-locked clinical study compiler prototype. Converts structured, synth
 
 Development uses isolated branches and test-first changes. Only original source code and independently generated synthetic fixtures belong in this repository; do not commit supplied study materials, organizer-only files, clinical records, credentials or generated outputs. Not for clinical or regulatory use.
 
+## Try the local Study Studio
+
+With the [Python dependencies installed](docs/RUN.md), run `python -m protocol2proof start` and open **http://127.0.0.1:8000/**. The launcher creates two invented practice studies, including an amendment, with no kit, API key or account required. Select a perspective to focus the queue; it does **not** grant authority. Review a suggested item, compare the amendment, or download the visibly labelled draft workbook. The original evidence desk is at `/evidence`.
+
+To use your own participant kit, restart with `python -m protocol2proof start --kit /absolute/path/to/participant-kit.zip`. These loopback rehearsals start in fresh local sessions. A typed name is not authentication, a session decision is not clinical approval, and study search quotes local evidence rather than contacting an AI provider. For authenticated roles use the [separate shared service](docs/SHARED-SYNTHETIC.md).
+
 ## Public standards and credits
 
 | Source | What Protocol2Proof uses it for |
@@ -21,6 +27,9 @@ Development uses isolated branches and test-first changes. Only original source 
 **Independent clinical expert review is still pending.** All included examples are synthetic, and local participant materials remain excluded from the repository. This is a reviewable study-development prototype, **not for clinical or regulatory use**. Clinical applicability, sponsor-specific crosswalks and final standards acceptance require independently sourced evidence and qualified human review. A successful test or schema check is not clinical approval.
 
 See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.
+
+### Reviewable study drafts
+With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity, then the vendor transfers, visit checks, trial design and endpoints, and the linked outputs fill in. You can also open your own USDM file, compare versions and see which outputs and teams a change touches. Suggestions are labelled and never count as approval.
 
 ### Experimental collation recall
 The [source-only form proposal and paired-study evaluation guide](docs/recall-review.md)

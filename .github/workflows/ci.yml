@@ -63,12 +63,16 @@ jobs:
       - run: python -m pip install -r requirements.txt playwright==1.62.0
       - name: Install pinned Playwright Chromium and OS dependencies
         run: python -m playwright install --with-deps chromium
+      - name: Verify isolated CLI launches, real workbook, desktop and mobile Studio
+        run: python tests/studio_launch_smoke.py --browser
       - name: Exercise synthetic desktop and phone workbench
         run: python tests/browser_smoke.py
       - name: Exercise local engineering workbench
         run: python tests/browser_engineering.py
       - name: Exercise proposal desk contract controls
         run: python tests/browser_proposal_desk.py
+      - name: Review a study draft from suggestion to reviewed workbook
+        run: python tests/browser_study_draft.py
       - name: Exercise authenticated synthetic HTTPS workbench
         run: python tests/shared_https_smoke.py --browser
 

@@ -5,7 +5,7 @@ from browser_smoke import synthetic_origin
 
 
 def run_journey(page,base):
-    page.goto(base)
+    page.goto(base.rstrip("/")+"/evidence")
     expect(page.locator("#notice")).to_contain_text("Showing")
     page.locator("#engineering-desk summary").click()
     expect(page.locator("#engineering-deliveries")).to_be_hidden()

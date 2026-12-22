@@ -12,6 +12,37 @@
 <section class="intro" aria-labelledby="hero-title"><div class="hero-copy"><p class="eyebrow"><b></b> Protocol development · Study workspace</p><h1 id="hero-title">Evidence desk<span>.</span></h1><p>Trace protocol obligations into draft study artifacts. Inspect the source behind each record before clinical review.</p></div><div class="folio"><span>Study dossier</span><strong id="study-name">Loading…</strong><div><label for="study-picker">Study dossier</label><select id="study-picker" disabled></select><label for="version">Version</label><select id="version" disabled></select><p class="source-tag" id="study-source"></p></div></div></section>
 <div class="ribbon" aria-label="Study summary"><span><b id="num-o">—</b> obligations</span><span><b id="num-a">—</b> <span id="row-total-label">artifact rows</span></span><span><b id="num-f">—</b> families supplied</span><span class="draft">Draft outputs · Human review</span></div>
 <p id="notice" role="status" aria-live="polite">Loading study records…</p><button id="retry" type="button" hidden>Retry loading</button><noscript>JavaScript is required to display this interactive study.</noscript>
+<section class="work-panel" id="draft-desk" aria-labelledby="draft-heading"><p class="eyebrow">Study draft / Local rehearsal</p>
+<h2 id="draft-heading">Rehearse the study build</h2>
+<p class="hint">Keep, change or reject suggested mappings to see how the workbook changes. Names here are self-declared. For decisions tied to a signed-in reviewer, use your administrator’s authenticated shared workspace. Local decisions do not transfer there or provide clinical sign-off.</p>
+<div class="draft-bar"><div><label for="draft-file">Open another protocol (USDM JSON)</label><input type="file" id="draft-file" accept=".json,application/json"></div>
+<button type="button" class="secondary" id="draft-open-file">Open protocol</button></div>
+<p class="hint">The file is read on this device, kept in memory and gone when the server stops.</p>
+<p id="draft-status" role="status" class="mini">Loading the study draft…</p>
+<div id="draft-body" hidden>
+<div class="draft-bar"><div><label for="draft-reviewer">Display name (not authenticated)</label><input id="draft-reviewer" maxlength="160" autocomplete="name"></div>
+<div><label for="draft-filter">Show</label><select id="draft-filter"></select></div>
+<button type="button" class="secondary" id="draft-select">Select strong matches</button><button type="button" class="primary" id="draft-bulk" disabled>Approve selected</button></div>
+<div class="draft-split"><ul class="records" id="draft-items" aria-label="Suggestions to review"></ul><div id="draft-detail" class="draft-detail"></div></div>
+<details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
+<details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
+<div id="draft-impact-body" aria-live="polite"></div></details>
+<details id="draft-plan-tools"><summary>Explore a planning scenario, trace an activity, or compare studies</summary>
+<h3>Preview a hypothetical change</h3><p>Recompile a copy of this protocol without changing the source. No approvals or supplied values are copied.</p>
+<form id="draft-plan-form"><label>Change to explore <select id="draft-plan-kind"></select></label><div id="draft-plan-fields"></div><button type="submit" id="draft-plan-go" disabled>Preview change</button></form><div id="draft-plan-result" aria-live="polite"></div>
+<h3>Trace an activity</h3><label>Activity <select id="draft-trace-activity"></select></label><label>Trace scope <select id="draft-trace-scope"><option value="draft">Draft</option><option value="reviewed">Locally reviewed</option></select></label><button id="draft-trace-go" type="button">Show source links</button><div id="draft-trace-result" aria-live="polite"></div>
+<h3>Compare source catalogues</h3><label>Other study and version <select id="draft-compare-other"></select></label><button id="draft-compare-go" type="button">Compare identifiers</button><div id="draft-compare-result" aria-live="polite"></div></details>
+<details id="draft-ask"><summary>Search this study locally</summary><form id="draft-ask-form"><label for="draft-question">Question</label>
+<div class="draft-bar"><input id="draft-question" maxlength="500" placeholder="Which forms are collected at Week 26?"><button type="submit" class="primary" id="draft-ask-send">Ask</button></div></form>
+<p id="draft-ask-model" class="hint"></p><div id="draft-answer" aria-live="polite"></div></details>
+<details id="draft-quality"><summary id="draft-quality-title">Automatic checks</summary><ul id="draft-quality-list"></ul>
+<p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the locally reviewed trial design</a>.</p></details>
+<details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>
+<form id="draft-values-form"></form><p class="hint">Saved values appear in the draft. Review the current snapshot separately before they can appear in a locally reviewed export.</p><label for="draft-value-reason">Value review reason</label><input id="draft-value-reason" maxlength="256"><button id="draft-value-review" type="button" disabled>Confirm current supplied values for local review</button><p id="draft-value-reviewed-state"></p><p id="draft-values-status" role="status" class="mini"></p></details>
+<h3>Outputs</h3><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
+<a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download locally reviewed draft</a></div>
+<p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>
+<details><summary id="draft-open-title">Open items</summary><ul id="draft-open"></ul></details></div></section>
 <section class="work-panel" aria-labelledby="matrix-heading"><p class="eyebrow">Clinical review / Hypotheses only</p>
 <h2 id="matrix-heading">Which forms may belong at each visit?</h2>
 <p class="hint">Inspect why a form and visit were suggested. LOGS means a possible ongoing record, not confirmed sponsor usage. These suggestions are separate from the strict draft and do not confer clinical approval.</p>

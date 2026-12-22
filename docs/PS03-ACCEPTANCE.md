@@ -24,3 +24,6 @@ The NEST 3.0 PS-03 problem statement and participant guide request reviewable dr
 - `python -m protocol2proof.sealed_holdout tests/fixtures/holdout/alderglass --manifest-sha256 a4aa56817c8ac388e3e34b755e30fb9ff21f4836e5a68a6c0d2fc2f630918fe6`.
 
 The primary remaining external dependency is independently sourced, study-specific sponsor metadata and qualified clinical expert review. The prototype deliberately refuses to assert unsupported associations rather than fill gaps with invented clinical facts.
+
+### Local reviewer additions
+Supplied values and manual fields are version-bound rehearsal inputs; reviewed artifacts require separate source-scoped decisions and current value review. Automatic checks and generated case specifications are advisory. Trial Dataset-JSON is not an assertion of CDISC engine conformance. Study questions run as local source search; no external model is called. Independent clinical and sponsor review remain pending.
