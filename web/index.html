@@ -15,12 +15,18 @@
 <section class="work-panel" id="draft-desk" aria-labelledby="draft-heading"><p class="eyebrow">Study draft / Local rehearsal</p>
 <h2 id="draft-heading">Rehearse the study build</h2>
 <p class="hint">Keep, change or reject suggested mappings to see how the workbook changes. Names here are self-declared. For decisions tied to a signed-in reviewer, use your administrator’s authenticated shared workspace. Local decisions do not transfer there or provide clinical sign-off.</p>
+<div class="draft-bar"><div><label for="draft-file">Open another protocol (USDM JSON)</label><input type="file" id="draft-file" accept=".json,application/json"></div>
+<button type="button" class="secondary" id="draft-open-file">Open protocol</button></div>
+<p class="hint">The file is read on this device, kept in memory and gone when the server stops.</p>
 <p id="draft-status" role="status" class="mini">Loading the study draft…</p>
 <div id="draft-body" hidden>
 <div class="draft-bar"><div><label for="draft-reviewer">Display name (not authenticated)</label><input id="draft-reviewer" maxlength="160" autocomplete="name"></div>
 <div><label for="draft-filter">Show</label><select id="draft-filter"></select></div>
 <button type="button" class="secondary" id="draft-select">Select strong matches</button><button type="button" class="primary" id="draft-bulk" disabled>Approve selected</button></div>
-<div class="draft-split"><ul class="records" id="draft-items" aria-label="Suggested forms by activity"></ul><div id="draft-detail" class="draft-detail"></div></div>
+<div class="draft-split"><ul class="records" id="draft-items" aria-label="Suggestions to review"></ul><div id="draft-detail" class="draft-detail"></div></div>
+<details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
+<details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
+<div id="draft-impact-body" aria-live="polite"></div></details>
 <h3>Outputs</h3><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
 <a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download locally reviewed draft</a></div>
 <p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>

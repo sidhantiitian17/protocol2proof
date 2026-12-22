@@ -17,10 +17,14 @@ import sqlite3
 from threading import Lock
 
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
 from .draft_occurrences import activity_occurrences, population_basis, provisional_oid
+from . import draft_changes, draft_design
+from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
+from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
 from .library import _read_workbook, _zip_inputs
 from .nomination_compat import diagnostic_activity_report
@@ -32,6 +36,7 @@ PENDING = "PENDING"
 TABLES = {
     "eCRF_Specification": {"Forms": "forms", "Fields": "fields", "Codelists": "codelists"},
     "CDASH_Metadata": {"Form_Templates": "cdash"},
+    "Data_Transfer_Agreement": DTA_TABLES,
     "Edit_Check_Specification": {"EditChecks": "checks"},
     "Data_Management_Plan": {"DMP_Items": "dmp"},
     "Report_List": {"ReviewReports": "reports"},
@@ -177,7 +182,7 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
             evidence.append({"kind": "Protocol names the form", "text": d["citation"]["text"],
                              "source": d["citation"]["pointer"]})
         if linked:
-            names = list(dict.fromkeys(p["name"] for b in linked for p in b.get("properties", [])))
+            names = list(dict.fromkeys(p["name"] for b in linked for p in b.get("properties", []))) or [b["name"] for b in linked]
             evidence.append({"kind": "Fields the protocol needs", "text": ", ".join(names[:12]) +
                              (f" and {len(names) - 12} more" if len(names) > 12 else ""),
                              "source": f"{len(linked)} biomedical concept(s)"})
@@ -219,6 +224,48 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
     return items, [{"form": u["form"], "text": u["citation"]["text"]} for u in unassigned]
 
 
+def study_items(doc, tables, rules, activity_items):
+    """Decisions about the whole study: vendor transfers, visit checks, trial design, endpoints."""
+    ver, design = _design(doc)
+    concepts = {b["id"]: b for b in ver.get("biomedicalConcepts", [])}
+    plan, seen_at = visits(doc), {i["key"]: set(i["encounters"]) for i in activity_items}
+    study_id = ver["studyIdentifiers"][0]["text"]
+    titles = {(t.get("type") or {}).get("decode"): t.get("text") for t in ver.get("titles", [])}
+    sponsor = next((o.get("label") or o.get("name") for o in ver.get("organizations", [])
+                    if "sponsor" in str((o.get("type") or {}).get("decode")).lower()), None)
+    phase = ((design.get("studyPhase") or {}).get("standardCode") or {}).get("decode")
+    found, notes = transfers(design["activities"], concepts, _ext, seen_at, plan, tables, rules, {
+        "STUDYID": study_id, "protocol version": ver["versionIdentifier"], "study title": titles.get("Official Study Title"),
+        "Sponsor name": sponsor, "phase": phase})
+    checks, cases = draft_design.visit_checks(plan, tables, rules)
+    if checks:
+        found.append({"key": "CHECKS:VISITS", "kind": "checks", "activity": "Visit window checks", "why": "protocol visit windows",
+            "tables": {"study_checks": checks, "cases": cases},
+            "evidence": [{"kind": c["Check ID"], "text": c["Condition / Logic (Plain English)"], "source": c["Source Activity IDs"]} for c in checks] +
+                [{"kind": "Test cases", "text": f"{len(cases)} cases: target, both limits, one day outside each limit, and no date", "source": ""}],
+            "basis": {"visits": checks}})
+    domains, remarks = draft_design.trial_design(ver, design, plan, study_id)
+    found.append({"key": "DESIGN:SDTM", "kind": "design", "activity": "SDTM trial design", "why": "protocol arms, epochs, visits and criteria",
+        "tables": domains, "basis": {"arms": [domains["SDTM_TA"], domains["SDTM_TE"]], "visits": domains["SDTM_TV"],
+                                     "eligibility": [{k: v for k, v in r.items() if k != "TIVERS"} for r in domains["SDTM_TI"]], "summary": domains["SDTM_TS"]},
+        "evidence": [{"kind": k.replace("SDTM_", ""), "text": f"{len(domains[k])} {what}", "source": where} for k, what, where in (
+            ("SDTM_TA", "arm and element steps", "USDM arms, study cells"), ("SDTM_TE", "elements", "USDM elements"),
+            ("SDTM_TV", "visits", "USDM encounters"), ("SDTM_TI", "eligibility criteria", "USDM eligibility criteria"),
+            ("SDTM_TS", "summary parameters", "USDM study design"))] + [{"kind": "Needs attention", "text": t, "source": ""} for t in remarks]})
+    ends = draft_design.endpoints(design, _ext, plan)
+    if ends:
+        found.append({"key": "QUALITY:ENDPOINTS", "kind": "quality", "activity": "Endpoints and critical data", "why": "protocol endpoints",
+            "tables": {}, "endpoints": ends, "basis": {"endpoints": ends},
+            "evidence": [{"kind": f"{e['Endpoint ID']} · {e['Level']}", "text": e["Endpoint"] or "", "source": ", ".join(e["activities"])} for e in ends] +
+                [{"kind": "What approval adds", "text": "Critical-to-quality items for the forms that measure each primary endpoint", "source": ""}]})
+    for i in found:
+        i["basis"]["study_output"] = {k: [{x:y for x,y in r.items() if k!="dta_visits" or x!="VisitNumber"} for r in rows] for k,rows in i.get("tables", {}).items()}
+        parts = {k: digest(canonical(v)) for k, v in i.pop("basis").items()}
+        i.update(tier="STUDY", forms=[], classification=None, match_score=None, score_basis="", alternatives=[], new_name="", domain=None,
+                 encounters=[], bulk_ok=False, parts=parts, dep_hash=digest(canonical(parts)))
+    return found, notes
+
+
 def _without_ids(value):
     """Source identifiers are renumbered between protocol versions; content is what matters."""
     if isinstance(value, dict):
@@ -254,27 +301,35 @@ def new_form_oid(study_key, design_key, key, taken):
     return oid
 
 
-def build(doc, items, tables, *, reviewed, log_only=()):
+def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
     """Outputs in the library's own columns. ``reviewed`` keeps approved mappings only."""
     ver, design = _design(doc)
     concepts = {b["id"]: b for b in ver.get("biomedicalConcepts", [])}
     activities = {a["id"]: a for a in design["activities"]}
-    scopes = {it["source_study"] for it in items}
+    scopes = {it["source_study"] for it in items if not it.get("kind")}
     if len(scopes) > 1:
         raise DraftUnavailable("Mixed study identities in source mappings.")
     identity = [next(iter(scopes), None), design["id"]]
     occurrence_rows = []
     form_rows = {r["FormOID"]: r for r in tables["forms"][1]}
-    plan, chosen, open_items, lineage = visits(doc), {}, [], []
+    plan, chosen, open_items, lineage = visits(doc), {}, list(notes), []
+    study_level = defaultdict(list)
+    ends, by_activity = [], defaultdict(set)
     for it in items:
         state, dec = it["state"], it["decision"]
         if state != "approved":
             open_items.append({"Item": it["key"], "Activity": it["activity"], "Blocks reviewed export": "No" if state == "rejected" else "Yes",
-                "Issue": {"suggested": "Mapping not reviewed", "stale": "Approval no longer valid, review again",
-                          "rejected": "Suggestion rejected, no form assigned"}[state]})
+                "Issue": {"suggested": "Not reviewed", "stale": "Approval no longer valid, review again",
+                          "rejected": "Suggestion rejected"}[state]})
         if state == "rejected" or (reviewed and state != "approved"):
             continue
         approved = state == "approved"
+        if it.get("kind"):
+            mark = {"Review State": "Approved" if approved else "Suggested"}
+            for name, rows in it["tables"].items():
+                study_level[name] += [{**r, **mark} for r in rows]
+            ends += [(e, mark) for e in it.get("endpoints", ())]
+            continue
         for form in (dec["forms"] if approved else it["forms"]):
             new = form == "NEW"
             oid = new_form_oid(*identity, it["key"], {*form_rows, *chosen}) if new else form
@@ -282,6 +337,7 @@ def build(doc, items, tables, *, reviewed, log_only=()):
                 "name": (dec["new_name"] if approved and new else it["new_name"]) if new else form_rows[form]["FormName"],
                 "domain": it["domain"] if new else form_rows[form].get("Primary SDTM Domain")})
             entry["keys"].append(it["key"])
+            by_activity[it["key"]].add(oid)
             entry["states"].add("Approved" if approved else "Suggested")
             if oid not in log_only:
                 for occ in it["occurrences"]:
@@ -355,6 +411,16 @@ def build(doc, items, tables, *, reviewed, log_only=()):
     down = _downstream(tables, library, form_rows, fields, open_items)
     extra = ("Classification", "Review State", "Source Activity IDs")
     head = lambda name, *more: [*tables[name][0], *(m for m in more if m not in tables[name][0])]
+    marks = ("Classification", "Review State", "Source Activity IDs")
+    down["checks"] = study_level["study_checks"] + [{**r, "Classification": "Reused"} for r in down["checks"]]
+    cases, without = draft_design.library_cases(r for r in down["checks"] if r["Classification"] == "Reused")
+    if without:
+        open_items.append({"Item": "TestCases", "Activity": "Library edit checks", "Blocks reviewed export": "No",
+                           "Issue": f"{len(without)} checks need test cases written by a person; their wording does not fix an outcome"})
+    critical = [{**r, **mark} for e, mark in ends for r in draft_design.critical_data([e], by_activity, chosen)]
+    down["dmp"] = [{**r, "ItemID": f"STUDY-CDP-{n:03}"} for n, r in enumerate(critical, 1)] + down["dmp"]
+    endpoint_rows = [{**r, **mark} for e, mark in ends for r in draft_design.endpoint_rows([e], by_activity)]
+    dta = lambda name, *more: (head(name, *more, "Review State"), study_level[name])
     out = {
         "Forms": (head("forms", *extra), forms), "Fields": (head("fields", "Target Resolution", *extra), fields),
         "Codelists": (head("codelists"), [r for r in tables["codelists"][1] if r["CodelistID"] in used] + codelists),
@@ -362,11 +428,19 @@ def build(doc, items, tables, *, reviewed, log_only=()):
         "Occurrences": (["FormOID", "Activity ID", "Timeline ID", "Instance ID", "Encounter ID", "Applicability",
                          "Conditions", "Source scope", "Review State"], occurrence_rows),
         "Form_by_Visit": (["FormOID", "FormName", *(v["FolderOID"] for v in plan), "LOGS", *reversed(extra)], grid),
-        "Form_Templates": (head("cdash", "Applicability"), down["cdash"]), "EditChecks": (head("checks", "Applicability"), down["checks"]),
-        "DMP_Items": (head("dmp", "Selected Because", "Applicability"), down["dmp"]), "ReviewReports": (head("reports", "Applicability"), down["reports"]),
+        "Form_Templates": (head("cdash", "Applicability"), down["cdash"]), "EditChecks": (head("checks", "Applicability", *marks), down["checks"]),
+        "TestCases": ([*draft_design.CASES], study_level["cases"] + cases),
+        "Endpoints": ([*draft_design.ENDPOINTS, "Review State"], endpoint_rows),
+        "DMP_Items": (head("dmp", "Selected Because", "Review State", "Applicability"), down["dmp"]), "ReviewReports": (head("reports", "Applicability"), down["reports"]),
         "SDTM_Datasets": (head("datasets", "Applicability"), down["datasets"]),
         "SDTM_Variables": (head("variables", "Selected Because", "Applicability"), down["variables"]),
-        "SDTM_Codelists": (head("sdtm_codelists", "Applicability"), down["sdtm_codelists"])}
+        "SDTM_Codelists": (head("sdtm_codelists", "Applicability"), down["sdtm_codelists"]),
+        **{k: ([*columns, "Review State"], study_level[k]) for k, columns in draft_design.DESIGN.items()},
+        "DTA_Summary": ([*CARD, "Review State"], study_level["dta_card"]), "DTA_Study": dta("dta_study"),
+        "DTA_Concepts": dta("dta_concepts", "Classification", "Rationale", "Source Activity IDs"),
+        "DTA_Visit_Map": ([*VISIT_MAP, "Review State"], study_level["dta_visits"]),
+        "DTA_Requirements": dta("dta_requirements"), "DTA_Variables": dta("dta_variables"),
+        "DTA_Reconciliation": dta("dta_reconciliation"), "DTA_Conversions": dta("dta_conversions")}
     return out, open_items, lineage
 
 
@@ -556,7 +630,10 @@ def check_decisions(body, items, forms):
         if bulk and (action != "approve" or not item["bulk_ok"] or "forms" in entry):
             raise HTTPException(400, f"{item['key']} needs its own decision.")
         chosen, name, log = [], "", ""
-        if action == "approve":
+        if item.get("kind"):
+            if entry.get("forms"):
+                raise HTTPException(400, f"{item['activity']} does not take forms.")
+        elif action == "approve":
             chosen = entry.get("forms", item["forms"])
             if not isinstance(chosen, list) or not chosen or not all(isinstance(f, str) for f in chosen):
                 raise HTTPException(400, f"Choose at least one form for {item['key']}.")
@@ -606,6 +683,8 @@ class DraftDesk:
         rules, forms, tables, recipe, routes = self._bound()
         if (study, version) not in self._cache:
             items, unassigned = suggest(doc, forms, tables, recipe, routes, study=study, version=version)
+            extra, notes = study_items(doc, tables, rules, items)
+            items = items + extra
             # An override may select ANY catalogue OID, and report/rule/terminology
             # dependencies are not guaranteed to appear on a proposed form. Bind the
             # complete declared input snapshot; conservative extra review is preferable
@@ -617,7 +696,7 @@ class DraftDesk:
             for item in items:
                 item["parts"] = {**item["parts"], **pins}
                 item["dep_hash"] = digest(canonical(item["parts"]))
-            self._cache[study, version] = items, unassigned
+            self._cache[study, version] = items, unassigned, notes
         return (doc, *self._cache[study, version])
 
     def selected_pin(self, choices):
@@ -632,7 +711,7 @@ class DraftDesk:
            _downstream(tables,ids,form_rows,fields)]))
 
     def view(self, study, version, *, reviewed=False):
-        doc, items, unassigned = self.items(study, version)
+        doc, items, unassigned, notes = self.items(study, version)
         rules, _, tables, recipe, _ = self._bound()
         history = self.store.history(study)
         # A decision is local to its exact version. Unreviewed amendments are
@@ -648,8 +727,17 @@ class DraftDesk:
             if current and hv and hv<current:
                 prev=prior.get(h["key"])
                 if prev is None or (hv,h["id"])>(number(prev["version"]),prev["id"]):prior[h["key"]]=h
-        rows = with_state(items, history)
         latest={h["key"]:h for h in history}
+        scoped = []
+        for item in items:
+            if item.get("kind") == "quality":
+                links = sorted({key for end in item.get("endpoints", []) for key in end["activities"]})
+                decisions = [[key,latest[key]["id"],latest[key]["action"],latest[key]["forms"],
+                              self.selected_pin(latest[key]["forms"])] for key in links if key in latest]
+                parts = {**item["parts"], "endpoint_mapping_choices":digest(canonical(decisions))}
+                item = {**item, "parts":parts, "dep_hash":digest(canonical(parts))}
+            scoped.append(item)
+        rows = with_state(scoped, history)
         open_catalogue_pin=digest(canonical(tables))
         for row in rows:
             ancestor=prior.get(row["key"])
@@ -667,16 +755,70 @@ class DraftDesk:
             seq=prev["id"] if prev else 0
             row.update(_basis=row["dep_hash"],_seq=seq)
             row["dep_hash"]=digest(canonical([row["_basis"],seq,open_catalogue_pin]))
-        out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"])
+        out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"], notes=notes)
         return dict(items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
                     preview_rows=rules["preview_rows"])
 
 
+    def changes(self, study, version, since):
+        """Protocol differences, draft output differences and items to look at again. Decisions play no part."""
+        rules, _, tables, recipe, _ = self._bound()
+        found = {}
+        for v in (since, version):
+            doc, items, _, notes = self.items(study, v)
+            ver, design = _design(doc)
+            out, _, _ = build(doc, with_state(items, []), tables, reviewed=False, log_only=recipe["log_only"], notes=notes)
+            found[v] = draft_changes.facts(ver, design, _ext, visits(doc)), items, out
+        (old, was, before), (new, now, after) = found[since], found[version]
+        outputs = draft_changes.output_changes(before, after, rules["teams"])
+        return {"since": since, "protocol": draft_changes.compare(old, new), "outputs": outputs,
+                "unchanged_outputs": [k for k in after if k not in {o["output"] for o in outputs}],
+                "review_again": draft_changes.review_again(was, now)}
+
+    def impact(self, study, version, kind=None, id_=None):
+        v = self.view(study, version)
+        rules, forms, tables, _, _ = self._bound()
+        live = [i for i in v["items"] if i["state"] != "rejected"]
+        if kind is None:
+            return {"subjects": draft_changes.subjects(live, v["tables"]["Visits"][1])}
+        form_rows = {r["FormOID"]: r for r in tables["forms"][1]}
+
+        def library_rows(chosen):
+            down = _downstream(tables, set(chosen) & set(form_rows), form_rows, v["tables"]["Fields"][1])
+            down["dmp"] = [r for r in down["dmp"] if r["Selected Because"] != "applies to all forms"]
+            return {name: down[key] for name, key in DOWNSTREAM.items()}
+        return {"outputs": draft_changes.dependants(kind, id_, live, v["tables"], v["lineage"], rules["teams"], library_rows)}
+
+
 LOCAL_AUTHORITY = {"review_authority": "local_rehearsal", "authenticated_reviewer": False, "clinical_signoff": False}
 
+DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "dmp", "ReviewReports": "reports", "SDTM_Variables": "variables"}
 
-def attach(app, catalog, read_json, store=None):
+
+def attach(app, catalog, read_json, read_body, store=None):
     desk = DraftDesk(catalog, store)
+
+    @app.post("/api/study-draft/protocol")
+    async def open_file(request: Request):
+        raw = await read_body(request, MAX_BYTES, "The protocol file")
+        try:
+            return await run_in_threadpool(open_protocol, catalog, raw, lambda staged,s,v: DraftDesk(staged, MappingStore()).view(s,v))
+        except IntakeRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/study-draft/changes")
+    def study_changes(study: str, version: str, since: str):
+        try:
+            return desk.changes(study, version, since)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/study-draft/impact")
+    def study_impact(study: str, version: str, kind: str | None = None, id: str | None = None):
+        try:
+            return desk.impact(study, version, kind, id)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/study-draft")
     def study_draft(study: str, version: str):
@@ -685,7 +827,7 @@ def attach(app, catalog, read_json, store=None):
         except DraftUnavailable as exc:
             return {"available": False, "reason": str(exc)}
         limit = v["preview_rows"]
-        return {"available": True, **LOCAL_AUTHORITY, "items": v["items"], "open": v["open"],
+        return {"available": True, **LOCAL_AUTHORITY, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"],
                 "unassigned": v["unassigned"],
                 "forms": [{"oid": o, "name": f["name"]} for o, f in desk._bound()[1].items()],
                 "tables": {k: {"columns": c, "rows": [[r.get(x) for x in c] for r in rows[:limit]], "total": len(rows)}

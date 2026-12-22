@@ -5,6 +5,7 @@ from inspect import signature
 import re
 from functools import lru_cache, partial
 from pathlib import Path
+from threading import Lock
 from zipfile import ZipFile
 from dataclasses import dataclass
 from typing import Callable
@@ -166,6 +167,7 @@ class StudyCatalog:
         self._kit = Path(kit) if kit else None
         self._library_reader, self._reconcile = library_reader, reconciler
         self._members = {}
+        self.uploads, self.upload_lock = {}, Lock()       # opened this session, never written to disk
         self._private_library = None
         self._crosswalk_inputs = dict(crosswalk_inputs or {})
         from copy import deepcopy
@@ -207,13 +209,23 @@ class StudyCatalog:
         if self._kit and self._identity!=self._signature():
             raise ValueError("The local kit changed. Restart to select a fresh snapshot.")
 
+    def register(self,study,version,payload,digest):
+        self.uploads[study,version]=(payload,digest)
+        self._members={**self._members,(study,version):(None,None)}
+
+    def unregister(self,study,version):
+        self.uploads.pop((study,version),None)
+        self._members={k:v for k,v in self._members.items() if k!=(study,version)}
+        for cache in (self._occurrence_graph,self._inputs,self._compiled,self._crosswalk_cache): cache.cache_clear()
+
     def list(self):
+        supplied={s for s,v in self._members if (s,v) not in self.uploads}
         studies={"lantern":["1","2"],"orbit":["1"],"lantern-workbook":["1"]}
         for study,version in self._members:
             studies.setdefault(study,[]).append(version)
         return {"default_study":"lantern","studies":[
             {"id":s, "label":{"lantern":"Lantern","orbit":"Orbit","lantern-workbook":"Lantern · Eight-family tutorial"}.get(s,s),
-             "source":"synthetic" if s in {"lantern","orbit","lantern-workbook"} else "private_participant_kit",
+             "source":"synthetic" if s in {"lantern","orbit","lantern-workbook"} else "private_participant_kit" if s in supplied else "opened_this_session",
              "versions":sorted(versions,key=_version_sort)}
             for s,versions in studies.items()]}
 
@@ -225,6 +237,12 @@ class StudyCatalog:
         if study=="orbit" and version=="1":
             return demo.other_protocol(),demo.library(),None,None
         names=self._members[study,version]
+        if (study,version) in self.uploads:
+            payload,raw_sha=self.uploads[study,version]
+            if self._private_library is None:
+                self._private_library=self._library_reader(self._kit)
+            self._unchanged()
+            return payload,self._private_library,None,raw_sha
         with ZipFile(self._kit) as archive:
             def read(name):
                 if not name: return None

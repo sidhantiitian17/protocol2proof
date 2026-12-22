@@ -1,19 +1,123 @@
 {
   "schema": "study-draft-rules/1",
-  "collection_form": {"domain": "LB", "name": "\\b(?:sample|specimen) collection\\b"},
+  "collection_form": {
+    "domain": "LB",
+    "name": "\\b(?:sample|specimen) collection\\b"
+  },
   "roles": {
-    "exposure": {"domain": "EX", "name": "^study (?:treatment|drug|intervention) administration$"},
-    "accountability": {"domain": "DA", "name": "\\baccountability\\b"},
-    "dose_modification": {"domain": "EX", "name": "\\bdose modification\\b"},
-    "cycle": {"domain": "EX", "name": "\\btreatment cycle\\b"},
-    "dosimetry": {"domain": "EX", "name": "\\bradio\\w* administration\\b"},
-    "adherence": {"domain": "DA", "name": "\\b(?:compliance|adherence)\\b"},
-    "conmed": {"domain": "CM", "name": "^concomitant medications?$"}
+    "exposure": {
+      "domain": "EX",
+      "name": "^study (?:treatment|drug|intervention) administration$"
+    },
+    "accountability": {
+      "domain": "DA",
+      "name": "\\baccountability\\b"
+    },
+    "dose_modification": {
+      "domain": "EX",
+      "name": "\\bdose modification\\b"
+    },
+    "cycle": {
+      "domain": "EX",
+      "name": "\\btreatment cycle\\b"
+    },
+    "dosimetry": {
+      "domain": "EX",
+      "name": "\\bradio\\w* administration\\b"
+    },
+    "adherence": {
+      "domain": "DA",
+      "name": "\\b(?:compliance|adherence)\\b"
+    },
+    "conmed": {
+      "domain": "CM",
+      "name": "^concomitant medications?$"
+    }
   },
   "log_only": [
-    {"domain": "AE", "name": "^adverse events?$"},
-    {"domain": "CM", "name": "^concomitant medications?$"}
+    {
+      "domain": "AE",
+      "name": "^adverse events?$"
+    },
+    {
+      "domain": "CM",
+      "name": "^concomitant medications?$"
+    }
   ],
-  "background_sections": ["6.9"],
-  "preview_rows": 200
+  "background_sections": [
+    "6.9"
+  ],
+  "preview_rows": 200,
+  "visit_date": {
+    "domain": "SV",
+    "form": "^subject visits?$",
+    "question": "^what is the date of visit"
+  },
+  "external_source": "external|vendor|\\bcentral|\\bIRT\\b",
+  "transfers": [
+    {
+      "template": "^pharmacokinetic",
+      "source": "laborator",
+      "activity": "pharmacokinetic|\\bPK\\b"
+    },
+    {
+      "template": "randomi[sz]ation",
+      "source": "\\bIRT\\b"
+    },
+    {
+      "template": "central ECG",
+      "source": "over-read|central (?:ECG )?read",
+      "activity": "\\bECG\\b"
+    },
+    {
+      "template": "adjudication",
+      "source": "events committee|adjudication"
+    },
+    {
+      "template": "device",
+      "source": "\\bCGM\\b|(?:device|sensor|wearable) vendor"
+    },
+    {
+      "template": "imaging",
+      "source": "imaging reader|\\bBICR\\b|echocardiography laborator|dosimetry core"
+    },
+    {
+      "template": "biomarker",
+      "source": "(?:genotyping|immunology|shedding|biomarker) laborator"
+    },
+    {
+      "template": "^central laborator",
+      "source": "(?:central|reference) laborator"
+    }
+  ],
+  "teams": {
+    "Forms": "EDC build",
+    "Fields": "EDC build",
+    "Codelists": "EDC build",
+    "Visits": "Clinical data management",
+    "Form_by_Visit": "Clinical data management",
+    "Occurrences": "Clinical data management",
+    "Form_Templates": "EDC build",
+    "EditChecks": "Clinical data management",
+    "TestCases": "Clinical data management",
+    "Endpoints": "Clinical and statistics",
+    "DMP_Items": "Clinical data management",
+    "ReviewReports": "Central monitoring",
+    "SDTM_Datasets": "Statistics and programming",
+    "SDTM_Variables": "Statistics and programming",
+    "SDTM_Codelists": "Statistics and programming",
+    "SDTM_TA": "Statistics and programming",
+    "SDTM_TE": "Statistics and programming",
+    "SDTM_TV": "Statistics and programming",
+    "SDTM_TI": "Statistics and programming",
+    "SDTM_TS": "Statistics and programming",
+    "DTA_Summary": "Data management and vendor",
+    "DTA_Study": "Data management and vendor",
+    "DTA_Concepts": "Data management and vendor",
+    "DTA_Visit_Map": "Data management and vendor",
+    "DTA_Requirements": "Data management and vendor",
+    "DTA_Variables": "Data management and vendor",
+    "DTA_Reconciliation": "Data management and vendor",
+    "DTA_Conversions": "Data management and vendor"
+  }
 }

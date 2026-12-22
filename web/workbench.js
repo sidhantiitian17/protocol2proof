@@ -26,15 +26,15 @@ export async function startWorkbench(onLoad){
  loadStudy=onLoad;wire();
  await discover();
 }
-export async function discover(){
+export async function discover(pick){
  note('notice','Loading registered local studies…');
  try{const result=await response('/api/studies');studies=studyChoices(result);if(!studies.length)throw Error('No versioned studies registered.');
- opts('study-picker',studies.map(x=>[x.id,x.label??x.id]),result.default_study);
- chooseStudy();
+ opts('study-picker',studies.map(x=>[x.id,x.label??x.id]),pick?.study??result.default_study);
+ chooseStudy(pick?.version);
  }catch(e){scope=null;note('notice','Study catalogue unavailable: '+e.message);$('retry').hidden=false;$('export').hidden=true;}
 }
-function chooseStudy(){
- const current=$('study-picker').value;versions(current,'version');const alternatives=studies.filter(s=>s.id!==current);opts('other-study',alternatives.map(s=>[s.id,s.label??s.id]));versions($('other-study').value,'other-version');
+function chooseStudy(version){
+ const current=$('study-picker').value;versions(current,'version');if(typeof version==='string')$('version').value=version;const alternatives=studies.filter(s=>s.id!==current);opts('other-study',alternatives.map(s=>[s.id,s.label??s.id]));versions($('other-study').value,'other-version');
  const source=studies.find(s=>s.id===current)?.source;note('study-source',source?'Source: '+String(source):'Source not labeled');switchVersion();
 }
 function switchVersion(){

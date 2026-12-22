@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js"}
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
@@ -108,16 +108,20 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def question(q:Annotated[str,Query(max_length=250)],study:str="lantern",version:str="1"):
         return catalog.question(study,version,q)
 
-    async def local_json(request):
+    async def local_body(request,limit=16384,what="Decision"):
         origin=request.headers.get("origin")
         if origin and (urlsplit(origin).netloc != request.headers.get("host") or urlsplit(origin).scheme != request.url.scheme):
             raise HTTPException(403,"Cross-origin decision not allowed.")
         if request.headers.get("content-type","").split(";")[0]!="application/json":
-            raise HTTPException(415,"Expected a JSON decision.")
+            raise HTTPException(415,"Expected JSON.")
         data=bytearray()
         async for chunk in request.stream():
-            if len(data)+len(chunk)>16384: raise HTTPException(413,"Decision exceeds size limit.")
+            if len(data)+len(chunk)>limit: raise HTTPException(413,f"{what} exceeds size limit.")
             data.extend(chunk)
+        return bytes(data)
+
+    async def local_json(request):
+        data=await local_body(request)
         try: return json.loads(data)
         except (ValueError,RecursionError): raise HTTPException(400,"Invalid JSON.")
 
@@ -289,7 +293,7 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     from .local_engineering import attach_local_engineering
     attach_local_engineering(app, catalog, workflow)
     from .study_drafts import attach as attach_study_drafts
-    attach_study_drafts(app, catalog, local_json)
+    attach_study_drafts(app, catalog, local_json, local_body)
     from .delivery_download import router as sponsor_demo_router
     app.include_router(sponsor_demo_router())
 
