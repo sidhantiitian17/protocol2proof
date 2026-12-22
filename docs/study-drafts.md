@@ -11,7 +11,9 @@ The first section of the local workbench turns a participant kit into a filled d
 | Draft | Suggested and approved mappings, labelled in **Review State** |
 | Reviewed | Approved mappings only. Refused while any mapping is open or stale, or a New form's log setting is undecided |
 
-**New forms** take their fields from the protocol concept. CDASH and SDTM variables are marked `PENDING`; they are never guessed. The `N…` form name is provisional.
+**New forms** take their fields, codelists and units from the protocol concept. CDASH and SDTM variables stay `PENDING` until a person supplies them. A proposal is shown beside each open cell (see below). The `N…` form name is provisional; the deliverable files use a short code instead.
+
+**Reused with modification.** When the protocol concept has a field or a choice that the library form lacks, the item says so and is suggested as *Reused with modification*. It needs its own decision. A reviewer can also describe a study-specific change to any reused form, with a reason. The change is recorded on the form and in the decision history.
 
 **Amendments.** A local decision is for one study and one exact version. The newest decision for that key wins; changing versions never restores or transfers it. For numerically ordered versions, the queue distinguishes relevant input changes from rows eligible for reconfirmation. Both need a new decision. Reopening an older version does not import a newer decision. Even within a version, changes to the selected alternative form, field, linked terminology or report can invalidate a decision; stale browser tabs must reload before writing. The comparison is evidence for local review, not proof of clinical applicability.
 
@@ -46,23 +48,51 @@ Both describe the draft, including suggestions nobody has approved. Team names a
 
 Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The table refuses updates and deletes. Reviewer names are typed, not authenticated. An administrator name entered here conveys no authority. JSON decisions and exported workbooks identify this as a local rehearsal. Use a separately configured authenticated shared workspace for actor-attributed review; decisions and workbooks from this screen cannot be imported as shared approvals.
 
+## Download every deliverable
+**Download all deliverables** gives one ZIP with a workbook for each deliverable, in the columns of the matching library or sample file. The [solution guide](SOLUTION.md) lists them. Visit folders get readable names such as `WK8`, and new forms get short provisional codes; the lineage file lists the full IDs. The draft can be downloaded at any time. The reviewed version needs every item decided.
+
 ## Limits
+- **Independent expert review has not been done.** See [Limitations](LIMITATIONS.md).
 - A change list shows where to look. It does not judge clinical importance.
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
-- "Reused with modification" is not suggested automatically.
+- *Reused with modification* is suggested only for a missing field or choice. A difference in meaning needs a reviewer.
 - DMP and report rows are review candidates. All source-declared required domains and cross-forms must be represented; an eligible filter is not proof a study needs a rule. A missing, duplicate or undeclared field target stays pending and is named in Open_Items. Such an issue does not block downloading an explicitly local mapping rehearsal, and no dataset or SUPP variable is invented.
-- Transfer, trial-design, executable visit-window examples and endpoint critical-data outputs are local drafts, not validated sponsor deliverables. Independent clinical review, vendor agreement, regulator conformance, study-specific KRI/QTL limits and validated rule execution remain outstanding. No provider or external API receives an uploaded protocol.
+- Transfer, trial-design, executable visit-window examples and endpoint critical-data outputs are local drafts, not validated sponsor deliverables. Independent clinical review, vendor agreement, regulator conformance, study-specific KRI/QTL limits and validated rule execution remain outstanding. No external provider receives an uploaded protocol.
 
 ## Review values, checks, and source search
 The local desk accepts manual vendor values, new fields, and test-case specifications. A saved entry belongs to its exact version and source obligation. It is not approval of a clinical mapping. To include entries in the **locally reviewed** workbook, review the current value snapshot with a name and reason, separately from approving its underlying forms, design or transfer. A later edit invalidates that snapshot. Reviewer names are self-declared; neither reviewed workbook nor supplied figures are sponsor or expert signoff.
 
+### Proposals for new forms
+The guide asks that new content follow CDASH and SDTM. The tool proposes; a data standards expert decides.
+
+| Proposed | From |
+|---|---|
+| CDASH and SDTM variable | The question's wording and type, and the domain the protocol declares. A result question goes to `--ORRES`. A question with no standard variable is proposed as a supplemental qualifier |
+| Test code | A short sponsor code from the form name |
+| Edit checks | Required answers, no future dates, and limits printed in the question. Each has test cases. No clinical limit is added |
+| SDTM metadata | One row for each variable, and one value-level row for each test |
+| Library candidate | **Yes** when another open study needs something similar, **Consider** for a scale or test, otherwise **No** |
+
+**Fill in proposals** copies them into the empty cells of one form. Nothing is saved until you check them and press Save. A standards expert who works in Excel can read them in the `New_Form_Proposals` sheet of the CDASH deliverable. The draft deliverable files show proposals in the eCRF and mark each one. Reviewed files hold only values that a person entered and that passed the value review. A CDASH name also needs a verified SDTM pair and a standard ending; a local code stays in the audit sheet.
+
 Automatic checks are project-authored consistency checks. Their test cases specify intended examples; they are not executed in an EDC. The reviewed trial-design Dataset-JSON export requires current version-specific design approval. An explicitly requested draft export is a candidate, not a validated submission. The optional CORE wrapper accounts for passed, failed and incomplete outcomes; simulated reports verify the wrapper only. Actual engine conformance has not been independently established here.
 
-**Ask about this study** searches local evidence, including uncertainty and conditional visits. Results are source excerpts, not generated medical interpretations. No provider is contacted, no API key is needed and environment variables cannot enable transmission. Hosted-model support is intentionally unavailable pending separate study/destination authorization.
+**Ask about this study** searches local evidence, including uncertainty and conditional visits. Results are source excerpts, not generated medical interpretations.
+
+### Optional: a language model on this device
+Without this setting there is only search. With it, a model that you run yourself writes a short answer above the excerpts.
+
+```sh
+P2P_LOCAL_KIT=/absolute/path/KIT.zip P2P_LOCAL_MODEL_URL=http://127.0.0.1:11434/v1 P2P_LOCAL_MODEL=MODEL_NAME python -m uvicorn protocol2proof.api:app
+```
+
+Any server with an OpenAI-style chat endpoint works. Only `localhost`, `127.0.0.1` and `::1` are accepted; any other address is ignored with a message. Proxy settings are not used and no key is sent. Hosted models are not supported. A sentence is removed when it names no source, answers only yes or no, or has a number, visit or measurement that its source lacks. The excerpts always stay visible. A model never makes a mapping, fills a value or approves an item.
 
 ## Explore planning scenarios and source links (local desk)
 Under **Explore a planning scenario**, choose one change to the selected source protocol. A preview recompiles the before/after drafts with **zero saved mappings, approvals or supplied values**. The response shows row-count changes and a preview hash bound to the source, rule and library inputs and the reported impact. It is not a registered study version, workbook, decision token, or editable patient record. Refreshing or restarting cannot promote it. The tool refuses ambiguous schedule occurrences, event visits, shared timing dependencies and endpoint moves without the necessary measures already present at the new visit. A new enrollment total is a planning input, not power or safety validation.
+
+**From the protocol to each output, and back** shows one element with everything it comes from and everything that follows from it. Choose an endpoint to see its forms, checks, reports and SDTM variables, or a variable to see its protocol source. The lineage file has one record for each artifact: source, section, library origin and change since the earlier version.
 
 **Trace an activity** follows explicit source IDs in the chosen version and scope. Form membership alone does not prove an activity collected each field. A matching metadata row is not sponsor validation. The workbook includes bounded `Lineage_Records` and `Lineage_Coverage`; inspect truncation, unresolved sources and the individually listed artifact families with no traced origin. Coverage counts are not global per-row completeness. No blanket “whole-study” source or visit row-position pairing is used.
 

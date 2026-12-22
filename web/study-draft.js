@@ -3,6 +3,7 @@ import {refreshDependants,setImpactScope} from './draft-impact.js';
 import {refreshValues,setValueScope} from './draft-values.js';
 import {setPreviewScope} from './draft-preview.js';
 import {setAskScope} from './draft-ask.js';
+import {setMapScope} from './draft-map.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Locally approved',rejected:'Rejected',stale:'Review again'};
@@ -25,7 +26,7 @@ const say=text=>{$('status').textContent=text};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;document.dispatchEvent(new CustomEvent('studio:queue',{detail:null}));setImpactScope(next);setValueScope(next,refresh);setAskScope(next);setPreviewScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;document.dispatchEvent(new CustomEvent('studio:queue',{detail:null}));setImpactScope(next);setValueScope(next,refresh);setAskScope(next);setPreviewScope(next);setMapScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
@@ -70,20 +71,21 @@ function detail(){
  if(!i.kind)add('Visits',i.encounters.join(', ')||'No scheduled visit');if(i.alternatives.length)add('Also considered',i.alternatives.map(formName).join(', '));box.append(dl);
  const chips=make('div',null,{class:'draft-chips'}),extra=make('div'),pick=make('select'),name=make('input',null,{maxlength:80}),log=make('select'),why=make('textarea',null,{rows:2,maxlength:2000});
  name.value=i.decision?.new_name||i.new_name;log.append(...[['','Choose'],['no','One entry per visit'],['yes','Log form with repeating entries'],['pending','Leave pending']].map(([v,t])=>make('option',t,{value:v})));log.value=i.decision?.new_log||'';
+ const change=make('textarea',null,{rows:2,maxlength:500});change.value=(i.state==='approved'?i.decision?.modification:i.modification)||'';
  pick.append(make('option','Add a form',{value:''}),make('option','New study form',{value:'NEW'}),...data.forms.map(f=>make('option',formName(f.oid),{value:f.oid})));
- const draw=()=>{chips.replaceChildren(...forms.map(f=>{const b=make('button',formName(f)+' ×',{type:'button',class:'secondary','aria-label':'Remove '+formName(f)});b.addEventListener('click',()=>{forms=forms.filter(x=>x!==f);draw()});return b}));if(!forms.length)chips.append(make('span','No form chosen'));extra.replaceChildren(...(forms.includes('NEW')?[field('New form name',name),field('How is the new form filled in?',log)]:[]))};
+ const draw=()=>{chips.replaceChildren(...forms.map(f=>{const b=make('button',formName(f)+' ×',{type:'button',class:'secondary','aria-label':'Remove '+formName(f)});b.addEventListener('click',()=>{forms=forms.filter(x=>x!==f);draw()});return b}));if(!forms.length)chips.append(make('span','No form chosen'));extra.replaceChildren(...(forms.includes('NEW')?[field('New form name',name),field('How is the new form filled in?',log)]:[]),...(forms.some(f=>f!=='NEW')?[field('Study-specific change to the library form (leave blank to use it as it is)',change)]:[]))};
  pick.addEventListener('change',()=>{if(pick.value&&!forms.includes(pick.value))forms.push(pick.value);pick.value='';draw()});draw();
- const act=(text,action,cls)=>{const b=make('button',text,{type:'button',class:cls});b.addEventListener('click',async()=>{b.disabled=true;const e={key:i.key,action,dep_hash:i.dep_hash};if(action==='approve'&&!i.kind){e.forms=forms;if(forms.includes('NEW')){e.new_name=name.value;e.new_log=log.value}}
+ const act=(text,action,cls)=>{const b=make('button',text,{type:'button',class:cls});b.addEventListener('click',async()=>{b.disabled=true;const e={key:i.key,action,dep_hash:i.dep_hash};if(action==='approve'&&!i.kind){e.forms=forms;if(forms.includes('NEW')){e.new_name=name.value;e.new_log=log.value}if(forms.some(f=>f!=='NEW'))e.modification=change.value.replace(/\s+/g,' ').trim()}
   const next=visible().filter(needsReview),at=next.findIndex(x=>x.key===i.key);if(await send([e],why.value)){if(at>=0)current=next[at+1]?.key??null;if(await refresh())say((action==='approve'?'Approved. ':'Rejected. ')+'Outputs updated.')}else b.disabled=false});return b};
  const actions=make('div',null,{class:'draft-actions'});actions.append(act(i.kind?'Approve':'Approve form','approve','primary'),act(i.kind?'Reject':'Reject suggestion','reject','secondary'));
  if(!i.kind)box.append(make('h4','Form'),chips,field('Add a form',pick),extra);
  box.append(field('Reason (needed if you change or reject the suggestion)',why),actions);
 }
-const TITLES={Forms:'eCRF forms',Fields:'eCRF fields',Codelists:'eCRF codelists',Visits:'Collation: visits',Form_by_Visit:'Collation: forms by visit',Form_Templates:'CDASH',EditChecks:'Edit checks',DMP_Items:'Data Management Plan',ReviewReports:'Review reports',SDTM_Datasets:'SDTM datasets',SDTM_Variables:'SDTM variables',SDTM_Codelists:'SDTM codelists',TestCases:'Edit check test cases',Endpoints:'Endpoints',SDTM_TA:'SDTM trial arms',SDTM_TE:'SDTM trial elements',SDTM_TV:'SDTM trial visits',SDTM_TI:'SDTM eligibility criteria',SDTM_TS:'SDTM trial summary',DTA_Summary:'Vendor transfers: summary',DTA_Study:'Vendor transfers: study details',DTA_Concepts:'Vendor transfers: tests',DTA_Visit_Map:'Vendor transfers: visits',DTA_Requirements:'Vendor transfers: file rules',DTA_Variables:'Vendor transfers: variables',DTA_Reconciliation:'Vendor transfers: checks against EDC',DTA_Conversions:'Vendor transfers: unit conversions'};
+const TITLES={Forms:'eCRF forms',Fields:'eCRF fields',Codelists:'eCRF codelists',Visits:'Collation: visits',Form_by_Visit:'Collation: forms by visit',Form_Templates:'CDASH',EditChecks:'Edit checks',DMP_Items:'Data Management Plan',ReviewReports:'Review reports',SDTM_Datasets:'SDTM datasets',SDTM_Variables:'SDTM variables',SDTM_Codelists:'SDTM codelists',TestCases:'Edit check test cases',Endpoints:'Endpoints',New_Forms:'New forms: rationale',New_Form_Proposals:'New forms: proposed variables',New_SDTM_Metadata:'New forms: SDTM metadata',SDTM_TA:'SDTM trial arms',SDTM_TE:'SDTM trial elements',SDTM_TV:'SDTM trial visits',SDTM_TI:'SDTM eligibility criteria',SDTM_TS:'SDTM trial summary',DTA_Summary:'Vendor transfers: summary',DTA_Study:'Vendor transfers: study details',DTA_Concepts:'Vendor transfers: tests',DTA_Visit_Map:'Vendor transfers: visits',DTA_Requirements:'Vendor transfers: file rules',DTA_Variables:'Vendor transfers: variables',DTA_Reconciliation:'Vendor transfers: checks against EDC',DTA_Conversions:'Vendor transfers: unit conversions'};
 function tables(){
  const s=$('table'),keep=s.value||'Form_by_Visit';s.replaceChildren(...Object.entries(data.tables).map(([k,t])=>make('option',`${TITLES[k]??k} (${t.total})`,{value:k})));s.value=keep;grid();
  $('download').href=url('/api/study-draft.xlsx',{scope:'draft'});const blocking=data.open.filter(o=>o['Blocks reviewed export']==='Yes');$('reviewed').href=url('/api/study-draft.xlsx',{scope:'reviewed'});$('reviewed').hidden=blocking.length>0;
- $('design-file').href=url('/api/study-draft/trial-design.zip');quality();$('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
+ for(const id of ['package','package-top'])$(id)?.setAttribute('href',url('/api/study-draft/package.zip',{scope:'draft'}));$('package-reviewed').href=url('/api/study-draft/package.zip',{scope:'reviewed'});$('package-reviewed').hidden=blocking.length>0;$('design-file').href=url('/api/study-draft/trial-design.zip');quality();$('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
  $('open').replaceChildren(...data.open.map(o=>make('li',`${o.Activity}: ${o.Issue}`)),...data.unassigned.map(u=>make('li',`${formName(u.form)} is mentioned in the protocol but no activity uses it: “${u.text}”`)));
 }
 export const qualityCount=rows=>['Fix','Look at','Pass','Nothing to check'].map(r=>[r,rows.filter(q=>q.Result===r).length]);

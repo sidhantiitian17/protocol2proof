@@ -1,0 +1,47 @@
+# Limitations
+
+## Independent expert review has not been done
+
+**No qualified clinical, data management or data standards expert has reviewed any output of this prototype.** This is its main limitation. Everything it makes is a draft.
+
+| Not yet reviewed | Who needs to review it | What that means now |
+|---|---|---|
+| Form suggested for each protocol activity | Clinical data manager, clinical or medical expert | A suggestion can be plausible and still be wrong for the study |
+| Proposed CDASH variables, SDTM variables and test codes for new forms | CDISC data standards expert | They come from wording rules. They are proposals, not mappings |
+| Edit checks and test cases for new forms | Clinical data manager, test designer | They cover required answers, future dates and limits printed in a question. No clinical limit is added |
+| Critical data, KRI, QTL and medical alert items | Central monitor, statistician, medical expert | Library items are candidates. Study limits, roles and frequencies stay open |
+| Vendor transfers | Vendor, data manager | Vendor name, visit codes and unregistered test codes stay open |
+| SDTM trial design | Statistician, SDTM programmer | Wording is taken from the protocol and not confirmed against controlled terminology |
+| Reading of a Word or PDF protocol | Study team | A preview only. A person must confirm the study, version and source before it opens |
+
+A "locally reviewed" file means that someone typed a name and approved the items on this device. The name is not checked. It is not an electronic signature, clinical approval or sponsor approval.
+
+**Not for clinical or regulatory use.** Human reviewers stay accountable for every decision.
+
+## Accuracy
+
+- The form-by-visit score is **283 of 295 cells, with none extra**, on the two supplied sample lists. Those samples were used while building the tool, so this is development data. It does not show how the tool performs on a new study.
+- The 12 missed cells are log settings of new forms. The protocol does not say whether a new form is a log, so the tool asks a person.
+- No independent score exists yet. It needs a list made by an expert who has not seen the draft. The [exact Collation inputs](exact-collation-input.md) describe how to score one.
+- The match score shows how much of a protocol concept a library form covers. It is not a probability of being right.
+
+## Standards
+
+- CDISC conformance has not been established. The rule engine can be run on the trial design files, but no accepted conformance result is claimed.
+- Proposed test codes are sponsor-defined placeholders. An expert should look for a CDISC Controlled Terminology code first.
+- A question with no standard variable is proposed as a supplemental qualifier. A person must design it.
+
+## Input
+
+- The USDM JSON file is the working input. Word and PDF support is limited: a document that also has its JSON is compared with it, and a document alone is usually an inventory that opens no study. [The run guide](RUN.md) gives the measured results.
+- Scanned PDFs, free text and other layouts are not interpreted.
+
+## Use of AI
+
+- Matching, proposals and search are rules and statistics that give the same result each time. They run without a language model.
+- A language model is optional, off by default and accepted only at an address on this device. It writes short answers from study records. A sentence is removed when it has no source, or has a number, visit or measurement that its source lacks. This catches many errors, not all. A model never makes a mapping, fills a value or approves anything.
+
+## Security and scale
+
+- The Studio is for one person on one device. Its reviewer names are typed, not authenticated. The separate shared service is a small synthetic demonstration.
+- It is not a validated system and has not been tested with real trial data. Do not load any.

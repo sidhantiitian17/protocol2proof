@@ -4,6 +4,8 @@ const $=id=>document.getElementById('draft-'+id);
 export const isOpen=v=>v.state!=='filled';
 /* Only what changed is sent, so an untouched answer keeps its original name and date. */
 export const changedValues=(items,read)=>items.map(i=>({i,value:read(i.key).trim()})).filter(({i,value})=>value!==i.value||(i.state==='confirm'&&value)).map(({i,value})=>({key:i.key,basis:i.basis,value}));
+/* Open cells that have a proposal. A proposal is a suggestion until a person saves it. */
+export const proposed=items=>items.filter(v=>v.proposal&&!v.value);
 export function parseFields(text,types){
  return text.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const [q,kind='text',choices='']=l.split('|').map(x=>x.trim());return [q,types.find(t=>t===kind.toLowerCase())??kind,choices.split(';').map(x=>x.trim()).filter(Boolean)]});
 }
@@ -33,7 +35,7 @@ function draw(){
  const form=$('values-form'),[kind,...rest]=$('group').value.split('|'),id=rest.join('|');form.replaceChildren();if(!data||!$('group').value)return;
  if(kind==='v')for(const v of data.values.filter(x=>x.group===id)){
   const c=make('input',null,{maxlength:v.max,autocomplete:'off'});c.value=v.value;c.dataset.key=v.key;
-  form.append(input(`${v.field}: ${v.label}`,[v.current&&'Library text: '+v.current,v.format&&'Use '+v.format+'.',v.state==='confirm'?'The protocol changed since this was entered. Save to confirm it.':by(v.entered)].filter(Boolean).join(' '),c));
+  form.append(input(`${v.field}: ${v.label}`,[v.current&&'Library text: '+v.current,v.proposal&&!v.value&&'Proposed: '+v.proposal+'.',v.format&&'Use '+v.format+'.',v.state==='confirm'?'The protocol changed since this was entered. Save to confirm it.':by(v.entered)].filter(Boolean).join(' '),c));
  }
  if(kind==='f'){const f=data.forms.find(x=>x.key===id),t=make('textarea',null,{rows:8,id:'draft-field-lines'});t.value=fieldLines(f.fields);
   form.append(input(`Fields for ${f.name}`,`One field per line: question | type | choices. Types: ${data.types.join(', ')}. Separate choices with a semicolon. ${by(f.entered)}`,t))}
@@ -45,6 +47,7 @@ function draw(){
     const name=make('input',null,{maxlength:80}),given=make('input',null,{maxlength:200});name.value=r[0];given.value=r[1];res.value=r[2]||(c.results[n?1:0]??'');d.append(input(`Case ${n+1}`,'',name),input('Input','',given),input('Expected','',res));return d}))};
   pick.addEventListener('change',show);form.append(input('Edit check','',pick),box);show();
  }
+ if(kind==='v'){const open=proposed(data.values.filter(x=>x.group===id));if(open.length){const b=make('button',`Fill in ${open.length} ${open.length===1?'proposal':'proposals'}`,{type:'button',class:'secondary'});b.addEventListener('click',()=>{let n=0;for(const v of open){const c=[...form.querySelectorAll('input')].find(i=>i.dataset.key===v.key);if(!c.value.trim()){c.value=v.proposal;n++}}say(`${n} filled in, not saved. Check each one, then save.`)});form.append(b,document.createTextNode(' '))}}
  form.append(make('button','Save',{type:'submit',class:'primary'}));
 }
 async function save(event){
