@@ -1,8 +1,14 @@
 /* Suggested study build. All protocol and library text is written with textContent. */
 const $=id=>document.getElementById('draft-'+id);
 const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-export const STATE={suggested:'Suggested',approved:'Approved',rejected:'Rejected',stale:'Review again'};
+export const STATE={suggested:'Suggested',approved:'Locally approved',rejected:'Rejected',stale:'Review again'};
 const WHY={activity:'activity description',concepts:'data concept',schedule:'visits',conditions:'conditions',eligibility:'eligibility criteria',suggestion:'suggested form',library:'library form'};
+export function amendmentHint(item){
+ if(!item.prior_version)return '';
+ if(item.amendment_review==='eligible_for_reconfirmation')return `Relevant inputs unchanged since version ${item.prior_version}; a new decision is required for this version.`;
+ if(item.amendment_review==='inputs_changed')return `Changed since version ${item.prior_version}: ${(item.amendment_changed||[]).map(k=>WHY[k]||k).join(', ')}. A new decision is required for this version.`;
+ return '';
+}
 export const needsReview=item=>item.state==='suggested'||item.state==='stale';
 export const filterItems=(items,show)=>items.filter(i=>show==='all'||(show==='todo'?needsReview(i):i.state===show));
 export const shownForms=item=>item.state==='approved'?item.decision.forms:item.forms;
@@ -33,7 +39,7 @@ function wire(){
 }
 const visible=()=>filterItems(data.items,$('filter').value||'todo');
 function render(){
- const f=$('filter'),keep=f.value||'todo';f.replaceChildren(...[['todo','To review'],['approved','Approved'],['stale','Review again'],['rejected','Rejected'],['all','All']].map(([v,t])=>make('option',`${t} (${filterItems(data.items,v).length})`,{value:v})));f.value=keep;
+ const f=$('filter'),keep=f.value||'todo';f.replaceChildren(...[['todo','To review'],['approved','Locally approved'],['stale','Review again'],['rejected','Rejected'],['all','All']].map(([v,t])=>make('option',`${t} (${filterItems(data.items,v).length})`,{value:v})));f.value=keep;
  const rows=visible(),left=data.items.filter(needsReview).length;if(!rows.some(i=>i.key===current))current=rows[0]?.key??null;
  say(left?`${data.items.length-left} of ${data.items.length} activities reviewed.`:'All activities are reviewed.');
  $('select').textContent=chosen.size?'Clear selection':'Select strong matches';$('bulk').textContent=chosen.size?`Approve ${chosen.size} selected`:'Approve selected';$('bulk').disabled=!chosen.size;
@@ -49,8 +55,9 @@ function field(label,control){const l=make('label',label);l.append(control);retu
 function detail(){
  const box=$('detail'),i=data.items.find(x=>x.key===current);box.replaceChildren();if(!i)return;
  let forms=[...shownForms(i)];box.append(make('h3',i.activity));
- if(i.state==='stale')box.append(make('p',`Approved for version ${i.decision.version} by ${i.decision.reviewer}. Changed since: ${i.changed.map(k=>WHY[k]).join(', ')}.`,{class:'hint'}));
- if(i.state==='approved')box.append(make('p',`Approved by ${i.decision.reviewer}. ${i.decision.reason}`,{class:'hint'}));
+ if(i.state==='suggested'&&amendmentHint(i))box.append(make('p',amendmentHint(i),{class:'hint'}));
+ if(i.state==='stale')box.append(make('p',`Approved for version ${i.decision.version} by ${i.decision.reviewer}. Changed since: ${i.changed.map(k=>WHY[k]||k).join(', ')}.`,{class:'hint'}));
+ if(i.state==='approved')box.append(make('p',`Local decision recorded as ${i.decision.reviewer} (self-declared). ${i.decision.reason}`,{class:'hint'}));
  const dl=make('dl');const add=(k,v,s)=>{const d=make('dd',v);if(s)d.append(make('small',s));dl.append(make('dt',k),d)};
  add('Match',`${i.classification??'No suggestion'} · ${scoreText(i)}`);for(const e of i.evidence)add(e.kind,e.text,e.source);
  add('Visits',i.encounters.join(', ')||'No scheduled visit');if(i.alternatives.length)add('Also considered',i.alternatives.map(formName).join(', '));box.append(dl);

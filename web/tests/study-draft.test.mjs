@@ -14,3 +14,9 @@ test('protocol text is never parsed as HTML, and every element the script uses e
  const js=await readFile(new URL('../study-draft.js',import.meta.url),'utf8'),html=await readFile(new URL('../index.html',import.meta.url),'utf8');
  assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|document\.write/);for(const [,id] of js.matchAll(/\$\('([\w-]+)'\)/g))assert.ok(html.includes(`id="draft-${id}"`),id);
 });
+test('amendment evidence is displayed separately from current-version authority',async()=>{
+ const {amendmentHint}=await import('../study-draft.js');
+ assert.equal(amendmentHint({amendment_review:'no_prior_decision'}),'');
+ assert.match(amendmentHint({amendment_review:'eligible_for_reconfirmation',prior_version:'1'}),/unchanged.*new decision/i);
+ assert.match(amendmentHint({amendment_review:'inputs_changed',prior_version:'1',amendment_changed:['conditions']}),/conditions.*new decision/i);
+});

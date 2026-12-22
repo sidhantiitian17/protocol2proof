@@ -27,7 +27,7 @@ def journey(page, base):
     expect(status).to_contain_text("Enter the reviewer name")
     page.fill("#draft-reviewer", "Demo reviewer")
     page.locator("#draft-bulk").click()
-    expect(status).to_contain_text("3 approved")
+    expect(status).to_contain_text("1 approved")
     while todo.inner_text() != "To review (0)":
         before = todo.inner_text()
         log = page.get_by_label("How is the new form filled in?")
@@ -39,10 +39,10 @@ def journey(page, base):
         page.get_by_role("button", name="Approve form").click()
         expect(todo).not_to_have_text(before)
     with page.expect_download() as download:
-        page.get_by_role("link", name="Download reviewed").click()
-    assert download.value.suggested_filename == f"{STUDY}_V1.0_reviewed.xlsx"
+        page.get_by_role("link", name="Download locally reviewed draft").click()
+    assert download.value.suggested_filename == f"{STUDY}_V1.0_local-rehearsal_reviewed.xlsx"
     page.locator("#version").select_option("2.0")
-    expect(todo).to_have_text("To review (2)")
+    expect(todo).to_have_text("To review (7)")
     expect(page.locator("#draft-detail")).to_contain_text("Changed since")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
@@ -67,7 +67,7 @@ def main():
                 except OSError:
                     time.sleep(.25)
             with sync_playwright() as p:
-                browser = p.chromium.launch(channel=os.environ.get("P2P_TEST_BROWSER") or None)
+                browser = p.chromium.launch(chromium_sandbox=True, channel=os.environ.get("P2P_TEST_BROWSER") or None)
                 page, errors = browser.new_page(), []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 journey(page, base)

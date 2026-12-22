@@ -216,7 +216,7 @@ class StudyDrafts(unittest.TestCase):
         desk = DraftDesk(StudyCatalog(self.kit), store)
         i = next(x for x in desk.items(STUDY, "1.0")[1] if x["key"] == "ACT-01")
         store.add(STUDY, "1.0", [dict(key="ACT-01", action="approve", forms=["QGRIP"], new_name="", new_log="", reviewer="Rae",
-                                      reason="", bulk=False, dep_hash=i["dep_hash"], parts=i["parts"])])
+                                      reason="", bulk=False, dep_hash=i["dep_hash"], parts={**i["parts"], "selected_dependencies":desk.selected_pin(["QGRIP"])})])
         t = {k: rows for k, (_, rows) in desk.view(STUDY, "1.0", reviewed=True)["tables"].items()}
         pick = lambda name, col: [r[col] for r in t[name]]
         self.assertEqual(pick("Forms", "FormOID"), ["QGRIP"])
@@ -249,14 +249,14 @@ class StudyDrafts(unittest.TestCase):
     def test_new_form_can_be_approved_and_marks_unknown_values_pending(self):
         self.assertEqual(self.decide(("ACT-02", {})).status_code, 400)    # must say how it is filled in
         self.ok(("ACT-02", {"new_log": "yes", "new_name": "Balance Diary Form"}))
-        form = self.forms()["N02"]
+        form = next(r for r in self.forms().values() if r["Source Activity IDs"] == "ACT-02")
         self.assertEqual((form["FormName"], form["LibraryLevel"], form["IsLog"], form["Primary SDTM Domain"], form["Classification"],
                           form["Review State"]), ("Balance Diary Form", "Study", "Yes", "QS", "New", "Approved"))
-        fields = [r for r in self.rows(self.draft()["tables"]["Fields"]) if r["FormOID"] == "N02"]
+        fields = [r for r in self.rows(self.draft()["tables"]["Fields"]) if r["FormOID"] == form["FormOID"]]
         self.assertEqual([f["Question Text"] for f in fields], ["Falls since last visit", "Dizzy spells"])
         self.assertEqual({f["CDASH Variable"] for f in fields} | {f["SDTM Target Variable"] for f in fields}, {"PENDING"})
         self.assertEqual({f["Source Activity IDs"] for f in fields}, {"ACT-02"})
-        codes = [r["CodedValue"] for r in self.rows(self.draft()["tables"]["Codelists"]) if r["CodelistID"] == "N0201_CL"]
+        codes = [r["CodedValue"] for r in self.rows(self.draft()["tables"]["Codelists"]) if r["CodelistID"] == fields[0]["Codelist/Unit"]]
         self.assertEqual(codes, ["NONE", "SOME"])
 
     def test_undecided_log_setting_blocks_the_reviewed_export(self):
@@ -277,11 +277,25 @@ class StudyDrafts(unittest.TestCase):
                 self.assertEqual(self.decide(*entries, **kw).status_code, code)
         self.assertEqual({i["state"] for i in self.draft()["items"]}, {"suggested"})
 
-    def test_strong_matches_can_be_approved_together(self):
+    def test_only_exact_bc_coverage_is_eligible_for_local_batch(self):
         strong = [i["key"] for i in self.draft()["items"] if i["bulk_ok"]]
-        self.assertEqual(strong, ["ACT-01", "ACT-03", "ACT-05"])
+        self.assertEqual(strong, ["ACT-01"])
+        self.assertEqual(self.decide(("ACT-01", {}), ("ACT-03", {})).status_code, 400)
+        self.assertEqual({i["state"] for i in self.draft()["items"]}, {"suggested"})
         self.ok(*[(k, {}) for k in strong])
         self.assertEqual({self.item(k)["state"] for k in strong}, {"approved"})
+
+    def test_local_scope_is_explicit_even_if_reviewer_types_an_admin_label(self):
+        self.assertEqual(self.draft()["review_authority"], "local_rehearsal")
+        got = self.decide(("ACT-01", {}), reviewer="Administrator")
+        self.assertEqual(got.status_code, 200)
+        self.assertFalse(got.json()["authenticated_reviewer"])
+        self.assertFalse(got.json()["clinical_signoff"])
+        self.approve_all()
+        response = self.client.get("/api/study-draft.xlsx", params={"study": STUDY, "version": "1.0", "scope": "reviewed"})
+        self.assertIn("local-rehearsal", response.headers["content-disposition"])
+        self.assertIn("not authenticated", self.book("reviewed")["README"]["B4"].value)
+        self.assertEqual(self.client.get("/shared/me").status_code, 404)
 
     def test_cross_origin_decision_is_refused(self):
         r = self.client.post("/api/study-draft/decisions", params={"study": STUDY, "version": "1.0"}, json={"items": []},
@@ -300,12 +314,14 @@ class StudyDrafts(unittest.TestCase):
                 db.execute(sql)
 
     # amendment
-    def test_only_approvals_whose_inputs_changed_need_another_look(self):
+    def test_amendment_impacts_are_selective_without_carrying_approval(self):
         self.approve_all()
-        state = {i["key"]: (i["state"], i["changed"]) for i in self.draft("2.0")["items"]}
-        self.assertEqual(state["ACT-01"], ("stale", ["schedule"]))
-        self.assertEqual(state["ACT-05"], ("stale", ["eligibility"]))
-        self.assertEqual({k for k, v in state.items() if v[0] == "approved"}, {"ACT-02", "ACT-03", "ACT-04", "ACT-06", "ACT-07"})
+        rows = self.draft("2.0")["items"]
+        self.assertEqual({row["state"] for row in rows}, {"suggested"})
+        impact = {row["key"]:row["amendment_changed"] for row in rows if row["amendment_review"]=="inputs_changed"}
+        self.assertEqual(impact, {"ACT-01":["schedule"], "ACT-05":["eligibility"]})
+        self.assertEqual({row["key"] for row in rows if row["amendment_review"]=="eligible_for_reconfirmation"},
+                         {"ACT-02","ACT-03","ACT-04","ACT-06","ACT-07"})
         self.assertEqual({i["state"] for i in self.draft("1.0")["items"]}, {"approved"})
 
     # export
