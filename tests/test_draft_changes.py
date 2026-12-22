@@ -47,7 +47,7 @@ class DraftChanges(unittest.TestCase):
         outputs = {o["output"]: (o["added"], o["changed"], o["removed"]) for o in got["outputs"]}
         # New field IDs bind source concept identities; a renumbering without an authoritative alias is not hidden.
         self.assertEqual(outputs, {"Fields":(4,0,4),"Codelists":(4,0,4),"Occurrences":(0,0,1),
-                                   "DMP_Items":(0,0,1),"Form_by_Visit":(0,1,0),"SDTM_TI":(0,1,0)})
+                                   "DMP_Items":(0,0,1),"ReviewReports":(0,0,1),"Form_by_Visit":(0,1,0),"SDTM_TI":(0,1,0)})
         self.assertTrue(all(o["team"] for o in got["outputs"]))
 
     def test_a_version_compared_with_itself_has_no_changes(self):

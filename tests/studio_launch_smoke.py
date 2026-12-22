@@ -49,7 +49,7 @@ def native(url,study,grade):
     metadata=json.loads(read("/api/studies")[0])
     assert metadata["studio_default"]==study
     assert next(x for x in metadata["studies"] if x["id"]==study)["source"]==grade
-    assert b"Study Studio" in read("/")[0]
+    assert b"Study Studio" in read("/workspace")[0]
     try:read("/shared/me")
     except HTTPError as e:assert e.code==404
     else:raise AssertionError("shared route mounted on local app")
@@ -71,7 +71,7 @@ def browser(url):
             for width in (1240,390):
                 ctx=b.new_context(viewport={"width":width,"height":830})
                 ctx.route("**/*",lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
-                page=ctx.new_page();page.goto(url)
+                page=ctx.new_page();page.goto(url+"/workspace")
                 expect(page.locator("#study-picker")).to_have_value(STUDY)
                 expect(page.locator("#draft-body")).to_be_visible()
                 expect(page.locator("#study-source")).to_contain_text("invented Studio demo")

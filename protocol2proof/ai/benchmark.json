@@ -1,0 +1,33 @@
+{
+  "schema": "ai-benchmark/1",
+  "note": "Fixed before any model was scored. Weights are equal because the problem statement gives none.",
+  "attempts": 2,
+  "schedule_studies": ["SMA-201", "BRCA-304", "PROS-302"],
+  "endpoint_studies": ["SMA-201", "BRCA-304", "PROS-302", "MAL-203", "DIAB-401", "CARD-501"],
+  "reference_studies": ["MAL-203", "PROS-302"],
+  "masked_fields": {"count": 160, "seed": 3, "tuning_seeds": [1, 2], "tuning_count": 120},
+  "amendment": ["CARD-501", "1.0", "2.0"],
+  "impact": [["DIAB-401", "1.0", "visit", "ENC-07"], ["PROS-302", "1.0", "visit", "ENC-05"], ["MAL-203", "1.0", "endpoint", "EP-01"], ["CARD-501", "2.0", "endpoint", "EP-01"]],
+  "question_studies": [["DIAB-401", "1.0"], ["MAL-203", "1.0"], ["PROS-302", "1.0"], ["CARD-501", "2.0"]],
+  "unanswerable": ["What is the budget per participant?", "What response rate was observed in the treatment arm?", "Which hospital recruited the most participants?", "What is the phone number of the principal investigator?"],
+  "criteria": [
+    ["interpret", "Interpret the protocol reliably and completely", ["schedule", "endpoints"]],
+    ["match", "Match to the library and find the gaps", ["matching", "gaps"]],
+    ["create", "Create new content to CDISC standards", ["sdtm", "cdash", "log_forms", "test_cases"]],
+    ["trace", "Trace lineage and the impact of change", ["amendment", "impact"]],
+    ["present", "Answer reviewers' questions with evidence", ["questions"]]
+  ],
+  "measures": {
+    "schedule": "Word schedule table read into activity and visit pairs (F1 against the USDM file)",
+    "endpoints": "Activities that measure each endpoint (F1 against the USDM file)",
+    "matching": "Library forms chosen for each activity (F1 against the sample Collation Lists)",
+    "gaps": "Activities that need a new form (F1 against the sample Collation Lists)",
+    "sdtm": "Exact SDTM domain and variable for hidden library fields",
+    "cdash": "Exact CDASH variable for hidden library fields",
+    "log_forms": "New form is a log form or not (against the sample Collation Lists)",
+    "test_cases": "Library checks given accepted test cases that cover every outcome",
+    "amendment": "Changes between CARD-501 1.0 and 2.0 found and classified (F1 against a field-by-field comparison)",
+    "impact": "Artifacts affected by a hypothetical change (F1 against the study graph)",
+    "questions": "24 questions asked through the app: 20 with a checkable answer, 4 that must be declined"
+  }
+}

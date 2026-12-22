@@ -326,7 +326,7 @@ class StudyDrafts(unittest.TestCase):
 
     # study level: checks and cases
     def test_each_dated_visit_gets_one_check_whose_cases_agree_with_the_rule(self):
-        checks = [r for r in self.table("EditChecks") if r["Classification"] == "New"]
+        checks = [r for r in self.table("EditChecks") if r["Target Field"] == "QVISDT" and r["Classification"] == "New"]
         self.assertEqual([(r["Check ID"], r["CRF Form OID"], r["Target Field"]) for r in checks],
                          [("STUDY-EC-001", "QVIS", "QVISDT"), ("STUDY-EC-002", "QVIS", "QVISDT")])
         self.assertIn("between Day 27 and Day 31", checks[1]["Condition / Logic (Plain English)"])

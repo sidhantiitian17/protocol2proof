@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js", "draft-preview.js", "draft-lineage-scoped.js", "studio.html", "studio.css", "studio.js", "studio-queue.js", "studio-intake.js"}
+PUBLIC_ASSETS = {"home.html", "home.js", "home.css", "graph-model.js", "index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js", "draft-ai.js", "draft-preview.js", "draft-lineage-scoped.js", "draft-map.js", "studio.html", "studio.css", "studio.js", "studio-queue.js", "studio-intake.js"}
 
 
 class _LoopbackHost(TrustedHostMiddleware):
@@ -326,7 +326,13 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     @app.get("/")
     def index():
+        if (root/"home.html").is_file():
+            return asset("home.html")
         return asset("studio.html" if (root/"studio.html").is_file() else "index.html")
+
+    @app.get("/workspace")
+    def workspace():
+        return asset("studio.html")
 
     @app.get("/evidence")
     def evidence_index():

@@ -1,5 +1,6 @@
 """Study-level drafts read straight from the protocol: visit checks, trial design, endpoints and critical data."""
 from datetime import date, timedelta
+import json
 import re
 
 PENDING = "PENDING"
@@ -139,6 +140,60 @@ def library_cases(checks, today=date(2026, 1, 15)):
         else:
             out += [dict(zip(CASES, (c["Check ID"], *r))) for r in rows]
     return out, without
+
+
+def study_checks(tables, criteria=(), pending="PENDING"):
+    """Checks the library cannot hold: each new field, forms that apply only on a condition, and the age limits."""
+    forms = {r["FormOID"]: r for r in tables["Forms"][1]}
+    number = max((int(r["Check ID"][-3:]) for r in tables["EditChecks"][1] if re.fullmatch(r"STUDY-EC-\d{3}", str(r["Check ID"]))), default=0)
+    checks, cases = [], []
+
+    def add(form, field, kind, rule, message, examples, *, variable=None, source=None, action="Query"):
+        cid, row = f"STUDY-EC-{number + len(checks) + 1:03}", forms[form]
+        checks.append({"Check ID": cid, "Library Level": "Study", "Version": "1.0",
+            "CDISC Domain / CRF": f"{row.get('Primary SDTM Domain') or pending} ({row['FormName']})", "CRF Form OID": form, "Target Field": field,
+            "Target CDASH Variable": variable, "Check Category / Type": kind, "Condition / Logic (Plain English)": rule, "Action / Severity": action,
+            "Query / Message Text": message, "Classification": "New", "Review State": row["Review State"],
+            "Source Activity IDs": source or row["Source Activity IDs"]})
+        cases.extend({**dict(zip(CASES, (cid, *c))), "Review State": row["Review State"]} for c in examples)
+
+    for r in tables["Fields"][1]:
+        if r.get("Classification") != "New" or r["FormOID"] not in forms:
+            continue
+        name, form = str(r.get("Question Text") or "").strip().rstrip("?"), forms[r["FormOID"]]["FormName"]
+        at = dict(variable=r.get("CDASH Variable"), source=r.get("Source Activity IDs"))
+        optional = r.get("Core") == "Optional"                             # the protocol concept does not require an answer
+        if str(r.get("Data Type")).lower() in ("date", "datetime"):
+            add(r["FormOID"], r["FieldOID"], "Date plausibility", f"{name} ({form}) must {'' if optional else 'be present and must '}not be in the future.",
+                f"{name} is {'' if optional else 'missing or '}in the future. Please verify the date.",
+                [("Past date", "Yesterday", "No query"), ("Today", "Today", "No query"), ("Future date", "Tomorrow", "Query"), ("Blank", "No date", "No query" if optional else "Query")], **at)
+        else:
+            ask = "Soft query" if optional else "Query"
+            add(r["FormOID"], r["FieldOID"], "Completeness" if optional else "Required if",
+                f"{name} is {'expected but optional' if optional else 'required'} when the {form} form is completed.",
+                f"{name} is missing. Please complete it or give the reason it was not done.",
+                [("Answered", "Form completed, value entered", "No query"), ("Blank", "Form completed, no value", ask)], action=ask, **at)
+    seen = {}
+    for r in tables["Occurrences"][1]:
+        seen.setdefault(r["FormOID"], []).append((r["Activity ID"], tuple(c.get("text") or "" for c in json.loads(r["Conditions"] or "[]"))))
+    for form, found in seen.items():
+        texts = sorted({t for _, conditions in found for t in conditions if t})
+        if form in forms and texts and all(any(conditions) for _, conditions in found):
+            add(form, None, "Dynamic", f"Show the {forms[form]['FormName']} form only when this applies: {' '.join(texts)}",
+                f"The {forms[form]['FormName']} form does not match the protocol condition. Please verify.",
+                [("Condition met", "Applies to the participant", "Form shown"), ("Condition not met", "Does not apply", "Form hidden")],
+                source=", ".join(sorted({a for a, _ in found})), action="Show or hide form")
+    ages = [(i, m) for i, text in criteria if (m := re.search(r"\baged (\d+) to (\d+) years\b", text or "", re.I))]
+    fields = [r for r in tables["Fields"][1] if r.get("Primary SDTM Domain", forms.get(r["FormOID"], {}).get("Primary SDTM Domain")) == "DM"
+              and re.match(r"what is the age\b.*\byears\b", str(r.get("Question Text")), re.I)]
+    if len(ages) == len(fields) == 1:
+        (source, m), r = ages[0], fields[0]
+        low, high = int(m[1]), int(m[2])
+        add(r["FormOID"], r["FieldOID"], "Range", f"Age must be from {low} to {high} years ({source}).",
+            f"Age is outside the protocol limits ({low} to {high} years). Please verify eligibility.",
+            [("Lowest allowed", f"{low} years", "No query"), ("Highest allowed", f"{high} years", "No query"),
+             ("Too young", f"{low - 1} years", "Query"), ("Too old", f"{high + 1} years", "Query")], variable=r.get("CDASH Variable"), source=source)
+    return checks, cases
 
 
 # ---- SDTM trial design ------------------------------------------------------------------

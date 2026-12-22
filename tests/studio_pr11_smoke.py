@@ -39,7 +39,7 @@ def check(url,raw,browser):
             try:
                 page=b.new_page()
                 page.route("**/*",lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
-                page.goto(url);expect(page.locator("#draft-body")).to_be_visible()
+                page.goto(url+"/workspace");expect(page.locator("#draft-body")).to_be_visible()
                 page.locator("#version").select_option("1.0")
                 page.get_by_text("Review spreadsheet edits",exact=True).click()
                 with page.expect_download() as dl:page.locator("#intake-template").click()

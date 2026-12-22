@@ -15,6 +15,9 @@ class StudioEntrypoints(unittest.TestCase):
             (d/"studio.css").write_text(".mast {display:block}");(d/"not-public.js").write_text("")
             c=TestClient(create_app(web_dir=d))
             self.assertEqual(c.get("/").text,"Studio")
+            (d/"home.html").write_text("Home")
+            self.assertEqual(c.get("/").text,"Home")
+            self.assertEqual(c.get("/workspace").text,"Studio")
             self.assertEqual(c.get("/evidence").text,"Evidence")
             self.assertEqual(c.get("/web/studio.css").status_code,200)
             self.assertEqual(c.get("/web/not-public.js").status_code,404)
@@ -24,7 +27,7 @@ class StudioEntrypoints(unittest.TestCase):
     def test_studio_import_graph_is_available_from_the_real_asset_gate(self):
         import re
         c=TestClient(create_app())
-        modules={'/'+x for x in re.findall(r'src="\./([^"?]+\.js)"',c.get('/').text)}; self.assertIn('/studio.js',modules)
+        modules={'/'+x for x in re.findall(r'src="\./([^"?]+\.js)"',c.get('/workspace').text)}; self.assertIn('/studio.js',modules)
         seen=set()
         while modules:
             name=modules.pop()

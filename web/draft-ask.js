@@ -1,7 +1,9 @@
 /* Questions about the study. Model and protocol text is written with textContent only. */
 import {make} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
-export const modelNote=()=> 'Local search only. No question or study material is sent to a model. Matching records are not clinical interpretations.';
+const SEARCH='Local search only. No question or study material is sent to a model. Matching records are not clinical interpretations.';
+const HERE=['localhost','127.0.0.1','::1'];
+export const modelNote=m=>m?.mode==='ai'?`Answered by ${m.model}. Your question and matching study excerpts are sent to ${m.host}. Each sentence is checked against its sources.`:m?.problem?m.problem+' '+SEARCH:m?.model&&HERE.includes(m.host)?`The model ${m.model} on this device writes a short answer from matching records. Nothing leaves this device. Check each sentence against its source.`:SEARCH;
 export const cite=s=>`${s.text} ${s.sources.map(n=>`[${n}]`).join('')}`;
 let scope=null,wired=false,run=0;
 export function setAskScope(next){
@@ -17,6 +19,7 @@ async function ask(event){
 }
 function show(box,a){
  box.replaceChildren();
+ if(a.sentences?.length)box.append(...a.sentences.map(s=>make('p',cite(s),{class:'ai-answer'})));
  if(a.note)box.append(make('p',a.note));
  if(a.removed)box.append(make('p',`${a.removed} sentence${a.removed>1?'s':''} removed because the passages did not support ${a.removed>1?'them':'it'}.`,{class:'mini'}));
  if(!a.passages.length)return;

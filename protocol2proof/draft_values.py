@@ -10,7 +10,7 @@ import sqlite3
 from threading import Lock
 
 from .draft_design import CASES
-from .draft_new_forms import SDTM_PAIR, field_authority, field_value_authority
+from .draft_new_forms import SDTM_PAIR, field_authority, field_value_authority, standard_cdash_name
 from .recall_dev import canonical, digest
 
 PENDING = "PENDING"
@@ -28,7 +28,7 @@ OPEN = {
 }
 FORMAT = {"CDASH Variable": (r"[A-Z][A-Z0-9_]{0,15}", "up to 16 capital letters, digits or underscores"),
           "SDTM Target Variable": VARIABLE, "VendorTestCode": (r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", "a code without spaces"),
-          "SDTM Target Domain": (r"[A-Z]{2}", "two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
+          "SDTM Target Domain": (r"(?:SUPP)?[A-Z]{2}", "two capital letters, or SUPP and two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
           "date": (r"\d{4}-\d{2}-\d{2}", "a date as YYYY-MM-DD")}
 # Trial summary parameters the protocol file does not hold.
 SUMMARY = {"SSTDTC": ("Study Start Date", FORMAT["date"]), "SDTMVER": ("SDTM Version", (r"\d+\.\d+", "a version such as 2.0")),
@@ -131,12 +131,12 @@ def withhold_unverified_targets(tables, gaps, pair_counts):
         ident = tuple(g["ident"])
         if g["table"]!="Fields" or ident not in new or g["state"]!="filled":
             continue
-        if g["column"]=="CDASH Variable":
-            g["state"] = "withheld"
-        elif g["column"] in SDTM_PAIR:
-            paired.setdefault(ident, {})[g["column"]] = g
+        paired.setdefault(ident, {})[g["column"]] = g
     for pair in paired.values():
         key = tuple(pair.get(col, {}).get("value") for col in SDTM_PAIR)
+        cdash = pair.pop("CDASH Variable", None)
+        if cdash and not standard_cdash_name(cdash["value"], key, pair_counts):
+            cdash["state"] = "withheld"
         if pair_counts.get(key,0)!=1:
             for gap in pair.values():
                 gap["state"] = "withheld"

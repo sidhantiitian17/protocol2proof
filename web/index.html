@@ -15,6 +15,7 @@
 <section class="work-panel" id="draft-desk" aria-labelledby="draft-heading"><p class="eyebrow">Study draft / Local rehearsal</p>
 <h2 id="draft-heading">Rehearse the study build</h2>
 <p class="hint">Keep, change or reject suggested mappings to see how the workbook changes. Names here are self-declared. For decisions tied to a signed-in reviewer, use your administrator’s authenticated shared workspace. Local decisions do not transfer there or provide clinical sign-off.</p>
+<p class="hint"><strong>Independent expert review has not been done.</strong> Every output is a draft.</p>
 <div class="draft-bar"><div><label for="draft-file">Open another protocol (USDM JSON)</label><input type="file" id="draft-file" accept=".json,application/json"></div>
 <button type="button" class="secondary" id="draft-open-file">Open protocol</button></div>
 <p class="hint">The file is read on this device, kept in memory and gone when the server stops.</p>
@@ -27,6 +28,8 @@
 <details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
 <details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
 <div id="draft-impact-body" aria-live="polite"></div></details>
+<details id="draft-map-panel"><summary>From the protocol to each output, and back</summary><p class="hint">Choose anything in the study. The left side shows where it comes from. The right side shows what would be affected if it changed. Select a box to move to it.</p>
+<label for="draft-map-find">Find an endpoint, visit, activity, form, field, check or variable</label><input id="draft-map-find" type="search" maxlength="100" autocomplete="off"><ul id="draft-map-found" class="records map-found"></ul><div id="draft-map-view" class="map-view" aria-live="polite"></div></details>
 <details id="draft-plan-tools"><summary>Explore a planning scenario, trace an activity, or compare studies</summary>
 <h3>Preview a hypothetical change</h3><p>Recompile a copy of this protocol without changing the source. No approvals or supplied values are copied.</p>
 <form id="draft-plan-form"><label>Change to explore <select id="draft-plan-kind"></select></label><div id="draft-plan-fields"></div><button type="submit" id="draft-plan-go" disabled>Preview change</button></form><div id="draft-plan-result" aria-live="polite"></div>
@@ -39,6 +42,8 @@
 <p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the locally reviewed trial design</a>.</p></details>
 <details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>
 <form id="draft-values-form"></form><p class="hint">Saved values appear in the draft. Review the current snapshot separately before they can appear in a locally reviewed export.</p><label for="draft-value-reason">Value review reason</label><input id="draft-value-reason" maxlength="256"><button id="draft-value-review" type="button" disabled>Confirm current supplied values for local review</button><p id="draft-value-reviewed-state"></p><p id="draft-values-status" role="status" class="mini"></p></details>
+<h3>All deliverables</h3><p class="hint">One ZIP with a separate Excel file for the eCRF, Collation List, edit checks, DMP, report list, DTA, CDASH, SDTM, and lineage.</p>
+<div class="draft-bar"><a class="primary" id="draft-package" download>Download study package (draft)</a><a class="secondary" id="draft-package-reviewed" download hidden>Download study package (locally reviewed)</a></div>
 <h3>Outputs</h3><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
 <a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download locally reviewed draft</a></div>
 <p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>

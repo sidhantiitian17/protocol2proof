@@ -1,14 +1,88 @@
 # Protocol2Proof
 
-An evidence-locked clinical study compiler prototype. Converts structured, synthetic protocol obligations into reviewable clinical specification drafts, with artifact-level evidence, discrepancy checks and amendment review.
+**NEST 3.0 · PS-03: AI-Powered Study Build from Digital Protocol to CRF and SDTM**
 
-Development uses isolated branches and test-first changes. Only original source code and independently generated synthetic fixtures belong in this repository; do not commit supplied study materials, organizer-only files, clinical records, credentials or generated outputs. Not for clinical or regulatory use.
+Protocol2Proof turns a digital clinical trial protocol into draft study specifications, and shows the link from every draft back to the protocol. It reuses the Global Library wherever it fits and creates new content where it does not. People make the final decisions.
 
-## Try the local Study Studio
+## What it does
 
-With the [Python dependencies installed](docs/RUN.md), run `python -m protocol2proof start` and open **http://127.0.0.1:8000/**. The launcher creates two invented practice studies, including an amendment, with no kit, API key or account required. Select a perspective to focus the queue; it does **not** grant authority. Review a suggested item, compare the amendment, or download the visibly labelled draft workbook. The original evidence desk is at `/evidence`.
+1. **Reads the protocol.** Visits, activities, endpoints, conditions and eligibility come from the USDM JSON.
+2. **Matches it to the library.** Each match is Reused, Reused with modification or New, with a score and a reason. Gaps become new study forms.
+3. **Fills the gaps.** Built-in rules propose variables for each new field. With AI on, a language model suggests CDASH variables, SDTM targets, log settings and test cases. The app checks every suggestion and labels it.
+4. **Shows the whole chain.** One screen links protocol, activities, forms and outputs. Select anything to trace it both ways.
+5. **Handles change.** Compare two protocol versions, try a change before it is made, or compare two studies.
+6. **Delivers the files.** One download holds a workbook for each deliverable, in the library's own layout.
 
-To use your own participant kit, restart with `python -m protocol2proof start --kit /absolute/path/to/participant-kit.zip`. These loopback rehearsals start in fresh local sessions. A typed name is not authentication, a session decision is not clinical approval, and study search quotes local evidence rather than contacting an AI provider. For authenticated roles use the [separate shared service](docs/SHARED-SYNTHETIC.md).
+## Run it
+
+You need Python 3.12 and the participant kit.
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python -m protocol2proof start --kit /absolute/path/to/kit.zip
+```
+
+Open http://127.0.0.1:8000. The app works fully without AI: the rules engine builds every draft and leaves unknown values as `PENDING`.
+
+To turn the AI on, add one of these. Each uses a command-line tool you have already logged in to.
+
+| Add to the command | Model it uses by default |
+| --- | --- |
+| `--ai codex` | GPT-6.3 Astra |
+| `--ai claude` | Claude Sonnet 5.6 |
+| `--ai antigravity` | Gemini Hydrogen |
+
+Claude Opus 5.6 scored highest in [our benchmark](docs/BENCHMARK.md), within the margin of chance: use `--ai claude --ai-model claude-opus-5-6`. Add `--ai-model NAME` to choose any other model, and `--ai-cache ~/.cache/protocol2proof-ai` to keep answers between runs. With AI on, protocol excerpts and questions go to that provider. More in [the AI core](docs/AI-CORE.md).
+
+## What you can download
+
+**More options → Download study package** gives one zip with ten workbooks:
+
+| Workbook | Contents |
+| --- | --- |
+| Collation List | Visits, windows and the form-by-visit matrix, in the format of the sample lists |
+| eCRF Specification | Forms, fields and codelists, reused and new |
+| CDASH Metadata | CDASH variable and SDTM target for each field, and the rule-based proposals for new fields |
+| Edit Check Specification | Library checks plus study checks, with test cases |
+| Data Management Plan | Review items, risk indicators, limits and critical data |
+| Report List | Data review reports |
+| Data Transfer Agreement | A plain-language reader view, then the full detail |
+| SDTM Metadata | Datasets, variables, codelists and the trial design domains |
+| Lineage | Source, protocol section, library origin and change status of every component |
+| Open Items | Everything that still needs a person, automatic checks and recorded decisions |
+
+## Find your way around
+
+- [Demo script](docs/DEMO.md): a five-minute walkthrough
+- [Requirement map](docs/REQUIREMENTS.md): where each part of the problem statement is met, and what is not
+- [Limitations](docs/LIMITATIONS.md): what has not been reviewed or proven
+- [AI core](docs/AI-CORE.md): how the model is instructed, limited and checked
+- [Model benchmark](docs/BENCHMARK.md): how five AI models scored on this app, with [bar charts](docs/benchmark.html)
+- [Engine notes](docs/ENGINE-NOTES.md): background on the rules engine
+
+```
+protocol2proof/study_drafts.py   rules engine, decisions and API
+protocol2proof/ai_core.py        AI core; instructions and settings are in protocol2proof/ai/
+protocol2proof/delivery.py       study package
+protocol2proof/draft_whatif.py   proposed changes
+protocol2proof/draft_rules.json  study rules and thresholds
+web/home.html                    the one-screen app
+```
+
+## Test it
+
+```bash
+python -m unittest discover -s tests
+node --test web/tests/*.test.mjs
+```
+
+## Limits
+
+- Every output is a draft for human review. Nothing here is for clinical or regulatory use.
+- **Independent expert review has not been done.** Agreement with the kit's library is not clinical validation. See the [full limitations](docs/LIMITATIONS.md).
+- Reviewer names are typed in, not verified. Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
+- Participant kit files are not in this repository and must not be committed.
 
 ## Public standards and credits
 
@@ -21,34 +95,3 @@ To use your own participant kit, restart with `python -m protocol2proof start --
 | [CDISC Data Definition Engine](https://github.com/cdisc-org/data-definition-engine) / [360i](https://github.com/cdisc-org/360i) | Architectural prior art for metadata-driven CRFs and Define-XML. This is not a claim that DDE executed or endorsed this prototype. |
 
 [Source versions, changes and use limits](docs/public-metadata-sources.md). Public standards checks are not expert-reviewed evidence that a mapping applies to a given study. No patient records or raw third-party datasets are included.
-
-## Prototype readiness and limitations
-
-**Independent clinical expert review is still pending.** All included examples are synthetic, and local participant materials remain excluded from the repository. This is a reviewable study-development prototype, **not for clinical or regulatory use**. Clinical applicability, sponsor-specific crosswalks and final standards acceptance require independently sourced evidence and qualified human review. A successful test or schema check is not clinical approval.
-
-See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.
-
-### Reviewable study drafts
-With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity, then the vendor transfers, visit checks, trial design and endpoints, and the linked outputs fill in. You can also open your own USDM file, compare versions and see which outputs and teams a change touches. Suggestions are labelled and never count as approval.
-
-### Experimental collation recall
-The [source-only form proposal and paired-study evaluation guide](docs/recall-review.md)
-explains how to run the local predictor and compare exact IDs with activity-aligned proposals
-without changing sponsor exports. Credit: Prashast's supplied recall plan and diagnostic scripts,
-and the NEST competition's participant USDM, catalogue and sample Collation materials.
-Independent clinical expert review is still pending.
-
-The opt-in [second recall experiment](docs/recall-review.md#second-recall-plan-three-separate-claims)
-credits Prashast's source-only matcher and explicitly separates a reproduced development
-benchmark, guarded software output and unreviewed research nominations. A private blind
-activity-review packet generator is included; clinical expert validation remains pending.
-
-For activities with no biomedical concept, [guarded nominations](docs/no-bc-evidence-gate.md)
-require scoped source evidence and never approve an assignment. The permissive
-[development comparator](docs/recall-review.md) keeps historical hypotheses separate;
-[private blinded scoring](docs/private-blind-activity-scoring.md) checks frozen independent
-labels without interpreting missing votes as negatives. Independent expert review is still pending.
-
-### Authenticated proposal review and regeneration
-
-The local [review workflow](docs/participant-review.md) takes a source proposal through individual reviewer selection, regenerates a reviewable CRF design and its source-scheduled candidates, and produces pinned JSON/XLSX downloads. Technical row acceptance is independent. **Expert clinical review is still pending.** The user-supplied TRACE review prototype informed this workflow; its implementation, private participant documents and clinical labels are not distributed here. Its reported test counts are not used as evidence for this implementation.
