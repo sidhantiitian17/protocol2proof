@@ -16,7 +16,7 @@ IGNORED = {"Review State", "Source Activity IDs", "Selected Because", "USDM Enco
 ROW_KEYS = {"Forms": ("FormOID",), "Fields": ("FormOID", "FieldOID"), "Visits": ("Visit",), "Form_by_Visit": ("FormOID",),
             "Endpoints": ("Endpoint",), "SDTM_TV": ("VISIT",), "SDTM_TI": ("IETESTCD",), "SDTM_TS": ("TSPARMCD",),
             "DTA_Summary": ("DTAID",), "DTA_Concepts": ("DTAID", "ConceptName"), "DTA_Visit_Map": ("DTAID", "SponsorVisit"),
-            "DTA_Study": ("DTAID", "Attribute"), "DMP_Items": ("ItemID",)}
+            "DTA_Study": ("DTAID", "Attribute"), "DMP_Items": ("ItemID",), "EditChecks": ("Check ID", "About"), "TestCases": ("Check ID", "Case")}
 
 
 # ---- protocol facts ---------------------------------------------------------------------
@@ -83,7 +83,7 @@ def excerpt(before, after, words=6, limit=60):
 
 
 def compare(old, new):
-    """Match by label, then leftovers by ID. Returns added, removed and changed facts."""
+    """Match by label, then leftovers by ID. Every fact comes back as added, removed, modified or unchanged."""
     out = []
     for area in AREAS:
         left, right = [f for f in old if f[0] == area], [f for f in new if f[0] == area]
@@ -99,6 +99,7 @@ def compare(old, new):
                     left.remove(match)
                     right.remove(f)
         for a, b in pairs:
+            start = len(out)
             aspects = [("wording", a[2], b[2])] if a[2] != b[2] else []
             aspects += [(k, a[3].get(k, ""), b[3].get(k, "")) for k in b[3] if a[3].get(k, "") != b[3].get(k, "")]
             for aspect, x, y in aspects:
@@ -108,7 +109,9 @@ def compare(old, new):
                         continue                                 # the same visits in another order
                 else:
                     x, y = excerpt(x, y)
-                out.append({"area": area, "what": b[2], "change": "changed", "aspect": aspect, "before": x, "after": y})
+                out.append({"area": area, "what": b[2], "change": "modified", "aspect": aspect, "before": x, "after": y})
+            if len(out) == start:
+                out.append({"area": area, "what": b[2], "change": "unchanged", "aspect": "", "before": "", "after": ""})
         for change, rows in (("added", right), ("removed", left)):
             for f in rows:
                 note = "; ".join(f"{k}: {', '.join(v) if isinstance(v, list) else excerpt('', v)[1]}" for k, v in f[3].items() if v)
@@ -129,6 +132,7 @@ def _rows(name, tables):
         for k in ("Check ID", "ItemID"):
             if str(row.get(k, "")).startswith("STUDY-"):
                 del row[k]
+                row["About"] = re.split(r" (?:date )?(?:must|should) ", str(r.get("Condition / Logic (Plain English)") or ""))[0]
         yield row
 
 

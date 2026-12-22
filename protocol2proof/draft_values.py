@@ -10,6 +10,7 @@ import sqlite3
 from threading import Lock
 
 from .draft_design import CASES
+from .draft_variables import propose
 from .recall_dev import canonical, digest
 
 PENDING = "PENDING"
@@ -20,14 +21,14 @@ VARIABLE = (r"[A-Z][A-Z0-9_]{0,7}", "up to 8 capital letters, digits or undersco
 SLOT = re.compile(r"<(Vendor name|DTA version|date)>")
 # table: (columns that name the row, columns a person may fill)
 OPEN = {
-    "Fields": (("FormOID", "FieldOID"), ("CDASH Variable", "SDTM Target Domain", "SDTM Target Variable")),
+    "Fields": (("FormOID", "FieldOID"), ("CDASH Variable", "SDTM Target Domain", "SDTM Target Variable", "SDTM Test Code")),
     "Forms": (("FormOID",), ("Primary SDTM Domain",)),
     "DTA_Concepts": (("DTAID", "ConceptName"), ("ConceptID", "VendorTestCode")),
     "DTA_Visit_Map": (("DTAID", "SponsorVisit"), ("ProviderVisitCode",)),
 }
 FORMAT = {"CDASH Variable": (r"[A-Z][A-Z0-9_]{0,15}", "up to 16 capital letters, digits or underscores"),
-          "SDTM Target Variable": VARIABLE, "VendorTestCode": (r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", "a code without spaces"),
-          "SDTM Target Domain": (r"[A-Z]{2}", "two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
+          "SDTM Target Variable": VARIABLE, "SDTM Test Code": VARIABLE, "VendorTestCode": (r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", "a code without spaces"),
+          "SDTM Target Domain": (r"(?:SUPP)?[A-Z]{2}", "two capital letters, with SUPP in front for a supplemental qualifier"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
           "date": (r"\d{4}-\d{2}-\d{2}", "a date as YYYY-MM-DD")}
 # Trial summary parameters the protocol file does not hold.
 SUMMARY = {"SSTDTC": ("Study Start Date", FORMAT["date"]), "SDTMVER": ("SDTM Version", (r"\d+\.\d+", "a version such as 2.0")),
@@ -54,17 +55,18 @@ def gaps(tables):
     names = {"transfer": {r["DTAID"]: r["Vendor data"] for r in tables["DTA_Summary"][1]},
              "form": {r["FormOID"]: r["FormName"] for r in tables["Forms"][1]}}
 
-    def add(table, ident, column, row, label, *, field=None, current=None, limit=200, rule=None, key=None):
+    def add(table, ident, column, row, label, *, field=None, current=None, limit=200, rule=None, key=None, optional=False):
         basis = {k: v for k, v in row.items() if k not in UNSTABLE and v is not None}
         out.append({"key": key or "|".join([table, *map(str, ident), column]), "group": _group(table, row, names), "label": label,
                     "field": field or column, "current": current, "max": limit, "format": rule[1] if rule else "", "rule": rule and rule[0],
-                    "basis": digest(canonical(basis)), "table": table, "ident": list(ident), "column": column})
+                    "basis": digest(canonical(basis)), "table": table, "ident": list(ident), "column": column, "optional": optional})
     for table, (ident, columns) in OPEN.items():
         for row in tables[table][1]:
             for column in columns:
-                if row.get(column) == PENDING:
+                proposed = table == "Fields" and row.get("Classification") == "New" and row.get(column) not in (None, PENDING)
+                if row.get(column) == PENDING or proposed:
                     label = row.get("Question Text") or row.get("ConceptName") or row.get("SponsorVisit") or row.get("FormName")
-                    add(table, [row[k] for k in ident], column, row, label, rule=FORMAT.get(column))
+                    add(table, [row[k] for k in ident], column, row, label, rule=FORMAT.get(column), current=row[column] if proposed else None, optional=proposed)
     for table in ("DTA_Study", "DTA_Requirements"):
         seen = set()
         for row in tables[table][1]:
@@ -113,8 +115,13 @@ def status(found, history):
         h = known.get(g["key"])
         g["value"] = h["value"] if h else ""
         g["entered"] = {k: h[k] for k in ("reviewer", "ts", "version")} if h else None
-        g["state"] = "open" if not h else "filled" if h["basis"] == g["basis"] else "confirm"
+        g["state"] = ("proposed" if g["optional"] else "open") if not h else "filled" if h["basis"] == g["basis"] else "confirm"
     return found
+
+
+def waiting(gap):
+    """A proposed value can be replaced but nobody has to."""
+    return gap["state"] in ("open", "confirm")
 
 
 def apply(tables, found):
@@ -136,7 +143,7 @@ def apply(tables, found):
         for n, row in enumerate(rows):
             new = {c: cells[table, canonical(_key_of(table, row)), c] for c in columns if (table, canonical(_key_of(table, row)), c) in cells}
             if new:
-                rows[n] = {**row, **new}
+                rows[n] = {**row, **new, **({"Variable Status": "Entered by a person"} if table == "Fields" else {})}
     if slots:
         fill = lambda text, dta: SLOT.sub(lambda m: slots.get((dta, m[1]), m[0]), text)
         for table in ("DTA_Study", "DTA_Requirements"):
@@ -217,13 +224,15 @@ def design_forms(tables, history):
         design = json.loads(h["value"]) if h else []
         forms.append({"key": form_key(oid), "form": oid, "name": f["FormName"], "basis": digest(canonical(oid)), "fields": design,
                       "entered": {k: h[k] for k in ("reviewer", "ts", "version")} if h else None})
-        for n, (question, kind, options) in enumerate(design, 1):
+        proposals = propose(f.get("Primary SDTM Domain"), [(q, TYPES[k]) for q, k, _ in design])
+        for n, ((question, kind, options), v) in enumerate(zip(design, proposals), 1):
             field = f"{oid}{n:02}"
             for order, choice in enumerate(["Yes", "No"] if kind == "yes/no" else options, 1):
                 lists.append({"CodelistID": field + "_CL", "CodedValue": choice.upper(), "Decode": choice, "Order": order})
-            fields.append({"FormOID": oid, "FieldOID": field, "Question Text": question, "Short Question Text": question, "CDASH Variable": PENDING,
+            fields.append({"FormOID": oid, "FieldOID": field, "Question Text": question, "Short Question Text": question, "CDASH Variable": v["cdash"],
                 "Data Type": TYPES[kind], "Codelist/Unit": field + "_CL" if TYPES[kind] == "codelist" else None,
-                "SDTM Target Domain": f.get("Primary SDTM Domain") or PENDING, "SDTM Target Variable": PENDING, "LibraryLevel": "Study",
+                "SDTM Target Domain": v["domain"], "SDTM Target Variable": v["variable"], "LibraryLevel": "Study",
+                "SDTM Test Code": PENDING if v.get("test") else None, "Variable Basis": v["basis"], "Variable Status": "To supply" if v["variable"] == PENDING else "Suggested",
                 **{k: f.get(k) for k in ("Classification", "Review State", "Source Activity IDs")}})
     return {**tables, "Fields": (tables["Fields"][0], fields), "Codelists": (tables["Codelists"][0], lists)}, forms
 

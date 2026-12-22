@@ -11,7 +11,12 @@ The first section of the local workbench turns a participant kit into a filled d
 | Draft | Suggested and approved mappings, labelled in **Review State** |
 | Reviewed | Approved mappings only. Refused while any mapping is open or stale, or a New form's log setting is undecided |
 
-**New forms** take their fields from the protocol concept. CDASH and SDTM variables are marked `PENDING`; they are never guessed. The `N…` form name is provisional.
+**New forms** take their fields from the protocol concept and bring what a form needs:
+- **Variables.** Each field gets a proposed CDASH and SDTM variable from its wording, type and domain, with the reason. Results in a Findings domain go to `--ORRES` and still need a test code. A field with no standard home is proposed as a supplemental qualifier. Approving the form approves its proposals, and any of them can be replaced.
+- **Checks and metadata.** Dates must not be in the future, and limits printed in a question become range checks. SDTM variables the library does not describe get a row, and so does each test.
+- **Library candidate.** *Yes* when another study in the kit needs a similar form, *Consider* for published scales and tests, otherwise *No*.
+
+The `N…` form name is provisional.
 
 ## Study-level items
 These sit at the end of the same list and are decided the same way.
@@ -66,8 +71,19 @@ python -m protocol2proof.core_check trial-design.zip --engine /path/to/cdisc-rul
 
 The summary separates findings, objections to the `TSVAL1` and `TSVAL2` columns that hold summary text over 200 characters, rules that need subject data or Define-XML, and rules that could not run. A rule that could not run is not a pass.
 
+## Try a change
+A what-if version applies a change that is not in the protocol, then drafts the whole study again. You can change a visit's day or window, move an endpoint to another visit, add or remove an activity at a visit, or change the planned number of participants. Changes can be combined by starting from another what-if.
+
+The new version is named after its base, such as `1.0-W1`, and opens in every view: changes, teams, review, lineage and download. Its decisions never count for a real version, and its workbook says it is not a protocol version. Moving an endpoint also moves the activities that measure it, and rewrites its old timepoint where the text names it. What-if versions stay in memory, six at most.
+
+## Lineage
+Any protocol element or output can be the starting point. The map shows what it comes from and what follows from it, grouped by kind. The *Lineage_Records* sheet has one row for each artifact: protocol source, protocol section, library origin, and whether it is unchanged, added or modified since the version before.
+
+## Compare two studies
+Forms, edit checks, review items, reports, vendor transfers, vendor tests and SDTM datasets are listed as shared or in one study only. Shared means the same library item, not the same clinical use.
+
 ## What a change touches
-**Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
+**Changes since the previous version** classifies every protocol element as added, removed, modified or unchanged. It also lists the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
 
 **What depends on…** takes one visit, endpoint or activity and lists the output rows that follow from it. For a visit these are the schedule, visit check, trial visit and vendor visit, not the fields of every form used there.
 
@@ -85,6 +101,7 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
 - "Reused with modification" is suggested for vendor tests, not for forms.
+- Proposed variables follow wording rules. A data standards specialist should confirm them.
 - DMP items are chosen by domain and form, so the list is broad.
 - Supplied values are checked for format, not for clinical or vendor correctness.
 - Test cases are a specification. They have not been run in an EDC system.

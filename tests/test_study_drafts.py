@@ -281,7 +281,7 @@ class StudyDrafts(unittest.TestCase):
         self.assertEqual((grid["QGRIP"]["V01"], grid["QGRIP"]["V02"], grid["QGRIP"]["LOGS"]), ("X", "X", None))
 
     # 3. New forms
-    def test_new_form_can_be_approved_and_marks_unknown_values_pending(self):
+    def test_new_form_carries_proposed_variables_and_marks_unknown_values_pending(self):
         self.assertEqual(self.decide(("ACT-02", {})).status_code, 400)    # must say how it is filled in
         self.ok(("ACT-02", {"new_log": "yes", "new_name": "Balance Diary Form"}))
         form = self.forms()["N02"]
@@ -289,7 +289,11 @@ class StudyDrafts(unittest.TestCase):
                           form["Review State"]), ("Balance Diary Form", "Study", "Yes", "QS", "New", "Approved"))
         fields = [r for r in self.rows(self.draft()["tables"]["Fields"]) if r["FormOID"] == "N02"]
         self.assertEqual([f["Question Text"] for f in fields], ["Falls since last visit", "Dizzy spells"])
-        self.assertEqual({f["CDASH Variable"] for f in fields} | {f["SDTM Target Variable"] for f in fields}, {"PENDING"})
+        self.assertEqual({(f["CDASH Variable"], f["SDTM Target Domain"], f["SDTM Target Variable"], f["SDTM Test Code"], f["Variable Status"]) for f in fields},
+                         {("QSORRES", "QS", "QSORRES", "PENDING", "Approved with the form")})
+        self.assertEqual((form["Library Candidate"], self.forms()["N07"]["Library Candidate"]), ("Consider", "No"))
+        tests = [r for r in self.rows(self.draft()["tables"]["SDTM_Variables"]) if r["Domain"] == "QS"]
+        self.assertEqual(len(tests), 5)                                   # the variable once, then one row for each test on N02 and N09
         self.assertEqual({f["Source Activity IDs"] for f in fields}, {"ACT-02"})
         codes = [r["CodedValue"] for r in self.rows(self.draft()["tables"]["Codelists"]) if r["CodelistID"] == "N0201_CL"]
         self.assertEqual(codes, ["NONE", "SOME"])

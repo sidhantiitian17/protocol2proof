@@ -1,7 +1,7 @@
 /* Values, form fields and test cases a person supplies. All text is written with textContent. */
 import {make} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
-export const isOpen=v=>v.state!=='filled';
+export const isOpen=v=>v.state==='open'||v.state==='confirm';
 /* Only what changed is sent, so an untouched answer keeps its original name and date. */
 export const changedValues=(items,read)=>items.map(i=>({i,value:read(i.key).trim()})).filter(({i,value})=>value!==i.value||(i.state==='confirm'&&value)).map(({i,value})=>({key:i.key,basis:i.basis,value}));
 export function parseFields(text,types){
@@ -33,7 +33,7 @@ function draw(){
  const form=$('values-form'),[kind,...rest]=$('group').value.split('|'),id=rest.join('|');form.replaceChildren();if(!data||!$('group').value)return;
  if(kind==='v')for(const v of data.values.filter(x=>x.group===id)){
   const c=make('input',null,{maxlength:v.max,autocomplete:'off'});c.value=v.value;c.dataset.key=v.key;
-  form.append(input(`${v.field}: ${v.label}`,[v.current&&'Library text: '+v.current,v.format&&'Use '+v.format+'.',v.state==='confirm'?'The protocol changed since this was entered. Save to confirm it.':by(v.entered)].filter(Boolean).join(' '),c));
+  form.append(input(`${v.field}: ${v.label}`,[v.current&&(v.optional?'Proposed: ':'Library text: ')+v.current,v.format&&'Use '+v.format+'.',v.state==='confirm'?'The protocol changed since this was entered. Save to confirm it.':by(v.entered)].filter(Boolean).join(' '),c));
  }
  if(kind==='f'){const f=data.forms.find(x=>x.key===id),t=make('textarea',null,{rows:8,id:'draft-field-lines'});t.value=fieldLines(f.fields);
   form.append(input(`Fields for ${f.name}`,`One field per line: question | type | choices. Types: ${data.types.join(', ')}. Separate choices with a semicolon. ${by(f.entered)}`,t))}

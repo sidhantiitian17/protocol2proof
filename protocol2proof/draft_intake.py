@@ -62,7 +62,7 @@ def open_protocol(catalog, raw, check):
         listed = {s["id"]: s["versions"] for s in catalog.list()["studies"]}
         if version in listed.get(study, ()) or study in ("lantern", "lantern-workbook", "orbit"):
             raise IntakeRefused(f"{study} version {version} is already open. Change the version in the file to compare them.")
-        if len(catalog.uploads) >= MAX_OPEN:
+        if len(catalog.uploads) - len(catalog.whatifs) >= MAX_OPEN:
             raise IntakeRefused(f"{MAX_OPEN} files are already open. Restart the server to clear them.")
         catalog.register(study, version, payload, digest)
         try:

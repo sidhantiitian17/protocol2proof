@@ -57,8 +57,8 @@ class DraftValues(unittest.TestCase):
         self.assertTrue({"DTA|T-LAB|Vendor name", "DTA|T-LAB|DTA version", "DTA_Visit_Map|T-LAB|Baseline|ProviderVisitCode",
                          "DTA_Concepts|T-LAB|B-peptide (fasting)|VendorTestCode"} <= set(keys))
         pending = sum(v == "PENDING" for n in ("Fields", "DTA_Concepts", "DTA_Visit_Map") for r in self.table(n)
-                      for k, v in r.items() if k in ("CDASH Variable", "SDTM Target Domain", "SDTM Target Variable", "ConceptID", "VendorTestCode", "ProviderVisitCode"))
-        self.assertEqual(sum(k.split("|")[0] in ("Fields", "DTA_Concepts", "DTA_Visit_Map") for k in keys), pending)
+                      for k, v in r.items() if k in ("CDASH Variable", "SDTM Target Domain", "SDTM Target Variable", "SDTM Test Code", "ConceptID", "VendorTestCode", "ProviderVisitCode"))
+        self.assertEqual(sum(g["key"].split("|")[0] in ("Fields", "DTA_Concepts", "DTA_Visit_Map") and not g["optional"] for g in self.values()["values"]), pending)
 
     def test_a_vendor_value_fills_the_transfer_and_its_summary(self):
         self.saved(**{"DTA|T-LAB|Vendor name": "Acme Labs", "DTA|T-LAB|DTA version": "0.1", "DTA_Visit_Map|T-LAB|Baseline|ProviderVisitCode": "BL",
@@ -130,6 +130,14 @@ class DraftValues(unittest.TestCase):
         self.assertEqual([list(r.values()) for r in self.table("TestCases") if r["Check ID"] == "EC-3"], [["EC-3", *c] for c in cases])
         self.assertFalse(any(o["Item"] == "TestCases" for o in self.draft()["open"]))
 
+    def test_a_proposed_variable_can_be_replaced_but_does_not_have_to_be(self):
+        key = "Fields|N02|N0201|SDTM Target Variable"
+        self.assertEqual((self.gap(key)["state"], self.gap(key)["current"]), ("proposed", "QSORRES"))
+        self.saved(**{key: "QSSTRESC", "Fields|N02|N0201|SDTM Test Code": "FALLS"})
+        row = next(r for r in self.table("Fields") if r["FieldOID"] == "N0201")
+        self.assertEqual((row["SDTM Target Variable"], row["Variable Status"]), ("QSSTRESC", "Entered by a person"))
+        self.assertEqual(self.gap(key)["state"], "filled")
+
     def test_missing_trial_summary_parameters_can_be_supplied(self):
         self.assertEqual(self.fill(**{"TS|SSTDTC": "1 March 2027"}).status_code, 400)
         self.saved(**{"TS|SSTDTC": "2027-03-01", "TS|SDTIGVER": "3.4"})
@@ -145,7 +153,7 @@ class DraftValues(unittest.TestCase):
         self.assertEqual([(r[2], r[3], r[4], r[7]) for r in rows], [("Vendor name", "=1+1", "Rae", "In use")])
         self.assertEqual(book["Supplied_Values"]["D2"].data_type, "s")
         left = int(next(r[1] for r in book["README"].iter_rows(values_only=True) if r[0] == "Values still to supply"))
-        self.assertEqual(left, sum(g["state"] != "filled" for g in self.values()["values"]))
+        self.assertEqual(left, sum(g["state"] in ("open", "confirm") for g in self.values()["values"]))
 
 
 if __name__ == "__main__":

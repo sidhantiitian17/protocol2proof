@@ -3,7 +3,7 @@ import {make,titleOf,whyOf} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
 export const previousVersion=(versions,current)=>versions[versions.indexOf(current)-1]??null;
 export function changeText(c){
- if(c.change!=='changed')return (c.change==='added'?'Added. ':'Removed. ')+(c.after||c.before);
+ if(c.change!=='modified')return (c.change==='added'?'Added. ':'Removed. ')+(c.after||c.before);
  if(c.aspect==='visits')return [c.before&&`No longer at: ${c.before}.`,c.after&&`Now also at: ${c.after}.`].filter(Boolean).join(' ');
  return `${c.aspect[0].toUpperCase()+c.aspect.slice(1)}: “${c.before||'blank'}” became “${c.after||'blank'}”`;
 }

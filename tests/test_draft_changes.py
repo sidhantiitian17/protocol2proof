@@ -38,7 +38,9 @@ class DraftChanges(unittest.TestCase):
     # version changes
     def test_changes_say_what_moved_and_ignore_renumbering(self):
         got = self.get("/changes", since="1.0")
-        rows = {(c["area"], c["what"]): c for c in got["protocol"]}
+        rows = {(c["area"], c["what"]): c for c in got["protocol"] if c["change"] != "unchanged"}
+        self.assertEqual({c["change"] for c in got["protocol"]}, {"modified", "unchanged"})
+        self.assertGreater(len(got["protocol"]), 15)                        # every element is classified
         self.assertEqual(set(rows), {("Activities", "Grip strength"), ("Eligibility", "IN-1")})
         self.assertEqual((rows["Activities", "Grip strength"]["before"], rows["Activities", "Grip strength"]["after"]), ("Week 4", ""))
         self.assertEqual((rows["Eligibility", "IN-1"]["before"], rows["Eligibility", "IN-1"]["after"]), ("Aged 18 or over", "Aged 21 or over"))
@@ -50,12 +52,12 @@ class DraftChanges(unittest.TestCase):
 
     def test_a_version_compared_with_itself_has_no_changes(self):
         got = self.get("/changes", version="1.0", since="1.0")
-        self.assertEqual((got["protocol"], got["outputs"], got["review_again"]), ([], [], []))
+        self.assertEqual(({c["change"] for c in got["protocol"]}, got["outputs"], got["review_again"]), ({"unchanged"}, [], []))
 
     def test_reordering_and_new_ids_are_not_changes_but_a_reworded_label_is(self):
         old = [("Visits", "E1", "Baseline", {"day": "1"}), ("Visits", "E2", "Week 4", {"day": "29"})]
-        self.assertEqual(compare(old, [("Visits", "E9", "Week 4", {"day": "29"}), ("Visits", "E8", "Baseline", {"day": "1"})]), [])
-        change, = compare(old, [old[0], ("Visits", "E2", "Month 1", {"day": "29"})])
+        self.assertEqual(compare(old, [("Visits", "E9", "Week 4", {"day": "29"}), ("Visits", "E8", "Baseline", {"day": "1"})])[0]["change"], "unchanged")
+        _, change = compare(old, [old[0], ("Visits", "E2", "Month 1", {"day": "29"})])
         self.assertEqual((change["aspect"], change["before"], change["after"]), ("wording", "Week 4", "Month 1"))
         added, removed = compare(old[:1], [("Visits", "E7", "Week 9", {"day": "64"})])
         self.assertEqual((added["change"], added["what"], removed["change"], removed["what"]), ("added", "Week 9", "removed", "Baseline"))
@@ -89,7 +91,7 @@ class DraftChanges(unittest.TestCase):
         self.assertFalse(self.open(doc).json()["added"])
         study = next(s for s in self.client.get("/api/studies").json()["studies"] if s["id"] == STUDY)
         self.assertEqual((study["versions"], study["source"]), (["1.0", "2.0", "3.0"], "private_participant_kit"))
-        self.assertEqual(self.get("/changes", version="3.0", since="2.0")["protocol"], [])
+        self.assertEqual(self.get("/changes", version="3.0", since="2.0")["outputs"], [])
         self.assertTrue(self.get("", version="3.0")["available"])
         self.assertEqual(self.client.get("/api/study", params={"study": STUDY, "version": "3.0"}).status_code, 200)
 

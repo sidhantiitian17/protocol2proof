@@ -5,7 +5,7 @@ import {setAskScope} from './draft-ask.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Approved',rejected:'Rejected',stale:'Review again'};
-const WHY={activity:'activity description',concepts:'data concept',schedule:'visits',conditions:'conditions',eligibility:'eligibility criteria',suggestion:'suggested form',library:'library form',activities:'activities',tests:'tests',visits:'visits',template:'transfer template',arms:'arms and elements',summary:'study summary',endpoints:'endpoints'};
+const WHY={activity:'activity description',concepts:'data concept',schedule:'visits',conditions:'conditions',eligibility:'eligibility criteria',variables:'proposed variables',suggestion:'suggested form',library:'library form',activities:'activities',tests:'tests',visits:'visits',template:'transfer template',arms:'arms and elements',summary:'study summary',endpoints:'endpoints'};
 export const needsReview=item=>item.state==='suggested'||item.state==='stale';
 export const filterItems=(items,show)=>items.filter(i=>show==='all'||(show==='todo'?needsReview(i):i.state===show));
 export const shownForms=item=>item.state==='approved'?item.decision.forms:item.forms;

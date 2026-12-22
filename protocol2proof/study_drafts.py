@@ -15,13 +15,14 @@ from pathlib import Path
 import re
 import sqlite3
 from threading import Lock
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
-from . import draft_ask, draft_changes, draft_design, draft_quality, draft_values
+from . import draft_ask, draft_changes, draft_compare, draft_design, draft_lineage, draft_quality, draft_values, draft_variables, draft_whatif
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
@@ -186,6 +187,13 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
             evidence.append({"kind": "Fields the protocol needs", "text": ", ".join(names[:12]) +
                              (f" and {len(names) - 12} more" if len(names) > 12 else ""),
                              "source": f"{len(linked)} biomedical concept(s)"})
+        domain = next(iter(domains)) if len(domains) == 1 else None
+        variables = draft_variables.propose(domain, [(p["name"], "codelist" if p.get("responseCodes") else p.get("datatype"))
+                                                      for b in linked for p in b.get("properties", [])]) if "NEW" in proposed else []
+        if any(v["variable"] != PENDING for v in variables):
+            questions = [p["name"] for b in linked for p in b.get("properties", [])]
+            evidence.append({"kind": "Proposed variables", "text": "; ".join(f"{q}: {v['domain']}.{v['variable']}" for q, v in zip(questions, variables)),
+                             "source": "approved together with this form"})
         for oid in proposed:
             if oid in forms:
                 evidence.append({"kind": "Library form", "text": f"{forms[oid]['name']}: {forms[oid]['description']}",
@@ -202,6 +210,7 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
             "conditions": sorted(filter(None, conditions[aid])),
             "eligibility": criteria if "eligib" in (info.get("category") or "").lower() else [],
             "suggestion": [d["tier"], proposed, d["citation"] and d["citation"]["text"]],
+            "variables": variables,
             "library": [[form_rows[o], fields[o]] for o in proposed if o in form_rows],
         }
         parts = {k: digest(canonical(v)) for k, v in basis_parts.items()}
@@ -211,8 +220,8 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
             "key": aid, "activity": activity["name"], "tier": d["tier"], "why": d["why"], "forms": proposed,
             "classification": "New" if proposed == ["NEW"] else "Reused" if proposed else None,
             "match_score": score, "score_basis": basis, "alternatives": [a for a in d["alternatives"] if a in forms],
-            "new_name": (name[:1].upper() + name[1:])[:80], "domain": next(iter(domains)) if len(domains) == 1 else None,
-            "encounters": sorted(seen_at[aid]), "evidence": evidence, "bulk_ok": strong,
+            "new_name": (name[:1].upper() + name[1:])[:80], "domain": domain,
+            "encounters": sorted(seen_at[aid]), "variables": variables, "evidence": evidence, "bulk_ok": strong,
             "parts": parts, "dep_hash": digest(canonical(parts))})
     return items, [{"form": u["form"], "text": u["citation"]["text"]} for u in unassigned]
 
@@ -293,7 +302,7 @@ def new_form_oid(key, taken):
     return oid
 
 
-def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
+def build(doc, items, tables, *, reviewed, log_only=(), notes=(), elsewhere=()):
     """Outputs in the library's own columns. ``reviewed`` keeps approved mappings only."""
     ver, design = _design(doc)
     concepts = {b["id"]: b for b in ver.get("biomedicalConcepts", [])}
@@ -362,30 +371,37 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
             continue
         forms.append({"FormOID": oid, "FormName": entry["name"], "Primary SDTM Domain": entry["domain"] or PENDING,
                       "LibraryLevel": "Study", "IsLog": is_log, "Description": "Drafted from the protocol concept", **extra})
+        kinds = [(p["name"], "codelist" if p.get("responseCodes") else p.get("datatype"))
+                 for k in entry["keys"] for b in activities[k].get("biomedicalConceptIds", []) for p in concepts[b].get("properties", [])]
+        variables = draft_variables.propose(entry["domain"], kinds)
+        forms[-1]["Library Candidate"], forms[-1]["Candidate Reason"] = draft_variables.candidate(entry["name"], entry["domain"], variables, elsewhere)
         props = [p for k in entry["keys"] for b in activities[k].get("biomedicalConceptIds", [])
                  for p in concepts[b].get("properties", [])]
-        for n, p in enumerate(props, 1):
+        for n, (p, v) in enumerate(zip(props, variables, strict=True), 1):
             field, codes = f"{oid}{n:02}", p.get("responseCodes") or []
             for order, c in enumerate(codes, 1):
                 codelists.append({"CodelistID": field + "_CL", "CodedValue": c["code"]["code"],
                                   "Decode": c["code"].get("decode"), "Order": order})
             fields.append({"FormOID": oid, "FieldOID": field, "Question Text": p["name"], "Short Question Text": p["name"],
-                "CDASH Variable": PENDING, "Data Type": "codelist" if codes else p.get("datatype"),
-                "Codelist/Unit": field + "_CL" if codes else None, "SDTM Target Domain": entry["domain"] or PENDING,
-                "SDTM Target Variable": PENDING, "LibraryLevel": "Study", **extra})
+                "CDASH Variable": v["cdash"], "Data Type": "codelist" if codes else p.get("datatype"),
+                "Codelist/Unit": field + "_CL" if codes else None, "SDTM Target Domain": v["domain"], "SDTM Target Variable": v["variable"],
+                "SDTM Test Code": PENDING if v.get("test") else None, "Variable Basis": v["basis"], "LibraryLevel": "Study", **extra,
+                "Variable Status": "To supply" if v["variable"] == PENDING else "Approved with the form" if entry["states"] == {"Approved"} else "Suggested"})
+        study_level["study_checks"] += draft_variables.form_checks(forms[-1], [f for f in fields if f["FormOID"] == oid])
     library = {o for o, e in chosen.items() if not e["new"]}
     down = _downstream(tables, library, form_rows, fields)
     extra = ("Classification", "Review State", "Source Activity IDs")
     head = lambda name, *more: [*tables[name][0], *(m for m in more if m not in tables[name][0])]
     marks = ("Classification", "Review State", "Source Activity IDs")
     down["checks"] = study_level["study_checks"] + [{**r, "Classification": "Reused"} for r in down["checks"]]
-    cases, _ = draft_design.library_cases(r for r in down["checks"] if r["Classification"] == "Reused")
+    cases, _ = draft_design.library_cases(r for r in down["checks"] if r.get("Check Category / Type") != "Visit window")
     critical = [{**r, **mark} for e, mark in ends for r in draft_design.critical_data([e], by_activity, chosen)]
     down["dmp"] = [{**r, "ItemID": f"STUDY-CDP-{n:03}"} for n, r in enumerate(critical, 1)] + down["dmp"]
     endpoint_rows = [{**r, **mark} for e, mark in ends for r in draft_design.endpoint_rows([e], by_activity)]
     dta = lambda name, *more: (head(name, *more, "Review State"), study_level[name])
     out = {
-        "Forms": (head("forms", *extra), forms), "Fields": (head("fields", *extra), fields),
+        "Forms": (head("forms", "Library Candidate", "Candidate Reason", *extra), forms),
+        "Fields": (head("fields", "SDTM Test Code", "Variable Status", "Variable Basis", *extra), fields),
         "Codelists": (head("codelists"), [r for r in tables["codelists"][1] if r["CodelistID"] in used] + codelists),
         "Visits": (list(VISIT_COLUMNS), plan),
         "Form_by_Visit": (["FormOID", "FormName", *(v["FolderOID"] for v in plan), "LOGS", *reversed(extra)], grid),
@@ -454,20 +470,23 @@ def _downstream(tables, library, form_rows, fields):
     return out
 
 
-def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=()):
+def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=(), records=(), what_if=""):
     book = Workbook()
     book.remove(book.active)
     status = ("Reviewed mappings only. Not clinical, sponsor or regulatory approval." if reviewed else
               "Draft. Contains suggestions that no one has approved; see Review State.")
+    if what_if:
+        status = f"What-if draft, not a protocol version. Change tried: {what_if}"
     _add_sheet(book, "README", ("Item", "Value"), [{"Item": k, "Value": v} for k, v in {
         "Study": study, "Protocol version": version, "Status": status,
         "PENDING": "A person must supply this value. It was not found in the protocol or library.",
-        "Values still to supply": str(sum(g["state"] != "filled" for g in gaps)),
+        "Values still to supply": str(sum(map(draft_values.waiting, gaps))),
         "Content SHA-256": digest(canonical({k: r for k, (_, r) in tables.items()}))}.items()])
     for name, (columns, rows) in tables.items():
         _add_sheet(book, name, columns, rows)
     _add_sheet(book, "Lineage", ("FormOID", "Activity ID", "Activity", "Classification", "Review State", "Match Score",
                "Rationale", "Evidence", "Protocol Source", "Reviewer", "Reason"), lineage)
+    _add_sheet(book, "Lineage_Records", draft_lineage.RECORDS, records)
     _add_sheet(book, "Open_Items", ("Item", "Activity", "Issue", "Blocks reviewed export"), open_items)
     _add_sheet(book, "Automatic_Checks", draft_quality.COLUMNS, quality)
     _add_sheet(book, "Supplied_Values", draft_values.VALUES, draft_values.supplied_rows(gaps))
@@ -565,7 +584,7 @@ def check_decisions(body, items, forms):
 class DraftDesk:
     def __init__(self, catalog, store=None):
         self._catalog, self._store, self._lock = catalog, store, Lock()
-        self._library, self._cache, self._values = None, {}, None
+        self._library, self._cache, self._values, self._others = None, {}, None, None
 
     @property
     def store(self):
@@ -603,22 +622,24 @@ class DraftDesk:
     def view(self, study, version, *, reviewed=False):
         doc, items, unassigned, notes = self.items(study, version)
         rules, _, tables, recipe, _ = self._bound()
-        history = self.store.history(study)
+        whatifs = self._catalog.whatifs
+        history = draft_whatif.visible(self.store.history(study), study, version, whatifs)
         rows = with_state(items, history)
-        out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"], notes=notes)
-        supplied = self.values.history(study)
+        out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"], notes=notes, elsewhere=self.elsewhere(study))
+        supplied = draft_whatif.visible(self.values.history(study), study, version, whatifs)
         out, designs = draft_values.design_forms(out, supplied)
         gaps = draft_values.status(draft_values.gaps(out), supplied)
         out = draft_values.apply(out, gaps)
         columns, cases = out["TestCases"]
         have = {r["Check ID"] for r in cases}
         uncovered = [r for r in out["EditChecks"][1] if r["Check ID"] not in have]
+        out = draft_variables.metadata(out, tables)
         written, done = draft_values.written_cases(uncovered, supplied)
         out["TestCases"] = columns, [*cases, *written]
         note = lambda item, activity, issue: open_items.append({"Item": item, "Activity": activity, "Issue": issue, "Blocks reviewed export": "No"})
         waiting = defaultdict(int)
         for g in gaps:
-            waiting[g["group"]] += g["state"] != "filled"
+            waiting[g["group"]] += draft_values.waiting(g)
         for group, n in waiting.items():
             if n:
                 note("Values", group, f"{n} value(s) to supply")
@@ -635,6 +656,51 @@ class DraftDesk:
         return dict(quality=quality, items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
                     preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
+    def elsewhere(self, study):
+        """New forms other supplied studies need. What-if and opened files are left out."""
+        if self._others is None:
+            found = []
+            for s, v in self._catalog._members:
+                if (s, v) not in self._catalog.uploads:
+                    found += [(s, i["new_name"]) for i in self.items(s, v)[1] if i["forms"] == ["NEW"]]
+            self._others = found
+        return [x for x in self._others if x[0] != study]
+
+    def before(self, study, version):
+        """The version to compare with: a what-if's base, or the real version before this one."""
+        if draft_whatif.is_whatif(version):
+            return draft_whatif.base_of(version)
+        real = next(([v for v in s["versions"] if not draft_whatif.is_whatif(v)] for s in self._catalog.list()["studies"] if s["id"] == study), [])
+        at = real.index(version) if version in real else 0
+        return real[at - 1] if at else None
+
+    def _plain(self, study, version):
+        """Outputs before any decision, for comparing versions."""
+        rules, _, tables, recipe, _ = self._bound()
+        doc, items, _, notes = self.items(study, version)
+        out, _, _ = build(doc, with_state(items, []), tables, reviewed=False, log_only=recipe["log_only"], notes=notes, elsewhere=self.elsewhere(study))
+        return draft_variables.metadata(out, tables)
+
+    def _sections(self, study, version):
+        activities = _design(self.items(study, version)[0])[1]["activities"]
+        return {a["id"]: a["name"] for a in activities}, {a["id"]: _ext(a).get("m11Section") for a in activities}
+
+    def lineage(self, study, version, id_=None):
+        v = self.view(study, version)
+        nodes, down = draft_lineage.build({**v, "items": [i for i in v["items"] if i["state"] != "rejected"]}, *self._sections(study, version))
+        if id_ is None:
+            return {"elements": [{"id": n["id"], "kind": n["kind"], "label": n["label"][:140]} for n in nodes.values()]}
+        return draft_lineage.focus(nodes, down, id_)
+
+    def records(self, study, version, view):
+        since = self.before(study, version)
+        return draft_lineage.records(view, *self._sections(study, version), before=self._plain(study, since) if since else None)
+
+    def compare(self, study, version, other, other_version):
+        if study == other:
+            raise HTTPException(400, "Choose a different study. Use the changes view for versions of one study.")
+        return draft_compare.compare(self.view(study, version)["tables"], self.view(other, other_version)["tables"])
+
     def changes(self, study, version, since):
         """Protocol differences, draft output differences and items to look at again. Decisions play no part."""
         rules, _, tables, recipe, _ = self._bound()
@@ -642,7 +708,8 @@ class DraftDesk:
         for v in (since, version):
             doc, items, _, notes = self.items(study, v)
             ver, design = _design(doc)
-            out, _, _ = build(doc, with_state(items, []), tables, reviewed=False, log_only=recipe["log_only"], notes=notes)
+            out, _, _ = build(doc, with_state(items, []), tables, reviewed=False, log_only=recipe["log_only"], notes=notes, elsewhere=self.elsewhere(study))
+            out = draft_variables.metadata(out, tables)
             found[v] = draft_changes.facts(ver, design, _ext, visits(doc)), items, out
         (old, was, before), (new, now, after) = found[since], found[version]
         outputs = draft_changes.output_changes(before, after, rules["teams"])
@@ -729,7 +796,7 @@ def attach(app, catalog, read_json, read_body, store=None):
         written = defaultdict(list)
         for r in v["written"]:
             written[r["Check ID"]].append([r[c] for c in draft_design.CASES[1:]])
-        shown = ("key", "group", "label", "field", "current", "max", "format", "basis", "value", "entered", "state")
+        shown = ("optional", "key", "group", "label", "field", "current", "max", "format", "basis", "value", "entered", "state")
         return {"values": [{k: g[k] for k in shown} for g in v["gaps"]], "forms": v["designs"], "types": list(draft_values.TYPES),
                 "checks": [{"key": draft_values.case_key(c["Check ID"]), "id": c["Check ID"], "logic": c.get("Condition / Logic (Plain English)"),
                             "message": c.get("Query / Message Text"), "basis": draft_values.check_basis(c), "cases": written[c["Check ID"]],
@@ -748,6 +815,37 @@ def attach(app, catalog, read_json, read_body, store=None):
             raise HTTPException(400, str(exc)) from exc
         desk.values.add(study, version, reviewer, entries)
         return {"recorded": len(entries)}
+
+    @app.post("/api/study-draft/what-if")
+    async def try_change(request: Request, study: str, version: str):
+        body = await read_json(request)
+        try:
+            return await run_in_threadpool(draft_whatif.create, catalog, study, version, body, desk.view)
+        except (draft_whatif.WhatIfRefused, DraftUnavailable) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.delete("/api/study-draft/what-if")
+    def close_change(request: Request, study: str, version: str):
+        if request.headers.get("origin") and urlsplit(request.headers["origin"]).netloc != request.headers.get("host"):
+            raise HTTPException(403, "Cross-origin request not allowed.")
+        with catalog.upload_lock:
+            draft_whatif.remove(catalog, study, version)
+            desk._cache.pop((study, version), None)
+        return {"closed": version}
+
+    @app.get("/api/study-draft/lineage")
+    def study_lineage(study: str, version: str, id: str | None = None):
+        try:
+            return desk.lineage(study, version, id)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/study-draft/compare")
+    def study_compare(study: str, version: str, other: str, other_version: str):
+        try:
+            return desk.compare(study, version, other, other_version)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/study-draft/changes")
     def study_changes(study: str, version: str, since: str):
@@ -800,6 +898,7 @@ def attach(app, catalog, read_json, read_body, store=None):
         if reviewed and blocking:
             raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed export.")
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_{scope}.xlsx")
-        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"]),
+        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"],
+                                 records=desk.records(study, version, v), what_if=catalog.whatifs.get((study, version), {}).get("change", "")),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{name}"'})

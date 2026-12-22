@@ -154,7 +154,8 @@ def _envelope(result, library):
 
 
 def _version_sort(v):
-    return tuple(int(token) for token in v.split("."))
+    base,_,what_if=v.partition("-W")
+    return tuple(int(token) for token in base.split(".")),int(what_if or 0)
 
 
 class StudyCatalog:
@@ -167,6 +168,7 @@ class StudyCatalog:
         self._kit = Path(kit) if kit else None
         self._library_reader, self._reconcile = library_reader, reconciler
         self._members = {}
+        self.whatifs, self.whatif_count = {}, 0           # hypothetical versions, see draft_whatif
         self.uploads, self.upload_lock = {}, Lock()       # opened this session, never written to disk
         self._private_library = None
         self._crosswalk_inputs = dict(crosswalk_inputs or {})
@@ -226,7 +228,8 @@ class StudyCatalog:
         return {"default_study":"lantern","studies":[
             {"id":s, "label":{"lantern":"Lantern","orbit":"Orbit","lantern-workbook":"Lantern · Eight-family tutorial"}.get(s,s),
              "source":"synthetic" if s in {"lantern","orbit","lantern-workbook"} else "private_participant_kit" if s in supplied else "opened_this_session",
-             "versions":sorted(versions,key=_version_sort)}
+             "versions":sorted(versions,key=_version_sort),
+             "what_if":{v:w["change"] for (name,v),w in self.whatifs.items() if name==s}}
             for s,versions in studies.items()]}
 
     def _read_inputs(self, study, version):

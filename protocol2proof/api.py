@@ -281,7 +281,7 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
         if (not isinstance(body,dict) or set(body)!={"confirm"} or
             body["confirm"] is not True or version==other_version):
             raise HTTPException(400,"Confirm carry-forward to a different study version.")
-        versions=next((s["versions"] for s in catalog.list()["studies"] if s["id"]==study),[])
+        versions=next(([v for v in s["versions"] if v not in s["what_if"]] for s in catalog.list()["studies"] if s["id"]==study),[])
         if version not in versions or other_version not in versions or versions.index(other_version)!=versions.index(version)+1:
             raise HTTPException(400,"Select the immediately following version.")
         return workflow().amend(catalog.build(study,version),catalog.build(study,other_version))

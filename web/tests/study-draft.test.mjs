@@ -13,8 +13,8 @@ test('a missing score is explained and never shown as zero',()=>{
 });
 test('a change reads as a sentence and only the first version has nothing before it',()=>{
  assert.equal(previousVersion(['1.0','2.0'],'2.0'),'1.0');assert.equal(previousVersion(['1.0','2.0'],'1.0'),null);
- assert.equal(changeText({change:'changed',aspect:'visits',before:'Week 8',after:''}),'No longer at: Week 8.');
- assert.equal(changeText({change:'changed',aspect:'value',before:'',after:'60'}),'Value: “blank” became “60”');assert.equal(changeText({change:'added',before:'',after:'day: 8'}),'Added. day: 8');
+ assert.equal(changeText({change:'modified',aspect:'visits',before:'Week 8',after:''}),'No longer at: Week 8.');
+ assert.equal(changeText({change:'modified',aspect:'value',before:'',after:'60'}),'Value: “blank” became “60”');assert.equal(changeText({change:'added',before:'',after:'day: 8'}),'Added. day: 8');
  assert.equal(countText({added:1,changed:0,removed:2}),'1 added, 2 removed');assert.deepEqual(byTeam([{team:'A',n:1},{team:'B',n:2},{team:'A',n:3}]).map(([t,r])=>[t,r.length]),[['A',2],['B',1]]);
 });
 test('protocol text is never parsed as HTML, and every element the script uses exists',async()=>{
