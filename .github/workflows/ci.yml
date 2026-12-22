@@ -25,7 +25,30 @@ jobs:
       - name: Python synthetic tests
         run: python -m unittest discover -s tests -v
       - name: Frontend logic and static contracts
-        run: node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs
+        run: node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs tests/shared_amendment_ui.test.cjs
+
+  container-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build local-only application image
+        run: docker build -f deploy/shared/Dockerfile -t p2p-ci:smoke .
+      - name: Exercise shipped app on isolated loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -f "$d/key" "$d/cert"; rmdir "$d"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$d/key" -out "$d/cert" 2>/dev/null
+          python -c 'import json,sys,pathlib as p; d=p.Path(sys.argv[1]); print(json.dumps({k:(d/k).read_text() for k in ("cert","key")}))' "$d" |
+            docker run --rm -i --network none --cap-drop ALL --read-only --security-opt no-new-privileges \
+              --tmpfs /tmp:rw,nosuid,nodev,noexec --tmpfs /state:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700 \
+              --env PYTHONPATH=/app --mount type=bind,src="$PWD/tests/image_smoke.py",dst=/image_smoke.py,readonly \
+              --entrypoint python p2p-ci:smoke /image_smoke.py
 
   browser:
     runs-on: ubuntu-22.04

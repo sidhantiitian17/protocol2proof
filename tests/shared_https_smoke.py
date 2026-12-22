@@ -93,7 +93,7 @@ def run(browser=False):
         raise RuntimeError("Run browser smoke as a non-root user; no sandbox fallback.")
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp); state=root/"state"; cert=root/"tls.crt"; key=root/"tls.key"
-        keys={user:provision(state,user,role,ws,["lantern:1"])
+        keys={user:provision(state,user,role,ws,["lantern:1","lantern:2"] if user=="writer" else ["lantern:1"])
               for user,role,ws in [("writer","reviewer","red"),("reader","viewer","red"),("other","viewer","blue")]}
         subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
                 "-addext","subjectAltName=DNS:localhost","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
@@ -126,7 +126,15 @@ def run(browser=False):
                 assert clients["reader"].get("/shared/lantern/1/history").json()[0]["reviewer"]=="writer"
                 assert not clients["other"].get("/shared/lantern/1/history").json()
                 assert clients["reader"].get("/shared/lantern/1/export.xlsx").content.startswith(b"PK")
-                print("PASS: real verified TLS, reviewer write, viewer denial, isolated workspace, draft XLSX.")
+                amendment="/shared/lantern/1/proposal-amendment/2"
+                assert clients["reader"].get(amendment).status_code==403
+                writer_scopes=clients["writer"].get("/shared/me").raise_for_status().json()["studies"]
+                reader_scopes=clients["reader"].get("/shared/me").raise_for_status().json()["studies"]
+                assert next(s for s in writer_scopes if s["key"]=="lantern:1")["next_version"]=="2"
+                assert reader_scopes==[{"key":"lantern:1"}]
+                preview=clients["writer"].get(amendment).raise_for_status().json()
+                assert preview["approvals_transferred"]==0 and preview["clinical_signoff"] is False
+                print("PASS: real verified TLS, reviewer write, viewer denial, workspace isolation, draft XLSX and authorized adjacent amendment.")
                 if browser:
                     current_rows=clients["reader"].get("/shared/lantern/1/queue").json()["rows"]
                     fresh=next(r for r in current_rows if r["state"]=="pending" and not r["blockers"] and (r["family"],r["row_id"])!=(row["family"],row["row_id"]))
@@ -157,6 +165,14 @@ def run(browser=False):
                             events=clients["reader"].get("/shared/lantern/1/history").json()
                             assert any(e["reviewer"]=="writer" and e["decision"]=="reject" and e["row_id"]==fresh["row_id"] and e["reason"]=="Browser evidence check." for e in events)
                             proposal_browser(page,clients["reader"])
+                            preview=page.get_by_role("button",name="Preview adjacent amendment")
+                            expect(preview).to_be_enabled()
+                            preview.click()
+                            expect(page.locator("#amend-summary")).to_contain_text("0 approvals transferred")
+                            expect(page.locator("#amend-counts")).to_contain_text("Eligible for reconfirmation (not approved)")
+                            page.get_by_label("Study and version").select_option("lantern:2")
+                            expect(page.locator("#amend-results")).to_be_hidden()
+                            expect(preview).to_be_disabled()
                             page.get_by_role("button",name="Sign out").click()
                             expect(page.get_by_role("button",name="Open workspace")).to_be_visible()
                             print("PASS: real Chromium authenticated sign-in, study review, attributed history and logout.")

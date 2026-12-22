@@ -218,8 +218,17 @@ def create_shared_app(state_dir, origin, *, now=time.monotonic, participant=None
     @app.get("/shared/me")
     def me(req:Request):
         a=access.principal(req)
+        ordered=json.loads(a["studies"])
+        granted=set(ordered)
+        neighbors={}
+        for scoped in catalog.list()["studies"]:
+            study=scoped["id"]
+            for before,after in zip(scoped["versions"],scoped["versions"][1:]):
+                left,right=f"{study}:{before}",f"{study}:{after}"
+                if left in granted and right in granted:
+                    neighbors[left]=after
         return {"user":a["user"],"workspace":a.get("workspace_label",a["workspace"]),"role":a["role"],
-                "studies":[{"key":s} for s in json.loads(a["studies"])],"draft_only":True}
+                "studies":[({"key":s,"next_version":neighbors[s]} if s in neighbors else {"key":s}) for s in ordered],"draft_only":True}
 
     def permitted_prior(a,study,version):
         versions=next(s["versions"] for s in catalog.list()["studies"] if s["id"]==study)

@@ -20,6 +20,14 @@ class WorkspaceReview(unittest.TestCase):
             self.keys[name] = shared.provision(self.root, name, role, workspace, ["lantern:1"])
         self.clock = [1000]
         self.app = shared.create_shared_app(self.root, ORIGIN, now=lambda:self.clock[0])
+    def test_account_study_order_preserved_with_scoped_neighbors(self):
+        from contextlib import closing
+        # Existing state may predate normalized enrollment order.
+        with closing(shared._db(self.root)) as db,db:
+            db.execute("UPDATE accounts SET studies=? WHERE user='one'", ('["orbit:1","lantern:2","lantern:1"]',))
+        c,_=self.login()
+        self.assertEqual(c.get('/shared/me').json()['studies'],[
+            {'key':'orbit:1'},{'key':'lantern:2'},{'key':'lantern:1','next_version':'2'}])
     def client(self):
         return TestClient(self.app, base_url=ORIGIN)
     def login(self, name="one"):

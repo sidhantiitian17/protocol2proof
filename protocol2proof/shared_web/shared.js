@@ -26,6 +26,7 @@ function renderRow() {
 }
 async function load() {
   const seq=++generation;
+  resetAmendment();
   current=""; proposalData=null; $("proposal-select").replaceChildren(); $("proposal-select").disabled=true;
   $("proposal-feedback").textContent=""; resetProposalExport(); renderProposal();
   $("decision").hidden=true; $("row").replaceChildren(); $("evidence").textContent="Loading…"; $("history").replaceChildren();
@@ -36,6 +37,7 @@ async function load() {
   const [q, events]=await Promise.all([api(base+"/queue"),api(base+"/history")]);
   if(seq!==generation) return;
   current=base; queue=q;
+  resetAmendment();
   $("row").replaceChildren(...q.rows.map((r,i)=>new Option(r.family+" · "+r.row_id,String(i))));
   $("lineage").href=base+"/lineage?expected_sha256="+encodeURIComponent(q.source_binding.protocol_sha256);
   $("persona").onchange=()=>{$("persona-view").href=base+"/personas/"+encodeURIComponent($("persona").value);}; $("persona").onchange();
@@ -225,3 +227,43 @@ for(const [id,ext] of [["proposal-download","json"],["proposal-download-xlsx","x
     finally{proposalBusy=false;if(seq===generation)renderProposal();}
   };
 }
+
+const amendmentLabels={new:"New",removed:"Removed",review_required:"Modified or unverified · review required",
+  eligible_for_reconfirmation:"Eligible for reconfirmation (not approved)",not_previously_approved:"Not previously approved"};
+function authorizedAmendment(account,key){
+  const row=account?.studies.find(item=>item.key===key);
+  const separator=key.indexOf(":");
+  if(separator<1 || typeof row?.next_version!=="string" || !row.next_version ||
+    row.next_version===key.slice(separator+1))return null;
+  return account.studies.some(item=>item.key===key.slice(0,separator+1)+row.next_version) ? row.next_version : null;
+}
+function resetAmendment(){
+  $("amend-results").hidden=true;
+  $("amend-rows").replaceChildren();
+  $("amend-counts").replaceChildren();
+  const next=current ? authorizedAmendment(actor,$("study").value) : null;
+  $("amend-preview").disabled=!next;
+  $("amend-state").textContent=next ? "Adjacent authorized version: "+next : "No adjacent version is available in this workspace.";
+}
+$("amend-preview").onclick=async()=>{
+  const next=authorizedAmendment(actor,$("study").value), seq=generation, base=current;
+  if(!base || !next)return;
+  resetAmendment(); $("amend-preview").disabled=true; $("amend-state").textContent="Comparing versions…";
+  try{
+    const result=await api(base+"/proposal-amendment/"+encodeURIComponent(next));
+    if(seq!==generation || base!==current || next!==authorizedAmendment(actor,$("study").value))return;
+    if(result.approvals_transferred!==0 || result.clinical_signoff!==false)
+      throw new Error("Invalid read-only amendment preview");
+    const entries=Object.entries(result.statuses);
+    if(entries.some(([,state])=>!Object.hasOwn(amendmentLabels,state)))throw new Error("Unknown amendment status");
+    const counts=Object.fromEntries(Object.keys(amendmentLabels).map(state=>[state,0]));
+    for(const [,state] of entries)counts[state]++;
+    $("amend-rows").replaceChildren(...entries.slice(0,100).map(([id,state])=>part("li",id+" · "+amendmentLabels[state])));
+    $("amend-counts").replaceChildren(...Object.entries(amendmentLabels).map(([state,label])=>part("li",label+": "+counts[state])));
+    $("amend-summary").textContent="0 approvals transferred. No clinical sign-off."+
+      (entries.length>100?" Showing the first 100 activities.":"");
+    $("amend-state").textContent="Compared against version "+next+".";
+    $("amend-results").hidden=false;
+  }catch(e){if(seq===generation)$("amend-state").textContent="Preview unavailable: "+e.message;}
+  finally{if(seq===generation)$("amend-preview").disabled=false;}
+};
