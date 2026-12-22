@@ -22,7 +22,9 @@ Measured on the participant kit: six studies, seven protocol versions.
 | Form-by-visit cells that match the two sample Collation Lists, rules only | 283 of 295, with none extra |
 | New fields given an SDTM target by AI | 516 of 516 |
 | New fields given a CDASH variable by AI | 422 of 516; the rest stay `PENDING` |
-| Edit checks with test cases, AI on | 1,717 of 1,717 |
+| Edit checks whose test cases cover both outcomes, or give the calculated value, AI on | 1,717 of 1,717 |
+| Eligibility texts over SDTM's 200 characters given a short form by AI, full text kept beside it | 16 of 16 |
+| Automatic checks that ask for a fix, AI on | 0 in all seven versions |
 | Hidden SDTM targets the best model named correctly | 98.1% of 162 |
 | Time for a full AI build | 42 to 214 seconds for each version, with Claude Opus 5.6 |
 
@@ -37,7 +39,7 @@ The guide (section 2.1) says a solution must address five questions.
 | **1. Interpret the protocol** reliably and completely | Reads visits, windows, activities, conditions, endpoints and eligibility from USDM JSON. Refuses files with broken links. Compares the ICH M11 Word document with it | All seven versions load and build |
 | **2. Match to the Global Library** and find gaps | Classes each match as Reused, Reused with modification or New, with a score and a reason. A need with no suitable form becomes a new form | 283 of 295 sample cells |
 | **3. Create new content** in line with CDISC | Rules and AI propose CDASH variables, SDTM targets, codelists, edit checks and test cases. The app checks each AI suggestion and labels it | 516 of 516 new fields have an SDTM target |
-| **4. Trace artifacts** and determine the impact of change | A clickable graph runs from protocol to output and back. Compares amendments and tries changes that are not in the protocol | About 900 to 1,300 lineage records for each version |
+| **4. Trace artifacts** and determine the impact of change | A clickable graph runs from protocol to output and back. Items that depend on a primary endpoint name it, and are flagged when it changes. Compares amendments and tries changes that are not in the protocol | About 900 to 1,300 lineage records for each version |
 | **5. Present outcomes** for efficient review | One screen, one list of decisions, group approval of exact matches, team views and questions in plain language | Written answers cite their sources |
 
 ### Focus areas and scenarios
@@ -48,7 +50,7 @@ The guide (section 2.1) says a solution must address five questions.
 | Protocol-to-artifact lineage (2.3b) | Select any row on the main screen; the `Lineage` workbook |
 | Minimal, modern interface (2.3c, 11) | The one-screen home page |
 | CARD-501 amendment (10) | Open version 2.0 and tick **Changes since 1.0** |
-| Hypothetical change (10) | **Try a change** shows affected outputs and teams, then regenerates the drafts |
+| Hypothetical change (10) | **Try a change** shows affected outputs and teams, lists items to check again, then regenerates the drafts |
 | Cross-study comparison (10) | **Compare studies** |
 | Five team personas | **View as**: data manager, medical expert, central monitor, statistician, trial lead |
 | People stay accountable (12) | Each acceptance, rejection or change is recorded; AI never approves anything |
@@ -122,7 +124,7 @@ python -m unittest discover -s tests
 node --test web/tests/*.test.mjs
 ```
 
-981 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
+987 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
 
 ## Deliverables
 
@@ -133,12 +135,12 @@ node --test web/tests/*.test.mjs
 | Build | eCRF Specification | Forms, fields and codelists, reused and new |
 | Build | Collation List | Visits, windows and forms by visit, in the format of the sample lists |
 | Build | Data Transfer Agreement | A plain-language reader view, then the full detail |
-| Verify | Edit Check Specification | Library checks and study checks, with test cases |
+| Verify | Edit Check Specification | Library checks and study checks, with test cases for each outcome |
 | Verify | Data Management Plan | Review items, risk indicators, limits and critical data |
 | Verify | Report List | Data review reports |
 | Standardise | CDASH Metadata | CDASH variable and SDTM target for each field, and proposals for new ones |
 | Standardise | SDTM Metadata | Datasets, variables, codelists and trial design (TA, TE, TV, TI, TS) |
-| Connect | Lineage | Source, protocol section, library origin and change status of every component |
+| Connect | Lineage | Source, protocol section, endpoints, library origin and change status of every component |
 | Connect | Open Items | What still needs a person, automatic checks and recorded decisions |
 
 ## AI model benchmark
@@ -175,7 +177,8 @@ Five frontier models did the same tasks inside the app and were scored on the fi
 - **Independent expert review has not been done.** Every output is a draft, and nothing here is for clinical or regulatory use.
 - Agreement with the kit's library is not clinical validation.
 - The best model decided 15 of 20 log forms correctly, so check each one.
-- Some eligibility criteria are longer than SDTM's 200-character limit. The app flags them for a person to shorten.
+- AI shortens eligibility text that is over SDTM's 200-character limit. The full text stays beside it, and a person must confirm the short form keeps its meaning. Without AI, the app flags these texts instead.
+- Library review items are linked to primary endpoints only. The protocols do not say which secondary endpoints are key.
 - A Word or PDF protocol alone usually cannot open a study. Use the USDM JSON.
 - Reviewer names are typed in, not verified. Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
 - Participant kit files are not in this repository and must not be committed.

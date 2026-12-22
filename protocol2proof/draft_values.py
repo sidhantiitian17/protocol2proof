@@ -162,8 +162,13 @@ def apply(tables, found, *, reviewed_export=False, pair_counts=None):
             new = {c: cells[table, canonical(_key_of(table, row)), c] for c in columns if (table, canonical(_key_of(table, row)), c) in cells}
             if new and table == "Fields" and row.get("Classification") == "New":
                 new = field_value_authority(new, reviewed_export=reviewed_export, pair_counts=pair_counts or {})
+            if new and table == "SDTM_TI":                  # SDTM holds 200 characters; the protocol's wording stays beside it
+                who = next(g["entered"]["reviewer"] for g in found if g["table"] == table and g["ident"] == _key_of(table, row))
+                new |= {"Full Text": row["IETEST"], "Short Text By": who + (", not reviewed" if who.startswith("AI core") else "")}
             if new:
                 rows[n] = {**row, **new}
+        if table == "SDTM_TI":
+            out[table] = [*out[table][0], *(c for c in ("Full Text", "Short Text By") if c not in out[table][0])], rows
     if slots:
         fill = lambda text, dta: SLOT.sub(lambda m: slots.get((dta, m[1]), m[0]), text)
         for table in ("DTA_Study", "DTA_Requirements"):

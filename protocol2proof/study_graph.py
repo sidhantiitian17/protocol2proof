@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from urllib.parse import quote
 
+from .draft_design import endpoint_links
 from .draft_lineage_scoped import lineage_graph
 from .draft_new_forms import PENDING, SDTM_PAIR
 
@@ -134,6 +135,14 @@ def study_graph(study, version, view, *, since=None, changes=()):
         b = resolve([study, version, "sdtm", *pair])
         if a and b:
             edges[a, b] = {"from": a, "to": b}
+
+    if all(k in view["tables"] for k in ("Endpoints", "Forms", "DMP_Items", "ReviewReports")):
+        for (name, item), found in endpoint_links(view["tables"]).items():
+            b = resolve([study, version, "dmp" if name == "DMP_Items" else "report", item])
+            for e in found:
+                a = resolve([study, version, "endpoint", e])
+                if a and b:
+                    edges[a, b] = {"from": a, "to": b}
 
     # Whole-study plan rows can reference reports without belonging to an activity.
     for r in rows("DMP_Items"):

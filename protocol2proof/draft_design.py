@@ -181,7 +181,7 @@ def study_checks(tables, criteria=(), pending="PENDING"):
         if form in forms and texts and all(any(conditions) for _, conditions in found):
             add(form, None, "Dynamic", f"Show the {forms[form]['FormName']} form only when this applies: {' '.join(texts)}",
                 f"The {forms[form]['FormName']} form does not match the protocol condition. Please verify.",
-                [("Condition met", "Applies to the participant", "Form shown"), ("Condition not met", "Does not apply", "Form hidden")],
+                [("Condition met", "Applies to the participant", "Shown"), ("Condition not met", "Does not apply", "Hidden")],
                 source=", ".join(sorted({a for a, _ in found})), action="Show or hide form")
     ages = [(i, m) for i, text in criteria if (m := re.search(r"\baged (\d+) to (\d+) years\b", text or "", re.I))]
     fields = [r for r in tables["Fields"][1] if r.get("Primary SDTM Domain", forms.get(r["FormOID"], {}).get("Primary SDTM Domain")) == "DM"
@@ -344,11 +344,44 @@ def _forms(endpoint, forms_by_activity):
     return sorted({f for a in endpoint["activities"] for f in forms_by_activity.get(a, ())})
 
 
+PRIMARY = re.compile(r"\bprimary (?:and key secondary )?(?:endpoint|visit|time ?point)|\befficacy endpoint", re.I)
+
+
+def is_primary(level):
+    return str(level).strip().lower() in {"primary", "primary endpoint"}
+
+
+def endpoint_links(tables):
+    """The endpoints each review item and report depends on: {(table, id): [endpoint ids]}.
+
+    A study item names its endpoint. A library item is linked only when its own wording is about the primary
+    endpoint and its domain holds a form that measures it. "Key secondary" is not resolved: the protocol does
+    not say which secondary endpoints are key.
+    """
+    ends = [r for r in tables["Endpoints"][1] if is_primary(r["Level"])]
+    domain = {r["FormOID"]: r.get("Primary SDTM Domain") for r in tables["Forms"][1]}
+    out = {}
+    for r in tables["DMP_Items"][1]:
+        because = str(r.get("Selected Because") or "")
+        if because.startswith("measures "):
+            found = [because[9:]]
+        elif PRIMARY.search(f"{r.get('Data Review Check')} {r.get('Additional considerations')}"):
+            wanted = str(r.get("PrimaryDomain") or "").strip()
+            found = [e["Endpoint ID"] for e in ends if wanted == "ALL" or wanted in {domain.get(f) for f in str(e["Forms"] or "").split(", ")}]
+        else:
+            found = []
+        if found:
+            out["DMP_Items", r["ItemID"]] = found
+            out["ReviewReports", r.get("ReportID") or r["ItemID"]] = found
+    listed = {r["ReportID"] for r in tables["ReviewReports"][1]}
+    return {k: v for k, v in out.items() if k[0] == "DMP_Items" or k[1] in listed}
+
+
 def critical_data(items, forms_by_activity, chosen):
     """Critical-to-quality items for primary endpoints, linked to the forms that supply them."""
     rows = []
     for e in items:
-        if str(e["Level"]).strip().lower() not in {"primary","primary endpoint"}:
+        if not is_primary(e["Level"]):
             continue
         for oid in _forms({**e,"activities":e.get("bound_activities",[])}, forms_by_activity):
             form = chosen[oid]

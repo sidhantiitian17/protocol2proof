@@ -47,6 +47,7 @@ SCHEMAS = {
         id=S, cdash=S, domain=S, variable=S, test_code=S, confidence=CONFIDENCE, reason=S))))),
     "design_forms": _obj(forms=_list(_obj(id=S, fields=_list(_obj(question=S, type=_one(*draft_values.TYPES), choices=_list(S)))))),
     "test_cases": _obj(checks=_list(_obj(id=S, cases=_list(_obj(name=S, given=S, expected=S))))),
+    "shorten_text": _obj(criteria=_list(_obj(id=S, text=S))),
     "ask": _obj(answer=_list(_obj(text=S, sources=_list(S))), missing=S),
 }
 
@@ -341,6 +342,22 @@ def supported(sentence, passages):
     return set(NUMBER.findall(text)) <= have
 
 
+def _limits(text):
+    """The numbers in a text and each comparison with its number. "At least 2" and "2 or more" both read as ≥ 2."""
+    for pattern, plain in ((r"\bone\b", "1"), (r"\bN0\b", "node-negative"), (r"\bG(\d)\b", r"grade \1"), (r"\b(?:greater|more|higher) than\b", ">"), (r"\b(?:less|lower) than\b", "<")):
+        text = re.sub(pattern, plain, text)
+    number = NUMBER.pattern
+    for pattern, sign in ((rf"\bat least ({number})", "≥"), (rf"({number}) or (?:more|higher|above)\b", "≥"), (rf"\bat most ({number})", "≤"), (rf"({number}) or (?:lower|less|below)\b", "≤")):
+        text = re.sub(pattern, rf"{sign} \1", text, flags=re.I)
+    return set(NUMBER.findall(text)), set(re.findall(rf"([<>≤≥=])\s*({number}|[A-Za-z]+)", text))
+
+
+def shortened(full, short):
+    """A usable short form: it fits, is shorter, and has no number or comparison the protocol's wording lacks."""
+    (numbers, limits), (old_numbers, old_limits) = _limits(short), _limits(full)
+    return 0 < len(short) <= 200 and len(short) < len(full) and numbers <= old_numbers and limits <= old_limits
+
+
 # ---- operating the draft -------------------------------------------------------------------
 
 class Core:
@@ -474,8 +491,21 @@ class Core:
                 "cases": [[c["name"], c["given"], c["expected"]] for c in a["cases"]]} for a in got["checks"] if a["id"] in sent and a["cases"]])
         return [lambda g=g: work(g) for g in _chunks(list(todo.items()), self.client.config["checks_per_call"])]
 
+    def criteria(self, study, version):
+        v = self.desk.view(study, version)
+        full = {r["IETESTCD"]: r["IETEST"] for r in v["tables"]["SDTM_TI"][1]}
+        todo = {g["ident"][0]: g for g in v["gaps"] if g["table"] == "SDTM_TI" and g["state"] == "open"}
+
+        def work():
+            got = self.client.ask("shorten_text", study, {"limit": 200, "criteria": [{"id": i, "text": full[i]} for i in todo]})
+            answers = [(a["id"], " ".join(a["text"].split())) for a in got["criteria"] if a["id"] in todo]
+            saved, refused = self._save(study, version, [{"key": todo[i]["key"], "basis": todo[i]["basis"], "value": text}
+                                                         for i, text in answers if shortened(full[i], text)])
+            return saved, refused + [f"{i}: the short form did not fit or changed a number" for i, text in answers if not shortened(full[i], text)]
+        return [work] if todo else []
+
     STEPS = (("design", "Designing forms the protocol names without fields"), ("fields", "Mapping new fields to CDASH and SDTM"),
-             ("cases", "Writing edit check test cases"))
+             ("cases", "Writing edit check test cases"), ("criteria", "Shortening long eligibility text"))
 
     def start(self, study, version):
         self.desk.view(study, version)            # unknown studies fail here, before a job exists

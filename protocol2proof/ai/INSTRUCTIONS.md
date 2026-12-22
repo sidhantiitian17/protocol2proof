@@ -29,6 +29,12 @@ The protocol asks for this information but lists no fields. Propose the smallest
 # Task: test_cases
 For each edit check write 2 to 4 cases that prove the rule works. Each case has a short `name`, a concrete `given` with real values, and an `expected` taken from the check's `allowed` list. Cover every allowed outcome among the first two at least once, and test the boundary when the rule has a number. If `allowed` is empty the check calculates a value: `expected` is the calculated value, and you must work it out correctly.
 
+# Task: shorten_text
+Each criterion is longer than the 200 characters SDTM allows for `IETEST`. Write a short form of at most `limit` characters, counting spaces. Aim for 180.
+- Keep the meaning: who is included or excluded, every main threshold and every time window that fits. Never change, round or add a number, unit or comparison sign.
+- Drop examples and explanations first, then secondary detail. When detail is dropped, end with "(see protocol)" so a reader knows to look at the full text.
+- Use standard abbreviations. Do not turn an exclusion into an inclusion or add a negation.
+
 # Task: ask
 Answer `question` from `passages` only.
 - `answer` is a list of 1 to 6 short sentences. Put the direct answer first.
