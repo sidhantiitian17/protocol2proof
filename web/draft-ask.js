@@ -5,10 +5,10 @@ export const modelNote=m=>m.problem||(m.model?`Answers are written by ${m.model}
 export const cite=s=>`${s.text} ${s.sources.map(n=>`[${n}]`).join('')}`;
 let scope=null,wired=false,run=0;
 export function setAskScope(next){
- scope=next;run++;if(!wired){wired=true;$('ask-form').addEventListener('submit',ask);$('ask').addEventListener('toggle',setup)}
+ scope=next;run++;if(!wired){wired=true;$('ask-form').addEventListener('submit',ask)}
  $('answer').replaceChildren();$('ask-send').disabled=false;
 }
-async function setup(){if(!$('ask').open)return;try{const r=await fetch('/api/study-draft/ask');$('ask-model').textContent=modelNote(await r.json())}catch{$('ask-model').textContent='The model setting could not be read.'}}
+export async function openAsk(){try{const r=await fetch('/api/study-draft/ask');$('ask-model').textContent=modelNote(await r.json())}catch{$('ask-model').textContent='The model setting could not be read.'}}
 async function ask(event){
  event.preventDefault();const mine=++run,box=$('answer');box.replaceChildren(make('p','Looking through the study…',{class:'mini'}));$('ask-send').disabled=true;
  try{const r=await fetch('/api/study-draft/ask?'+new URLSearchParams({study:scope.study,version:scope.version}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('question').value})}),body=await r.json().catch(()=>({}));

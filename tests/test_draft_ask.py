@@ -50,12 +50,30 @@ class Ask(unittest.TestCase):
             self.assertEqual([got["passages"][n - 1]["title"] for n in sentence["sources"]], [title])
 
     def test_unsupported_sentences_are_removed(self):
-        for text, sources in (("No source given.", []), ("Unknown source.", ["S9"]), ("One good, one unknown.", ["S1", "S9"]), ("Not a source.", ["Week"]),
+        for text, sources in (("No source given.", []), ("Unknown source.", ["S9"]), ("One good, one unknown.", ["S1", "S9"]), ("Not a source.", ["Week"]), ("Yes.", ["S1"]),
                               ("The limit is 95 kg.", ["S2"]), ("", ["S1"]), (5, ["S1"]), ("Text", "S1")):
             self.assertEqual(supported([{"text": text, "sources": sources}], FOUND), ([], 1), text)
         self.assertEqual(supported(["x"], FOUND), ([], 1))
         self.assertEqual(len(supported([{"text": "1200 people are planned.", "sources": ["S3"]}], FOUND)[0]), 1)      # 1,200 is 1200
         self.assertEqual(supported([{"text": "Week 40 is used.", "sources": ["S1"]}], FOUND)[1], 1)                 # 4 is not 40
+
+    def test_a_source_about_another_visit_does_not_answer_the_question(self):
+        said = [{"text": "3 forms: Grip, Balance, Falls", "sources": ["S1"]}]
+        self.assertEqual(supported(said, FOUND, "Which forms are collected at Week 26?"), ([], 1))
+        self.assertEqual(supported(said, FOUND, "Which forms are collected at Week 4?")[1], 0)
+        self.assertEqual(supported(said, FOUND, "Compare Week 4 and Week 26")[1], 0)
+
+    def test_a_service_that_refuses_json_mode_is_asked_plainly(self):
+        seen = []
+
+        def handler(request):
+            seen.append(json.loads(request.content))
+            if "response_format" in seen[-1]:
+                return httpx.Response(400, json={})
+            return httpx.Response(200, json={"choices": [{"message": {"content": '{"answer": {"text": "Grip is used.", "sources": ["S1"]}}'}}]})
+        got = ask("grip strength", FOUND, MODEL, httpx.MockTransport(handler))
+        self.assertEqual((got["mode"], len(seen)), ("answer", 2))
+        self.assertNotIn("temperature", seen[1])
 
     def test_no_supported_sentence_means_passages_not_an_answer(self):
         got = self.answer(("The limit is 95 kg.", ["S1"]))
@@ -84,7 +102,8 @@ class Ask(unittest.TestCase):
         self.assertIsNone(configured({}))
         self.assertEqual(configured({"P2P_LLM_URL": "http://localhost:11434/v1/", "P2P_LLM_MODEL": "m"}).url, "http://localhost:11434/v1")
         for bad in ({"P2P_LLM_URL": "https://a.example"}, {"P2P_LLM_MODEL": "m"}, {"P2P_LLM_URL": "http://a.example/v1", "P2P_LLM_MODEL": "m"},
-                    {"P2P_LLM_URL": "file:///etc", "P2P_LLM_MODEL": "m"}, {"P2P_LLM_URL": "https://u:p@a.example/v1", "P2P_LLM_MODEL": "m"}):
+                    {"P2P_LLM_URL": "file:///etc", "P2P_LLM_MODEL": "m"}, {"P2P_LLM_URL": "https://u:p@a.example/v1", "P2P_LLM_MODEL": "m"},
+                    {"P2P_LLM_URL": "https://a.example/v1", "P2P_LLM_MODEL": "m", "P2P_LLM_TIMEOUT": "0"}):
             with self.assertRaises(ModelFailed):
                 configured(bad)
 

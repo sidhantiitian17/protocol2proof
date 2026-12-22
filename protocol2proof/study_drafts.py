@@ -654,7 +654,7 @@ class DraftDesk:
             variables[r["Domain"]].add(r["Variable"])
         quality = draft_quality.check(out, variables, rules["quality"])
         return dict(quality=quality, items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
-                    preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
+                    preview_rows=rules["preview_rows"], personas=rules["personas"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
     def elsewhere(self, study):
         """New forms other supplied studies need. What-if and opened files are left out."""
@@ -868,7 +868,9 @@ def attach(app, catalog, read_json, read_body, store=None):
         except DraftUnavailable as exc:
             return {"available": False, "reason": str(exc)}
         limit = v["preview_rows"]
-        return {"available": True, "clinical_signoff": False, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"], "quality": v["quality"],
+        return {"available": True, "clinical_signoff": False, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"], "quality": v["quality"], "personas": v["personas"],
+                "values_open": sum(map(draft_values.waiting, v["gaps"])), "since": desk.before(study, version),
+                "what_if": catalog.whatifs.get((study, version), {}).get("change"),
                 "unassigned": v["unassigned"],
                 "forms": [{"oid": o, "name": f["name"]} for o, f in desk._bound()[1].items()],
                 "tables": {k: {"columns": c, "rows": [[r.get(x) for x in c] for r in rows[:limit]], "total": len(rows)}

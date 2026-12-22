@@ -1,6 +1,13 @@
 # Reviewable study drafts
 
-The first section of the local workbench turns a participant kit into a filled draft that a person reviews. It needs `P2P_LOCAL_KIT`; the bundled examples have no participant library, so the section says so and stays closed.
+The workspace turns a protocol and a library into a filled draft that a person reviews. Start it with invented studies, or with your own kit:
+
+```sh
+python -m protocol2proof                       # two invented studies, nothing to set up
+python -m protocol2proof --kit /path/to/kit.zip
+```
+
+The first study opens by itself. **Overview** shows progress and the next step as one button. **Review**, **Outputs**, **Changes**, **Lineage** and **Ask** hold the rest. **Show for** narrows the page to one role: Clinical Data Manager, Clinical and Medical Experts, Central Monitor, Statistician or Trial Lead. Each role's outputs and review items are set in `draft_rules.json`. The older evidence desk and strict compiler are at `/evidence`.
 
 1. Every protocol activity gets a suggestion: **Reused**, **New**, or nothing when there is no decisive evidence. Each shows its evidence, source and score. A score states what it measures; matches on activity type alone have none.
 2. A reviewer approves, changes or rejects it. Strong matches can be approved together. Type-only matches and New forms need their own decision. Changing or rejecting needs a reason.
@@ -33,7 +40,7 @@ A protocol test is **Reused** when test, specimen and unit agree with the templa
 Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: ranges, future dates, date order, required-if, must-be-blank, a linked record, one value above another, repeated records, and show-only-when rules. Wording with an exception or a second rule is left to a person and counted.
 
 ## Open a protocol file
-Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
+Choose a USDM v4 JSON file with **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
 
 ## Ask about this study
 Type a question to search this study's protocol facts, schedule, decisions, output rows and open items. With no model connected, the closest passages are shown.
@@ -44,11 +51,12 @@ To get written answers, connect any service with an OpenAI-style chat endpoint, 
 export P2P_LLM_URL='https://your-provider.example/v1'   # http is accepted for localhost only
 export P2P_LLM_MODEL='model-name'
 export P2P_LLM_KEY='...'                                 # leave out if the service needs none
+export P2P_LLM_TIMEOUT='300'                             # seconds; 90 when unset, more for a model on this device
 ```
 
 The question and up to 14 matching passages are sent to that service. Check that you may share the protocol with it. The page names the model and host before you ask.
 
-Each sentence must cite passages it was given, and each number in it must appear in them. Sentences that fail are removed and counted. If none pass, or the model fails, the passages are shown instead. Answers never change a decision or an output.
+Each sentence must cite passages it was given, and each number in it must appear in them. When the question names a number, such as Week 26, at least one cited passage must have one of its numbers. A bare yes or no is not shown. Sentences that fail are removed and counted. If none pass, or the model fails, the passages are shown instead. Answers never change a decision or an output.
 
 ## Values a person supplies
 **Values to supply** lists every cell the protocol and library leave open, grouped by vendor transfer, new form and data management plan: vendor names, versions, dates, visit and test codes, variables for new forms, study limits, and short forms of long criteria. A saved value fills its cell in every output, and the workbook's *Supplied_Values* sheet shows who entered it.
@@ -97,7 +105,7 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 
 ## Limits
 - A change list shows where to look. It does not judge clinical importance.
-- A cited answer can still misread its source. Open the passage before relying on it.
+- A small model on a laptop often gives no usable answer, and the passages are shown instead. A cited answer can still misread its source. Open the passage before relying on it.
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
 - "Reused with modification" is suggested for vendor tests, not for forms.

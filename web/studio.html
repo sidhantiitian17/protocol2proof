@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#163d54"><title>Study build · Protocol2Proof</title>
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./studio.css"><script type="module" src="./studio.js"></script>
+</head>
+<body class="studio">
+<a class="skip" href="#studio-main">Skip to the study</a>
+<header class="studio-head"><a class="brand" href="/" aria-label="Protocol2Proof study build"><span class="stamp" aria-hidden="true"><i></i><i></i><i></i></span>Protocol<span class="brandtwo">2</span>Proof</a>
+<div class="studio-pick"><label>Study<select id="study-picker"></select></label><label>Version<select id="version"></select></label>
+<label>Show for<select id="role"></select></label><label>Your name<input id="draft-reviewer" maxlength="160" autocomplete="name"></label>
+<label class="secondary studio-file" title="A USDM v4 JSON file. It stays in memory on this device.">Open protocol<input type="file" id="draft-file" accept=".json,application/json"></label></div></header>
+<main id="studio-main">
+<p id="draft-status" role="status">Loading…</p><noscript>JavaScript is required.</noscript>
+<div id="draft-body" hidden>
+<p id="studio-whatif" class="studio-note" hidden></p>
+<div class="studio-tabs" role="tablist" aria-label="Study build"></div>
+
+<section role="tabpanel" id="panel-overview"><div class="studio-next"><div><h1 id="next-title"></h1><p id="next-text"></p><progress id="next-progress" max="1" value="0" aria-label="Reviewed"></progress></div><div id="next-actions"></div></div>
+<h2 id="role-title"></h2><div id="role-outputs" class="studio-cards"></div>
+<h2>Needs attention</h2><ul id="attention" class="studio-list"></ul></section>
+
+<section role="tabpanel" id="panel-review" hidden><div class="draft-bar"><div><label for="draft-filter">Show</label><select id="draft-filter"></select></div>
+<button type="button" class="secondary" id="draft-select">Select strong matches</button><button type="button" class="primary" id="draft-bulk" disabled>Approve selected</button></div>
+<div class="draft-split"><ul class="records" id="draft-items" aria-label="Suggestions to review"></ul><div id="draft-detail" class="draft-detail"></div></div>
+<details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>
+<form id="draft-values-form"></form><p id="draft-values-status" role="status" class="mini"></p></details></section>
+
+<section role="tabpanel" id="panel-outputs" hidden><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
+<a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download reviewed</a></div>
+<p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>
+<details id="draft-quality"><summary id="draft-quality-title">Automatic checks</summary><ul id="draft-quality-list"></ul>
+<p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the trial design datasets</a>.</p></details>
+<details><summary id="draft-open-title">Open items</summary><ul id="draft-open"></ul></details></section>
+
+<section role="tabpanel" id="panel-changes" hidden><h2>Try a change</h2><p class="hint">The study is drafted again with your change. The protocol and its decisions stay as they are.</p>
+<form id="draft-whatif-form" class="studio-form"></form><p id="draft-whatif-status" role="status" class="mini"></p>
+<h2>What changed</h2><p id="draft-no-changes" class="hint">This is the first version, so there is nothing to compare it with.</p>
+<details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
+<details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select><div id="draft-impact-body" aria-live="polite"></div></details>
+<h2>Compare with another study</h2><div class="draft-bar"><div><label for="draft-other">Study</label><select id="draft-other"></select></div></div><div id="draft-compare-body" aria-live="polite"></div></section>
+
+<section role="tabpanel" id="panel-lineage" hidden><div class="draft-bar"><div class="studio-grow"><label for="draft-find">Find anything in this study</label><input id="draft-find" type="search" autocomplete="off" placeholder="HbA1c, Week 4, adverse events"></div></div>
+<ul id="draft-found" class="studio-found"></ul><div id="draft-map" aria-live="polite"></div></section>
+
+<section role="tabpanel" id="panel-ask" hidden><form id="draft-ask-form"><label for="draft-question">Ask about this study</label><div class="draft-bar"><input id="draft-question" maxlength="500" placeholder="Which forms are collected at Week 4?"><button type="submit" class="primary" id="draft-ask-send">Ask</button></div></form>
+<p id="draft-ask-model" class="hint"></p><div id="draft-answer" aria-live="polite"></div></section>
+</div></main>
+<footer class="studio-foot"><p>Drafts for review. Not a validated clinical system, and an approval here is not a clinical sign-off. <a href="/evidence">Evidence desk and strict compiler</a></p></footer>
+</body></html>

@@ -1,5 +1,7 @@
 # Run the local review workbench
 
+For the study build workspace, run `python -m protocol2proof` ([guide](study-drafts.md)). This page covers the evidence desk and strict compiler, now at `/evidence`.
+
 Requires Python 3.12. From the repository root, in a virtual environment:
 
 ```sh
@@ -10,7 +12,7 @@ python -m unittest discover -s tests -v
 python -m uvicorn protocol2proof.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000/**. No account, secret, browser upload or external model
+Open **http://127.0.0.1:8000/evidence**. No account, secret, browser upload or external model
 is required. The browser reads the local JSON API. Both demo versions are compiled
 from nested source at request time; they are not canned API responses.
 

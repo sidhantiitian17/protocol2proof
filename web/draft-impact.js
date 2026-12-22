@@ -1,7 +1,9 @@
 /* Opening a protocol, version changes and dependants. All protocol text is written with textContent. */
 import {make,titleOf,whyOf} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
-export const previousVersion=(versions,current)=>versions[versions.indexOf(current)-1]??null;
+export const isWhatIf=v=>v.includes('-W');
+export const previousVersion=(versions,current)=>{if(isWhatIf(current))return current.split('-W')[0];const real=versions.filter(v=>!isWhatIf(v));return real[real.indexOf(current)-1]??null};
+export const tally=rows=>['added','removed','modified','unchanged'].map(k=>`${new Set(rows.filter(r=>r.change===k).map(r=>r.what)).size} ${k}`).join(', ');
 export function changeText(c){
  if(c.change!=='modified')return (c.change==='added'?'Added. ':'Removed. ')+(c.after||c.before);
  if(c.aspect==='visits')return [c.before&&`No longer at: ${c.before}.`,c.after&&`Now also at: ${c.after}.`].filter(Boolean).join(' ');
@@ -17,7 +19,7 @@ const line=(head,text)=>{const li=make('li');li.append(make('strong',head),docum
 export function setImpactScope(next){
  if(!wired)wire();scope=next;for(const id of ['changes-body','impact-body'])$(id).dataset.run='';
  since=previousVersion([...document.getElementById('version').options].map(o=>o.value),next.version);
- $('changes').hidden=!since;$('changes').open=$('impact').open=false;$('changes-title').textContent=`Changes since version ${since}`;
+ $('changes').hidden=!since;$('changes').open=$('impact').open=false;$('no-changes').hidden=!!since;$('changes-title').textContent=`Changes since version ${since}`;
  $('changes-body').replaceChildren();$('impact-body').replaceChildren();$('subject').replaceChildren();
 }
 async function fill(box,work){
@@ -28,9 +30,11 @@ async function changes(){
  const d=await get('/api/study-draft/changes',{since}),out=[];
  out.push(make('h3','Outputs and teams affected'));
  out.push(d.outputs.length?list(byTeam(d.outputs).map(([team,rows])=>line(team+':',rows.map(o=>`${titleOf(o.output)} (${countText(o)})`).join('; ')))):make('p','No draft output changes.'));
- if(d.review_again.length)out.push(make('h3','Decisions to look at again'),list(d.review_again.map(i=>line(i.activity+':',i.changed.map(whyOf).join(', ')))));
- out.push(make('h3','What changed in the protocol'));if(!d.protocol.length)out.push(make('p','Nothing changed in the parts this view reads.'));
- for(const area of new Set(d.protocol.map(c=>c.area)))out.push(make('h4',area),list(d.protocol.filter(c=>c.area===area).map(c=>line(c.what+':',changeText(c)))));
+ if(d.review_again.length){const again=list(d.review_again.map(i=>line(i.activity+':',i.changed.map(whyOf).join(', '))));out.push(make('h3',`Decisions to look at again (${d.review_again.length})`));if(d.review_again.length>8){const more=make('details');more.append(make('summary','Show them'),again);out.push(more)}else out.push(again)}
+ out.push(make('h3','Every protocol element'));
+ for(const area of new Set(d.protocol.map(c=>c.area))){const rows=d.protocol.filter(c=>c.area===area),moved=rows.filter(c=>c.change!=='unchanged'),same=rows.filter(c=>c.change==='unchanged');
+  out.push(make('h4',`${area}: ${tally(rows)}`));if(moved.length)out.push(list(moved.map(c=>line(c.what+':',changeText(c)))));
+  if(same.length){const more=make('details');more.append(make('summary',`Unchanged (${same.length})`),list(same.map(c=>make('li',c.what))));out.push(more)}}
  return out;
 }
 async function subjects(){
@@ -52,12 +56,11 @@ function wire(){
  $('subject').addEventListener('change',()=>fill($('impact-body'),async()=>$('subject').value?dependants():[]));
 }
 export function wireIntake(select){
- const button=$('open-file'),status=$('status');
- button.addEventListener('click',async()=>{
-  const file=$('file').files[0];if(!file){status.textContent='Choose a USDM JSON file first.';return}
-  button.disabled=true;status.textContent='Reading the protocol…';
+ const input=$('file'),status=$('status');
+ input.addEventListener('change',async()=>{
+  const file=input.files[0];if(!file)return;input.disabled=true;status.textContent='Reading the protocol…';
   try{const r=await fetch('/api/study-draft/protocol',{method:'POST',headers:{'Content-Type':'application/json'},body:file}),body=await r.json().catch(()=>({}));
-   if(!r.ok)throw Error(typeof body.detail==='string'?body.detail:'The file was not opened.');$('file').value='';await select(body);
-  }catch(e){status.textContent=e.message}finally{button.disabled=false}
+   if(!r.ok)throw Error(typeof body.detail==='string'?body.detail:'The file was not opened.');await select(body);
+  }catch(e){status.textContent=e.message}finally{input.disabled=false;input.value=''}
  });
 }

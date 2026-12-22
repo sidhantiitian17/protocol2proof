@@ -143,7 +143,7 @@ def inspect_download(page, folder, base, study_id, key):
 
 
 def exercise(page, base, folder):
-    page.goto(base, wait_until="domcontentloaded")
+    page.goto(base.rstrip("/")+"/evidence", wait_until="domcontentloaded")
     expect(page.locator("#notice")).to_have_text("Showing SYNTH-LANTERN · version 1.0.")
     expect(page.get_by_label("Study dossier", exact=True)).to_have_value("lantern")
     expect(page.locator("#num-f")).to_have_text("8")
@@ -230,7 +230,7 @@ def exercise(page, base, folder):
 
 def positive_candidate_journey(page, base):
     """Read real rendered, source-backed proposals; opening them cannot attest or approve."""
-    page.goto(base, wait_until="domcontentloaded")
+    page.goto(base.rstrip("/")+"/evidence", wait_until="domcontentloaded")
     expect(page.locator("#notice")).to_contain_text("SYNTH-LANTERN")
     page.locator("#study-picker").select_option("orbit")
     expect(page.locator("#notice")).to_have_text("Showing SYNTH-ORBIT · version 1.0.")

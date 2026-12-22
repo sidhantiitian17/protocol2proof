@@ -2,6 +2,9 @@
 import {refreshDependants,setImpactScope} from './draft-impact.js';
 import {refreshValues,setValueScope} from './draft-values.js';
 import {setAskScope} from './draft-ask.js';
+import {setLineageScope} from './draft-lineage.js';
+import {setWhatIfScope} from './draft-whatif.js';
+import {setCompareScope} from './draft-compare.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Approved',rejected:'Rejected',stale:'Review again'};
@@ -12,18 +15,28 @@ export const shownForms=item=>item.state==='approved'?item.decision.forms:item.f
 export function scoreText(item){return item.match_score==null?item.score_basis:`${Math.round(item.match_score*100)}% · ${item.score_basis}`}
 export const titleOf=k=>TITLES[k]??k;
 export const whyOf=k=>k==='new'?'new in this version':WHY[k]??k;
+/* Which review items and outputs a role works with. An empty role shows everything. */
+export function forRole(item,role){const k=item.kind??'forms';return !role||role.items.includes(k)||(k==='forms'&&role.items.includes('new_forms')&&(item.classification!=='Reused'))}
+let listeners=[],role=null;
+export const onDraft=f=>listeners.push(f);
+export const draftData=()=>data;
+export function setRole(r){role=r;if(data){chosen=new Set();render()}}
+export function showItem(key){current=key;$('filter').value='all';render()}
+export function showTable(name){$('table').value=name;grid()}
+export async function approveStrong(){const picked=data.items.filter(i=>forRole(i,role)&&i.bulk_ok&&needsReview(i));if(await send(picked.map(i=>({key:i.key,action:'approve',dep_hash:i.dep_hash})))){if(await refresh())say(picked.length+' approved. Outputs updated.')}}
 let scope=null,data=null,current=null,chosen=new Set(),seq=0,wired=false;
 const url=(path,extra={})=>path+'?'+new URLSearchParams({study:scope.study,version:scope.version,...extra});
 const say=text=>{$('status').textContent=text};
+const visitName=id=>{const t=data.tables.Visits,at=t.columns.indexOf('USDM Encounter ID');return t.rows.find(r=>r[at]===id)?.[t.columns.indexOf('Visit')]??id};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;setImpactScope(next);setValueScope(next,refresh);setAskScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;setImpactScope(next);setValueScope(next,refresh);setAskScope(next);setLineageScope(next);setWhatIfScope(next);setCompareScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
  try{const r=await fetch(url('/api/study-draft'));if(!r.ok)throw Error('HTTP '+r.status);const got=await r.json();if(mine!==seq||where!==scope)return false;
-  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();refreshValues();return true;
+  if(!got.available){say(got.reason);listeners.forEach(f=>f(null,role,scope));return false}data=got;$('body').hidden=false;render();refreshDependants();refreshValues();listeners.forEach(f=>f(data,role,scope));return true;
  }catch(err){if(mine===seq)say('Could not load the study draft ('+err.message+').');return false}
 }
 async function send(items,reason=''){
@@ -36,9 +49,10 @@ function wire(){
  $('bulk').addEventListener('click',async()=>{const picked=data.items.filter(i=>chosen.has(i.key));$('bulk').disabled=true;
   if(await send(picked.map(i=>({key:i.key,action:'approve',dep_hash:i.dep_hash})))){chosen.clear();if(await refresh())say(picked.length+' approved. Outputs updated.')}else $('bulk').disabled=false});
 }
-const visible=()=>filterItems(data.items,$('filter').value||'todo');
+const mine=()=>data.items.filter(i=>forRole(i,role));
+const visible=()=>filterItems(mine(),$('filter').value||'todo');
 function render(){
- const f=$('filter'),keep=f.value||'todo';f.replaceChildren(...[['todo','To review'],['approved','Approved'],['stale','Review again'],['rejected','Rejected'],['all','All']].map(([v,t])=>make('option',`${t} (${filterItems(data.items,v).length})`,{value:v})));f.value=keep;
+ const f=$('filter'),keep=f.value||'todo';f.replaceChildren(...[['todo','To review'],['approved','Approved'],['stale','Review again'],['rejected','Rejected'],['all','All']].map(([v,t])=>make('option',`${t} (${filterItems(mine(),v).length})`,{value:v})));f.value=keep;
  const rows=visible(),left=data.items.filter(needsReview).length;if(!rows.some(i=>i.key===current))current=rows[0]?.key??null;
  say(left?`${data.items.length-left} of ${data.items.length} items reviewed.`:'All items are reviewed.');
  $('select').textContent=chosen.size?'Clear selection':'Select strong matches';$('bulk').textContent=chosen.size?`Approve ${chosen.size} selected`:'Approve selected';$('bulk').disabled=!chosen.size;
@@ -58,7 +72,7 @@ function detail(){
  if(i.state==='approved')box.append(make('p',`Approved by ${i.decision.reviewer}. ${i.decision.reason}`,{class:'hint'}));
  const dl=make('dl');let last;const add=(k,v,s)=>{const d=make('dd',v);if(s)d.append(make('small',s));if(k!==last)dl.append(make('dt',k));last=k;dl.append(d)};
  if(!i.kind)add('Match',`${i.classification??'No suggestion'} · ${scoreText(i)}`);for(const e of i.evidence)add(e.kind,e.text,e.source);
- if(!i.kind)add('Visits',i.encounters.join(', ')||'No scheduled visit');if(i.alternatives.length)add('Also considered',i.alternatives.map(formName).join(', '));box.append(dl);
+ if(!i.kind)add('Visits',i.encounters.map(visitName).join(', ')||'No scheduled visit');if(i.alternatives.length)add('Also considered',i.alternatives.map(formName).join(', '));box.append(dl);
  const chips=make('div',null,{class:'draft-chips'}),extra=make('div'),pick=make('select'),name=make('input',null,{maxlength:80}),log=make('select'),why=make('textarea',null,{rows:2,maxlength:2000});
  name.value=i.decision?.new_name||i.new_name;log.append(...[['','Choose'],['no','One entry per visit'],['yes','Log form with repeating entries'],['pending','Leave pending']].map(([v,t])=>make('option',t,{value:v})));log.value=i.decision?.new_log||'';
  pick.append(make('option','Add a form',{value:''}),make('option','New study form',{value:'NEW'}),...data.forms.map(f=>make('option',formName(f.oid),{value:f.oid})));
@@ -72,7 +86,8 @@ function detail(){
 }
 const TITLES={Forms:'eCRF forms',Fields:'eCRF fields',Codelists:'eCRF codelists',Visits:'Collation: visits',Form_by_Visit:'Collation: forms by visit',Form_Templates:'CDASH',EditChecks:'Edit checks',DMP_Items:'Data Management Plan',ReviewReports:'Review reports',SDTM_Datasets:'SDTM datasets',SDTM_Variables:'SDTM variables',SDTM_Codelists:'SDTM codelists',TestCases:'Edit check test cases',Endpoints:'Endpoints',SDTM_TA:'SDTM trial arms',SDTM_TE:'SDTM trial elements',SDTM_TV:'SDTM trial visits',SDTM_TI:'SDTM eligibility criteria',SDTM_TS:'SDTM trial summary',DTA_Summary:'Vendor transfers: summary',DTA_Study:'Vendor transfers: study details',DTA_Concepts:'Vendor transfers: tests',DTA_Visit_Map:'Vendor transfers: visits',DTA_Requirements:'Vendor transfers: file rules',DTA_Variables:'Vendor transfers: variables',DTA_Reconciliation:'Vendor transfers: checks against EDC',DTA_Conversions:'Vendor transfers: unit conversions'};
 function tables(){
- const s=$('table'),keep=s.value||'Form_by_Visit';s.replaceChildren(...Object.entries(data.tables).map(([k,t])=>make('option',`${TITLES[k]??k} (${t.total})`,{value:k})));s.value=keep;grid();
+ const s=$('table'),keep=s.value||'Form_by_Visit';const opt=k=>make('option',`${TITLES[k]??k} (${data.tables[k].total})`,{value:k}),all=Object.keys(data.tables),first=role&&role.id!=='all'?role.outputs:[];
+ if(first.length){const g=(label,ks)=>{const n=make('optgroup',null,{label});n.append(...ks.map(opt));return n};s.replaceChildren(g(role.name,first),g('Other outputs',all.filter(k=>!first.includes(k))))}else s.replaceChildren(...all.map(opt));s.value=keep;grid();
  $('download').href=url('/api/study-draft.xlsx',{scope:'draft'});const blocking=data.open.filter(o=>o['Blocks reviewed export']==='Yes');$('reviewed').href=url('/api/study-draft.xlsx',{scope:'reviewed'});$('reviewed').hidden=blocking.length>0;
  $('design-file').href=url('/api/study-draft/trial-design.zip');quality();$('open-title').textContent=`Open items (${data.open.length})`+(blocking.length?`. ${blocking.length} must be settled before the reviewed download.`:'');
  $('open').replaceChildren(...data.open.map(o=>make('li',`${o.Activity}: ${o.Issue}`)),...data.unassigned.map(u=>make('li',`${formName(u.form)} is mentioned in the protocol but no activity uses it: “${u.text}”`)));

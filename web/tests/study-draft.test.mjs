@@ -18,6 +18,6 @@ test('a change reads as a sentence and only the first version has nothing before
  assert.equal(countText({added:1,changed:0,removed:2}),'1 added, 2 removed');assert.deepEqual(byTeam([{team:'A',n:1},{team:'B',n:2},{team:'A',n:3}]).map(([t,r])=>[t,r.length]),[['A',2],['B',1]]);
 });
 test('protocol text is never parsed as HTML, and every element the script uses exists',async()=>{
- const js=(await Promise.all(['../study-draft.js','../draft-impact.js'].map(f=>readFile(new URL(f,import.meta.url),'utf8')))).join('\n'),html=await readFile(new URL('../index.html',import.meta.url),'utf8');
- assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|document\.write/);for(const [,id] of js.matchAll(/\$\('([\w-]+)'\)/g))assert.ok(html.includes(`id="draft-${id}"`),id);
+ const js=(await Promise.all(['study-draft','draft-impact','draft-values','draft-ask','draft-lineage','draft-whatif','draft-compare'].map(f=>`../${f}.js`).map(f=>readFile(new URL(f,import.meta.url),'utf8')))).join('\n'),html=await readFile(new URL('../studio.html',import.meta.url),'utf8');
+ assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML|document\.write/);for(const [,id] of js.matchAll(/\$\('([\w-]+)'\)/g))assert.ok(html.includes(`id="draft-${id}"`)||js.includes(`id:'draft-${id}'`),id);
 });

@@ -25,7 +25,12 @@ The matrix above describes the strict compiler, which leaves a row empty until s
 | Suggest and decide | Approve, change or reject a form for each activity, vendor transfers, visit checks, trial design and endpoints | Reviewed download holds approved items only and is refused while any is open | A suggestion score is not clinical accuracy |
 | Complete | Supply vendor values, codes, variables, fields, limits and test cases | Append-only log with names; a changed row asks again | Checked for format only |
 | Check | See broken links, missing cases and SDTM limits; download trial design for CDISC CORE | Each rule has a test that breaks it | CORE covers five trial design datasets, not subject data |
-| Amend | See protocol changes, affected outputs and teams, and what to review again | Renumbering or reordering shows no change | Does not judge clinical importance |
+| Amend | See every element as added, removed, modified or unchanged, with affected outputs, teams and decisions | Renumbering or reordering shows no change | Does not judge clinical importance |
+| Try a change | Change a visit, endpoint, activity or sample size and draft the study again | Real versions and decisions stay as they were | One change at a time; changes can be combined |
+| New forms | Get proposed variables, checks, metadata and a library-candidate mark | Approved with the form, replaceable field by field | Wording rules; needs a standards specialist |
+| Trace | Walk from a protocol element to its outputs and back; one record for each artifact | Every edge is a link the draft used | A link is not a clinical judgment |
+| Compare | See what two studies share | Same library item in both | Not clinical equivalence |
+| Roles | See one role's outputs and review items | Five roles, set in configuration | A view, not access control |
 | Ask | Search the study, or get cited sentences from a connected model | Sentences without support from their cited passage are removed | A cited answer can still misread its source |
 
 `python tests/browser_study_draft.py` runs these steps in a real browser on synthetic data.

@@ -11,7 +11,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js",
+                 "studio.html", "studio.css", "studio.js", "draft-whatif.js", "draft-lineage.js", "draft-compare.js"}
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
@@ -305,6 +306,10 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     @app.get("/")
     def index():
+        return asset("studio.html" if (root/"studio.html").is_file() else "index.html")
+
+    @app.get("/evidence")
+    def evidence_desk():
         return asset("index.html")
 
     @app.get("/web/{name}")

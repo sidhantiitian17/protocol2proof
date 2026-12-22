@@ -141,5 +141,101 @@
       "SDTMVER",
       "SDTIGVER"
     ]
-  }
+  },
+  "personas": [
+    {
+      "id": "all",
+      "name": "Everyone",
+      "items": [
+        "forms",
+        "transfer",
+        "checks",
+        "design",
+        "quality"
+      ],
+      "outputs": [
+        "Form_by_Visit",
+        "Forms",
+        "EditChecks",
+        "DTA_Summary",
+        "DMP_Items",
+        "SDTM_TS"
+      ]
+    },
+    {
+      "id": "data-manager",
+      "name": "Clinical Data Manager",
+      "items": [
+        "forms",
+        "transfer",
+        "checks"
+      ],
+      "outputs": [
+        "Form_by_Visit",
+        "Fields",
+        "EditChecks",
+        "TestCases",
+        "DTA_Summary",
+        "DMP_Items"
+      ]
+    },
+    {
+      "id": "medical",
+      "name": "Clinical and Medical Experts",
+      "items": [
+        "new_forms",
+        "quality"
+      ],
+      "outputs": [
+        "Endpoints",
+        "Form_by_Visit",
+        "Forms",
+        "SDTM_TI"
+      ]
+    },
+    {
+      "id": "monitor",
+      "name": "Central Monitor",
+      "items": [
+        "checks",
+        "quality"
+      ],
+      "outputs": [
+        "DMP_Items",
+        "ReviewReports",
+        "EditChecks",
+        "Visits"
+      ]
+    },
+    {
+      "id": "statistician",
+      "name": "Statistician",
+      "items": [
+        "design",
+        "quality"
+      ],
+      "outputs": [
+        "Endpoints",
+        "SDTM_TA",
+        "SDTM_TV",
+        "SDTM_TS",
+        "SDTM_Variables"
+      ]
+    },
+    {
+      "id": "trial-lead",
+      "name": "Trial Lead",
+      "items": [
+        "transfer",
+        "quality",
+        "design"
+      ],
+      "outputs": [
+        "Endpoints",
+        "Visits",
+        "DTA_Summary",
+        "DMP_Items"
+      ]
+    }
+  ]
 }
