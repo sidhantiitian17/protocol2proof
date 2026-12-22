@@ -1,0 +1,19 @@
+{
+  "schema":"p2p.holdout.oracle.v1",
+  "notes":"Independently authored synthetic design requirements; no clinical authority.",
+  "versions":[
+    {"version":"1.0","schedule":[["assay","entry"],["reserve","relay"],["survey","entry"],["survey","relay"]],
+     "fields":[["survey","entry","AG.BURDEN","AG.TASKBD"],["survey","relay","AG.BURDEN","AG.TASKBD"]],
+     "collation":[["AG.BURDEN","entry"],["AG.BURDEN","relay"]],
+     "vendor":[["assay","entry","V-PAPER",null],["reserve","relay",null,"Only when the mock cartridge is flagged"]],
+     "report_ids":["r1"],"sdtm_targets":[],"numeric_thresholds":[]},
+    {"version":"2.0","schedule":[["assay","entry"],["reserve","relay"],["survey","close"],["survey","entry"],["survey","relay"]],
+     "fields":[["survey","close","AG.BURDEN","AG.TASKBD"],["survey","entry","AG.BURDEN","AG.TASKBD"],["survey","relay","AG.BURDEN","AG.TASKBD"]],
+     "collation":[["AG.BURDEN","close"],["AG.BURDEN","entry"],["AG.BURDEN","relay"]],
+     "vendor":[["assay","entry","V-PAPER",null],["reserve","relay",null,"Only when the mock cartridge is flagged"]],
+     "report_ids":["r1"],"sdtm_targets":[],"numeric_thresholds":[]}
+  ],
+  "amendment":{"added_schedule":[["survey","close"]],"removed_schedule":[],"dta_membership_changed":false,"collation_modified":true},
+  "review":{"attempt":["reserve","relay"],"unresolved_accept":"BLOCKED_EVIDENCE","old_token_on_amendment":"STALE_BUILD","simulated_decision":"reject","recorded_events":1},
+  "export":{"families":["ecrf","cdash","collation","dta","edit_checks","dmp","reports","sdtm"],"nonempty":true,"matching_family_rows":true,"clinical_status":"not_clinically_validated","mode":"draft"}
+}

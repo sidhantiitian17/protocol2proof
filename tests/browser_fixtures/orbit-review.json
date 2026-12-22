@@ -1,0 +1,9 @@
+{
+  "collection": [{"id":"orbit-comfort","concept":"Comfort score","specimen":"reported","unit":"points","domain":"QS","route":"EDC","test_code":"COMFORT","form_oid":"ORBIT.QS","form_name":"Comfort Score","form_domain":"QS","field_oid":"ORBIT.COMFORT","question":"Comfort score?","cdash_variable":"QSORRES","sdtm_target":"QS.QSORRES","is_log":false}],
+  "sdtm": [
+    {"id":"orbit-comfort-value","domain":"QS","variable":"QSORRES","where":"QSTESTCD EQ \"COMFORT\""},
+    {"id":"orbit-other-value","domain":"QS","variable":"QSORRES","where":"QSTESTCD EQ \"OTHER\""}
+  ],
+  "dmp":[{"id":"QC-COMFORT","domain":"QS","review_text":"Review the comfort score for transcription errors.","report_id":"ORBIT-QC-LIST","threshold_text":null}],
+  "reports":[{"id":"ORBIT-QC-LIST","label":"Synthetic comfort-score listing"}]
+}

@@ -1,0 +1,43 @@
+{
+  "kind": "vendor_registry",
+  "records": [
+    {
+      "dta_id": "SYN-DTA",
+      "id": "source-l-intake",
+      "scope": {
+        "activity_id": "al",
+        "concept": "Lantern assay",
+        "concept_id": "l",
+        "condition": null,
+        "domain": "LB",
+        "encounter_id": "intake",
+        "source": "external vendor",
+        "specimen": "serum",
+        "test_code": "LANTERN",
+        "unit": "u/L"
+      },
+      "status": "released",
+      "type": "registered_assay",
+      "vendor_code": "SYN-l-intake"
+    },
+    {
+      "dta_id": "SYN-DTA",
+      "id": "source-g-follow",
+      "scope": {
+        "activity_id": "ag",
+        "concept": "Twilight panel",
+        "concept_id": "g",
+        "condition": "If the participant attends follow-up",
+        "domain": "LB",
+        "encounter_id": "follow",
+        "source": "external vendor",
+        "specimen": "serum",
+        "test_code": "TWILIGHT",
+        "unit": "u/L"
+      },
+      "status": "released",
+      "type": "registered_assay",
+      "vendor_code": "SYN-g-follow"
+    }
+  ]
+}

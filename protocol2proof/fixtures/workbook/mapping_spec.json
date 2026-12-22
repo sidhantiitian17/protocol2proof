@@ -1,0 +1,224 @@
+{
+  "kind": "mapping_spec",
+  "records": [
+    {
+      "approver_role": "Synthetic standards lead",
+      "channel": "EDC",
+      "component_id": "source-s-intake",
+      "decision_id": "decision-s-intake",
+      "disposition": "map",
+      "id": "map-s-intake",
+      "method": "Direct fixture mapping",
+      "oak_metadata": {
+        "annotation_ordinal": 1,
+        "condition_add_raw_dat": "VISIT == 'intake'",
+        "mapping_algorithm": "condition_add",
+        "mapping_is_dataset": false,
+        "raw_data_format": "$20",
+        "raw_dataset": "SYN_INTAKE",
+        "raw_variable": "COMFORT_RAW",
+        "raw_variable_type": "Text Box",
+        "sub_algorithm": "assign_no_ct",
+        "target_sdtm_variable_codelist_code": null,
+        "target_sdtm_variable_ordinal": 1,
+        "target_sdtm_variable_role": "Result Qualifier"
+      },
+      "obligation_id": "obl-236f99aaa98249ed3b19b13db209c0918c00a1ce35bfcdefd837b4c899241505",
+      "obligation_sha256": "f505ebf473c609123283ad42ea0e7c8b8d16888c52665e598aa15d3aa64f6f6a",
+      "origin": "Synthetic form",
+      "protocol_canonical_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda",
+      "scope": {
+        "activity_id": "as",
+        "concept": "Comfort score",
+        "concept_id": "s",
+        "condition": null,
+        "domain": "QS",
+        "encounter_id": "intake",
+        "source": "EDC",
+        "specimen": "reported",
+        "test_code": "COMFORT",
+        "unit": "points"
+      },
+      "standard_ref": "QS",
+      "status": "released",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "target": "QS.QSORRES",
+      "usage": {
+        "anchor": {
+          "condition": null,
+          "condition_scopes": [],
+          "design_id": "design",
+          "encounter_id": "intake",
+          "instance_id": "intake-visit",
+          "timeline_id": "timeline"
+        },
+        "log": true,
+        "occurrence_scope": {
+          "equals": {
+            "encounter_id": "intake"
+          },
+          "source_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda"
+        },
+        "scheduled": true
+      },
+      "version": "1.0"
+    },
+    {
+      "approver_role": "Synthetic standards lead",
+      "channel": "vendor",
+      "component_id": "source-l-intake",
+      "decision_id": "decision-l-intake",
+      "disposition": "map",
+      "id": "map-l-intake",
+      "method": "Direct fixture mapping",
+      "obligation_id": "obl-d6411e100bc29fa32ba0c1294e8c3b85c19f33dd2d87c43e2c900693d41a9840",
+      "obligation_sha256": "fb27a5966b4d43bc763f6d8ec66626a8b90b728558bea60a9e1536b2e0a3534c",
+      "origin": "Synthetic transfer",
+      "protocol_canonical_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda",
+      "scope": {
+        "activity_id": "al",
+        "concept": "Lantern assay",
+        "concept_id": "l",
+        "condition": null,
+        "domain": "LB",
+        "encounter_id": "intake",
+        "source": "external vendor",
+        "specimen": "serum",
+        "test_code": "LANTERN",
+        "unit": "u/L"
+      },
+      "standard_ref": "LB",
+      "status": "released",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "target": "LB.LBORRES",
+      "usage": {
+        "anchor": {
+          "condition": null,
+          "condition_scopes": [],
+          "design_id": "design",
+          "encounter_id": "intake",
+          "instance_id": "intake-visit",
+          "timeline_id": "timeline"
+        },
+        "log": false,
+        "occurrence_scope": {
+          "equals": {
+            "encounter_id": "intake"
+          },
+          "source_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda"
+        },
+        "scheduled": true
+      },
+      "version": "1.0"
+    },
+    {
+      "approver_role": "Synthetic standards lead",
+      "channel": "EDC",
+      "component_id": "source-s-follow",
+      "decision_id": "decision-s-follow",
+      "disposition": "no_map",
+      "id": "map-s-follow",
+      "method": "Direct fixture mapping",
+      "obligation_id": "obl-a915a6fdd908a5d416d81689b98467af1d0a8509f719c130e85ce9db3b4a1f1b",
+      "obligation_sha256": "7cb09c9fb584fcdc4140451594957f14f82482ff2d0feacd3df3ee7b2b712faa",
+      "origin": "Synthetic form",
+      "protocol_canonical_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda",
+      "reason": "Fixture collection-only use.",
+      "scope": {
+        "activity_id": "as",
+        "concept": "Comfort score",
+        "concept_id": "s",
+        "condition": null,
+        "domain": "QS",
+        "encounter_id": "follow",
+        "source": "EDC",
+        "specimen": "reported",
+        "test_code": "COMFORT",
+        "unit": "points"
+      },
+      "standard_ref": null,
+      "status": "released",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "target": null,
+      "usage": {
+        "anchor": {
+          "condition": null,
+          "condition_scopes": [],
+          "design_id": "design",
+          "encounter_id": "follow",
+          "instance_id": "follow-visit",
+          "timeline_id": "timeline"
+        },
+        "log": false,
+        "occurrence_scope": {
+          "equals": {
+            "encounter_id": "follow"
+          },
+          "source_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda"
+        },
+        "scheduled": true
+      },
+      "version": "1.0"
+    },
+    {
+      "approver_role": "Synthetic standards lead",
+      "channel": "vendor",
+      "component_id": "source-g-follow",
+      "decision_id": "decision-g-follow",
+      "disposition": "map",
+      "id": "map-g-follow",
+      "method": "Direct fixture mapping",
+      "obligation_id": "obl-131e102e9fb14f8ecc2787042de466c1463e4a3822156ab0662343e24b1dca8e",
+      "obligation_sha256": "cf3905ee9794e0ae5db84fe35ab766e53fe2cfa3155dea2279d3432278daefcb",
+      "origin": "Synthetic transfer",
+      "protocol_canonical_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda",
+      "scope": {
+        "activity_id": "ag",
+        "concept": "Twilight panel",
+        "concept_id": "g",
+        "condition": "If the participant attends follow-up",
+        "domain": "LB",
+        "encounter_id": "follow",
+        "source": "external vendor",
+        "specimen": "serum",
+        "test_code": "TWILIGHT",
+        "unit": "u/L"
+      },
+      "standard_ref": "LB",
+      "status": "released",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "target": "LB.LBORRES",
+      "version": "1.0"
+    },
+    {
+      "approver_role": "Synthetic standards lead",
+      "channel": "vendor",
+      "component_id": "source-g-follow",
+      "decision_id": "decision-g-follow",
+      "disposition": "map",
+      "id": "alternate-g-follow",
+      "method": "Direct fixture mapping",
+      "obligation_id": "obl-131e102e9fb14f8ecc2787042de466c1463e4a3822156ab0662343e24b1dca8e",
+      "obligation_sha256": "cf3905ee9794e0ae5db84fe35ab766e53fe2cfa3155dea2279d3432278daefcb",
+      "origin": "Synthetic transfer",
+      "protocol_canonical_sha256": "882c6e870e30dfd7ee3370395f0575638a08aa84ce975c5c071c9c30fff8feda",
+      "scope": {
+        "activity_id": "ag",
+        "concept": "Twilight panel",
+        "concept_id": "g",
+        "condition": "If the participant attends follow-up",
+        "domain": "LB",
+        "encounter_id": "follow",
+        "source": "external vendor",
+        "specimen": "serum",
+        "test_code": "TWILIGHT",
+        "unit": "u/L"
+      },
+      "standard_ref": "LB",
+      "status": "released",
+      "study_id": "SYNTH-LANTERN-WORKBOOK",
+      "target": "LB.LBORRES",
+      "version": "1.0"
+    }
+  ]
+}

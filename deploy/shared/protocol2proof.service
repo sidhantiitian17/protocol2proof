@@ -1,0 +1,16 @@
+[Unit]
+Description=Protocol2Proof authenticated synthetic review workspace
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/protocol2proof/app
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/.local/share/protocol2proof/venv/bin/python -m protocol2proof.shared_workbench --state-dir %h/.local/state/protocol2proof serve --cert %h/.config/protocol2proof/localhost.crt --key %h/.config/protocol2proof/localhost.key
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

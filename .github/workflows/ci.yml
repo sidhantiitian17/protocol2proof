@@ -1,0 +1,89 @@
+name: Synthetic prototype gates
+on:
+  push:
+    branches: ['integration/**']
+  pull_request:
+    branches: ['integration/**']
+permissions:
+  contents: read
+
+jobs:
+  logic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt
+      - name: Python synthetic tests
+        run: python -m unittest discover -s tests -v
+      - name: Frontend logic and static contracts
+        run: node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs tests/shared_amendment_ui.test.cjs
+
+  container-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build local-only application image
+        run: docker build -f deploy/shared/Dockerfile -t p2p-ci:smoke .
+      - name: Exercise shipped app on isolated loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -f "$d/key" "$d/cert"; rmdir "$d"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$d/key" -out "$d/cert" 2>/dev/null
+          python -c 'import json,sys,pathlib as p; d=p.Path(sys.argv[1]); print(json.dumps({k:(d/k).read_text() for k in ("cert","key")}))' "$d" |
+            docker run --rm -i --network none --cap-drop ALL --read-only --security-opt no-new-privileges \
+              --tmpfs /tmp:rw,nosuid,nodev,noexec --tmpfs /state:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700 \
+              --env PYTHONPATH=/app --mount type=bind,src="$PWD/tests/image_smoke.py",dst=/image_smoke.py,readonly \
+              --entrypoint python p2p-ci:smoke /image_smoke.py
+
+  browser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt playwright==1.62.0
+      - name: Install pinned Playwright Chromium and OS dependencies
+        run: python -m playwright install --with-deps chromium
+      - name: Exercise synthetic desktop and phone workbench
+        run: python tests/browser_smoke.py
+      - name: Exercise local engineering workbench
+        run: python tests/browser_engineering.py
+      - name: Exercise proposal desk contract controls
+        run: python tests/browser_proposal_desk.py
+      - name: Exercise authenticated synthetic HTTPS workbench
+        run: python tests/shared_https_smoke.py --browser
+
+  standards-schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Acquire and verify pinned public CDISC XML schemas
+        run: python -m protocol2proof.fetch_define_schemas --out "$RUNNER_TEMP/define-xsd"
+      - name: Validate actual Define-XML and schema negative controls
+        run: P2P_TEST_XSD_ROOT="$RUNNER_TEMP/define-xsd" PYTHONPATH=tests python -m unittest test_define_delivery test_define_schema_fetch

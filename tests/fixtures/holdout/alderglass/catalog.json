@@ -1,0 +1,88 @@
+{
+  "collection": [
+    {
+      "id": "burden",
+      "concept": "Task burden",
+      "specimen": "reported",
+      "unit": "points",
+      "domain": "QS",
+      "route": "EDC",
+      "test_code": "TASKBD",
+      "form_oid": "AG.BURDEN",
+      "field_oid": "AG.TASKBD",
+      "question": "How hard was the simulated task?",
+      "cdash_variable": "QSORRES",
+      "library_level": "sponsor",
+      "is_log": false,
+      "evidence": [
+        "synthetic:alderglass/library/burden"
+      ]
+    }
+  ],
+  "vendor_tests": [
+    {
+      "id": "paper-entry",
+      "concept": "Paper strip signal",
+      "specimen": "mock matrix",
+      "unit": "au",
+      "domain": "LB",
+      "test_code": "STRPSG",
+      "vendor_code": "V-PAPER",
+      "source": "external vendor",
+      "encounter_id": "entry",
+      "evidence": [
+        "synthetic:alderglass/vendor/paper-entry"
+      ]
+    },
+    {
+      "id": "reserve-1",
+      "concept": "Reserve strip signal",
+      "specimen": "mock matrix",
+      "unit": "au",
+      "domain": "LB",
+      "test_code": "RSVSG",
+      "vendor_code": "V-R1",
+      "source": "external vendor",
+      "encounter_id": "relay",
+      "evidence": [
+        "synthetic:alderglass/vendor/reserve-1"
+      ]
+    },
+    {
+      "id": "reserve-2",
+      "concept": "Reserve strip signal",
+      "specimen": "mock matrix",
+      "unit": "au",
+      "domain": "LB",
+      "test_code": "RSVSG",
+      "vendor_code": "V-R2",
+      "source": "external vendor",
+      "encounter_id": "relay",
+      "evidence": [
+        "synthetic:alderglass/vendor/reserve-2"
+      ]
+    }
+  ],
+  "dmp": [
+    {
+      "id": "p1",
+      "concept": "Task burden",
+      "report_id": "r1",
+      "threshold": null,
+      "unit": "points",
+      "evidence": [
+        "synthetic:alderglass/plan/p1"
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "id": "r1",
+      "label": "Task burden inventory",
+      "evidence": [
+        "synthetic:alderglass/reports/r1"
+      ]
+    }
+  ],
+  "sdtm": []
+}
