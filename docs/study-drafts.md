@@ -30,6 +30,21 @@ Days are counted without a Day 0 unless the protocol schedules one. Library chec
 ## Open a protocol file
 Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
 
+## Ask about this study
+Type a question to search this study's protocol facts, schedule, decisions, output rows and open items. With no model connected, the closest passages are shown.
+
+To get written answers, connect any service with an OpenAI-style chat endpoint, hosted or on this device:
+
+```sh
+export P2P_LLM_URL='https://your-provider.example/v1'   # http is accepted for localhost only
+export P2P_LLM_MODEL='model-name'
+export P2P_LLM_KEY='...'                                 # leave out if the service needs none
+```
+
+The question and up to 14 matching passages are sent to that service. Check that you may share the protocol with it. The page names the model and host before you ask.
+
+Each sentence must cite passages it was given, and each number in it must appear in them. Sentences that fail are removed and counted. If none pass, or the model fails, the passages are shown instead. Answers never change a decision or an output.
+
 ## Values a person supplies
 **Values to supply** lists every cell the protocol and library leave open, grouped by vendor transfer, new form and data management plan: vendor names, versions, dates, visit and test codes, variables for new forms, study limits, and short forms of long criteria. A saved value fills its cell in every output, and the workbook's *Supplied_Values* sheet shows who entered it.
 
@@ -66,6 +81,7 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 
 ## Limits
 - A change list shows where to look. It does not judge clinical importance.
+- A cited answer can still misread its source. Open the passage before relying on it.
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
 - "Reused with modification" is suggested for vendor tests, not for forms.

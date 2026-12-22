@@ -15,6 +15,21 @@ The NEST 3.0 PS-03 problem statement and participant guide request reviewable dr
 | Deployment and feasibility | Real local TLS, separate workspace/roles, attributed draft review, cross-version/tenant and CSRF negative controls; synthetic desktop/phone browser and export. | No public clinical data hosting or GxP certification; synthetic data by default; operator-selected participant versions require pinned files, scoped reviewer enrollment and local HTTPS. Native and actual image execution are distinct gates. |
 | Evaluation and configuration | Frozen synthetic predictions and separate oracle, reproducible config/run digests, eight-family projection and operational gates. Independent reviewer packets support blind expert assessment. | **Independent clinical expert review pending.** Synthetic checks, aggregate reference diagnostics and unit tests do not establish clinical accuracy. |
 
+## Study drafts
+
+The matrix above describes the strict compiler, which leaves a row empty until sponsor evidence exists. The [study draft](study-drafts.md) sits beside it and goes from a protocol file to a reviewed workbook.
+
+| Step | What a person can do | Observable gate | Limits |
+| --- | --- | --- | --- |
+| Open | Load a USDM v4 JSON file against the participant library | Broken files are refused with a reason and not listed | No Word or PDF drafting |
+| Suggest and decide | Approve, change or reject a form for each activity, vendor transfers, visit checks, trial design and endpoints | Reviewed download holds approved items only and is refused while any is open | A suggestion score is not clinical accuracy |
+| Complete | Supply vendor values, codes, variables, fields, limits and test cases | Append-only log with names; a changed row asks again | Checked for format only |
+| Check | See broken links, missing cases and SDTM limits; download trial design for CDISC CORE | Each rule has a test that breaks it | CORE covers five trial design datasets, not subject data |
+| Amend | See protocol changes, affected outputs and teams, and what to review again | Renumbering or reordering shows no change | Does not judge clinical importance |
+| Ask | Search the study, or get cited sentences from a connected model | Sentences without support from their cited passage are removed | A cited answer can still misread its source |
+
+`python tests/browser_study_draft.py` runs these steps in a real browser on synthetic data.
+
 ## Reproduce engineering gates
 
 - `python -m unittest discover -s tests -v`

@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js", "draft-impact.js", "draft-values.js", "draft-ask.js"}
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):

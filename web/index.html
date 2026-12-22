@@ -27,6 +27,9 @@
 <details id="draft-changes" hidden><summary id="draft-changes-title">Changes since the previous version</summary><div id="draft-changes-body"></div></details>
 <details id="draft-impact"><summary>What depends on a visit, endpoint or activity</summary><label for="draft-subject">If this changes</label><select id="draft-subject"></select>
 <div id="draft-impact-body" aria-live="polite"></div></details>
+<details id="draft-ask"><summary>Ask about this study</summary><form id="draft-ask-form"><label for="draft-question">Question</label>
+<div class="draft-bar"><input id="draft-question" maxlength="500" placeholder="Which forms are collected at Week 26?"><button type="submit" class="primary" id="draft-ask-send">Ask</button></div></form>
+<p id="draft-ask-model" class="hint"></p><div id="draft-answer" aria-live="polite"></div></details>
 <details id="draft-quality"><summary id="draft-quality-title">Automatic checks</summary><ul id="draft-quality-list"></ul>
 <p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the trial design datasets</a>.</p></details>
 <details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>

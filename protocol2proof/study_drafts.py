@@ -21,7 +21,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
-from . import draft_changes, draft_design, draft_quality, draft_values
+from . import draft_ask, draft_changes, draft_design, draft_quality, draft_values
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
@@ -650,6 +650,18 @@ class DraftDesk:
                 "unchanged_outputs": [k for k in after if k not in {o["output"] for o in outputs}],
                 "review_again": draft_changes.review_again(was, now)}
 
+    def ask(self, study, version, question):
+        v = self.view(study, version)
+        ver, design = _design(self.items(study, version)[0])
+        found = draft_ask.passages(draft_changes.facts(ver, design, _ext, visits({"study": {"versions": [ver]}})), v,
+                                   {o: f["name"] for o, f in self._bound()[1].items()})
+        try:
+            model, note = draft_ask.configured(), ""
+        except draft_ask.ModelFailed as exc:
+            model, note = None, str(exc)
+        out = draft_ask.ask(question, found, model)
+        return {**out, "note": " ".join(filter(None, (note, out["note"])))}
+
     def impact(self, study, version, kind=None, id_=None):
         v = self.view(study, version)
         rules, forms, tables, _, _ = self._bound()
@@ -678,6 +690,25 @@ def attach(app, catalog, read_json, read_body, store=None):
             return await run_in_threadpool(open_protocol, catalog, raw, desk.view)
         except IntakeRefused as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/study-draft/ask")
+    def ask_setup():
+        """Which model would see a question. The key is never returned."""
+        try:
+            model = draft_ask.configured()
+        except draft_ask.ModelFailed as exc:
+            return {"model": None, "host": None, "problem": str(exc)}
+        return {"model": model and model.name, "host": model and model.host, "problem": ""}
+
+    @app.post("/api/study-draft/ask")
+    async def ask_question(request: Request, study: str, version: str):
+        body = await read_json(request)
+        try:
+            return await run_in_threadpool(desk.ask, study, version, body.get("question") if isinstance(body, dict) else None)
+        except draft_ask.AskRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/study-draft/trial-design.zip")
     def trial_design_file(study: str, version: str):
