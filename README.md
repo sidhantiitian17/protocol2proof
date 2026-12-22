@@ -29,7 +29,7 @@ To use your own participant kit, restart with `python -m protocol2proof start --
 See the [PS-03 acceptance matrix](docs/PS03-ACCEPTANCE.md) for observable checks and scope limits, the [local workbench](docs/RUN.md), the [authenticated synthetic review service](docs/SHARED-SYNTHETIC.md), and the [sponsor/Define delivery walkthrough](docs/SPONSOR-DELIVERY.md). The hosted-style service is a bounded synthetic demonstration, not a production multi-tenant clinical deployment.
 
 ### Reviewable study drafts
-With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity, then the vendor transfers, visit checks, trial design and endpoints, and the linked outputs fill in. You can also open your own USDM file, compare versions and see which outputs and teams a change touches. Suggestions are labelled and never count as approval.
+With a local participant kit, the workbench opens on a [suggested study build](docs/study-drafts.md): review a form for each activity, then the vendor transfers, visit checks, trial design and endpoints, and the linked outputs fill in. You can also open your own protocol (USDM JSON, or an ICH M11 Word or PDF file), send the open values to a vendor or standards expert as an Excel worksheet, compare versions and see which outputs and teams a change touches. Suggestions are labelled and never count as approval.
 
 ### Experimental collation recall
 The [source-only form proposal and paired-study evaluation guide](docs/recall-review.md)

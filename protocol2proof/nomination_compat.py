@@ -136,6 +136,29 @@ def research_decider(forms, recipe, *, guards=True, disabled=(), field_min=0.6):
         return [base],why
     return match
 
+CONCEPT_WITHOUT_FIELDS = "the protocol names the concept but not its fields; choose the form"
+
+
+def _bare_concepts(activity, concepts):
+    """Concepts that are only named. Without fields there is nothing to compare with a library form."""
+    return not any(concepts[b].get("properties") for b in activity["biomedicalConceptIds"])
+
+
+def _name_only(found):
+    """Class rules read a missing concept as a sign of a routine procedure. Here a concept exists, so only a name or citation counts."""
+    if found["tier"] in ("CITED", "NAME"):
+        return found
+    return {**found, "tier": "PENDING", "forms": [], "why": CONCEPT_WITHOUT_FIELDS}
+
+
+def _named_laboratory_tests(activity, concepts):
+    """Every concept has a specimen and unit in the laboratory table, and the protocol routes them to a laboratory."""
+    fact = lambda row, name: next((e.get("valueString") for e in row.get("extensionAttributes", [])
+                                   if e.get("url") == f"https://nest3.0/usdm-ext/{name}"), None)
+    return ("laborator" in (fact(activity, "dataSource") or "").lower() and
+            all(fact(concepts[b], "specimen") and fact(concepts[b], "protocolUnit") for b in activity["biomedicalConceptIds"]))
+
+
 def diagnostic_activity_report(doc, forms, recipe, *, scope, routes, include_class):
     """Return every source activity, including pending and non-emitted proposals; no reference I/O."""
     design = _design(scope, doc)
@@ -152,8 +175,13 @@ def diagnostic_activity_report(doc, forms, recipe, *, scope, routes, include_cla
         aid = a["id"]
         if a.get("biomedicalConceptIds"):
             if not set(a["biomedicalConceptIds"]) <= set(concepts): raise ValueError("dangling concept")
-            oids, why = bc(a, concepts)
-            r = dict(tier="BC", forms=oids, why=why, alternatives=[], citation=None,
+            if not _bare_concepts(a, concepts):
+                oids, why = bc(a, concepts)
+            elif recipe.get("collection_form") and _named_laboratory_tests(a, concepts):
+                oids, why = [recipe["collection_form"]], "named laboratory tests with specimen and unit -> sample-collection hypothesis only"
+            else:
+                oids = None
+            r = _name_only(resolver.resolve(a)) if oids is None else dict(tier="BC", forms=oids, why=why, alternatives=[], citation=None,
                      qualified=False, clinical_signoff=False)
         else:
             r = resolver.resolve(a)

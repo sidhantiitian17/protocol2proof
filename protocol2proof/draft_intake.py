@@ -4,6 +4,7 @@ import math
 import json
 import re
 
+from .draft_document import DocumentRefused, kind_of, read_document
 from .ingest import load_protocol
 
 MAX_BYTES = 32 * 1024 * 1024
@@ -86,12 +87,23 @@ def open_protocol(catalog, raw, check):
     """List the protocol only if ``check`` can draft it. The same file again changes nothing."""
     if not catalog._kit:
         raise IntakeRefused("Opening a protocol needs a participant library. Start the server with P2P_LOCAL_KIT.")
-    payload, study, version = read_protocol(raw)
+    report = None
     digest = sha256(raw).hexdigest()
+    if kind_of(raw):
+        if len(raw) > MAX_BYTES:
+            raise IntakeRefused("The protocol file is over the upload size limit.")
+        try:
+            document, report = read_document(raw)
+        except DocumentRefused as exc:
+            raise IntakeRefused(str(exc)) from exc
+        # From here a document follows the same checks as a supplied JSON file.
+        raw = json.dumps(document, ensure_ascii=False).encode()
+    payload, study, version = read_protocol(raw)
+    extra = {"report": report} if report else {}
     with catalog.upload_lock:
         known = catalog.uploads.get((study, version))
         if known and known[1] == digest:
-            return {"study": study, "version": version, "added": False}
+            return {"study": study, "version": version, "added": False, **extra}
         listed = {s["id"]: s["versions"] for s in catalog.list()["studies"]}
         if version in listed.get(study, ()) or study in ("lantern", "lantern-workbook", "orbit"):
             raise IntakeRefused(f"{study} version {version} is already open. Change the version in the file to compare them.")
@@ -110,4 +122,4 @@ def open_protocol(catalog, raw, check):
                                 "visits, timings and concepts refer to IDs that exist.") from exc
         catalog._unchanged()
         catalog.register(study, version, payload, digest)
-    return {"study": study, "version": version, "added": True}
+    return {"study": study, "version": version, "added": True, **extra}

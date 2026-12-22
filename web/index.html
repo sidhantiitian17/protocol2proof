@@ -15,9 +15,10 @@
 <section class="work-panel" id="draft-desk" aria-labelledby="draft-heading"><p class="eyebrow">Study draft / Local rehearsal</p>
 <h2 id="draft-heading">Rehearse the study build</h2>
 <p class="hint">Keep, change or reject suggested mappings to see how the workbook changes. Names here are self-declared. For decisions tied to a signed-in reviewer, use your administrator’s authenticated shared workspace. Local decisions do not transfer there or provide clinical sign-off.</p>
-<div class="draft-bar"><div><label for="draft-file">Open another protocol (USDM JSON)</label><input type="file" id="draft-file" accept=".json,application/json"></div>
+<div class="draft-bar"><div><label for="draft-file">Open another protocol (USDM JSON, Word or PDF)</label><input type="file" id="draft-file" accept=".json,.docx,.pdf,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></div>
 <button type="button" class="secondary" id="draft-open-file">Open protocol</button></div>
-<p class="hint">The file is read on this device, kept in memory and gone when the server stops.</p>
+<p class="hint">The file is read on this device, kept in memory and gone when the server stops. A Word or PDF protocol must follow the ICH M11 template. It says less than the JSON file, so more is left for you to choose.</p>
+<div id="draft-read" class="draft-read" hidden></div>
 <p id="draft-status" role="status" class="mini">Loading the study draft…</p>
 <div id="draft-body" hidden>
 <div class="draft-bar"><div><label for="draft-reviewer">Display name (not authenticated)</label><input id="draft-reviewer" maxlength="160" autocomplete="name"></div>
@@ -38,7 +39,10 @@
 <details id="draft-quality"><summary id="draft-quality-title">Automatic checks</summary><ul id="draft-quality-list"></ul>
 <p class="hint">These find broken links and values that cannot be right. They are not the CDISC conformance rules. To run those, <a id="draft-design-file" download>download the locally reviewed trial design</a>.</p></details>
 <details id="draft-values"><summary id="draft-values-title">Values to supply</summary><label for="draft-group">What to fill in</label><select id="draft-group"></select>
-<form id="draft-values-form"></form><p class="hint">Saved values appear in the draft. Review the current snapshot separately before they can appear in a locally reviewed export.</p><label for="draft-value-reason">Value review reason</label><input id="draft-value-reason" maxlength="256"><button id="draft-value-review" type="button" disabled>Confirm current supplied values for local review</button><p id="draft-value-reviewed-state"></p><p id="draft-values-status" role="status" class="mini"></p></details>
+<form id="draft-values-form"></form>
+<h4>Fill in with Excel instead</h4><p class="hint">For a vendor, data standards expert or test designer who does not use this screen. The file lists every open value in this version.</p>
+<div class="draft-bar"><a class="secondary" id="draft-sheet-get" download>Download worksheet</a><div><label for="draft-sheet-file">Load a filled worksheet</label><input type="file" id="draft-sheet-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+<button type="button" class="secondary" id="draft-sheet-check">Check worksheet</button><button type="button" class="primary" id="draft-sheet-save" hidden>Save</button></div><div id="draft-sheet-result" role="status" aria-live="polite"></div><p class="hint">Saved values appear in the draft. Review the current snapshot separately before they can appear in a locally reviewed export.</p><label for="draft-value-reason">Value review reason</label><input id="draft-value-reason" maxlength="256"><button id="draft-value-review" type="button" disabled>Confirm current supplied values for local review</button><p id="draft-value-reviewed-state"></p><p id="draft-values-status" role="status" class="mini"></p></details>
 <h3>Outputs</h3><div class="draft-bar"><div><label for="draft-table">Output</label><select id="draft-table"></select></div>
 <a class="secondary" id="draft-download" download>Download draft</a><a class="primary" id="draft-reviewed" download hidden>Download locally reviewed draft</a></div>
 <p id="draft-table-note" class="mini"></p><div class="draft-grid" id="draft-grid" tabindex="0" role="region" aria-label="Selected output"></div>

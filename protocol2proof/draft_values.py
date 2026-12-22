@@ -15,6 +15,7 @@ from .recall_dev import canonical, digest
 
 PENDING = "PENDING"
 MAX_ENTRIES = 200
+MAX_WORKSHEET = 5000
 MAX_CASES = 12
 VALUES = ("Group", "Row", "Field", "Value", "Entered by", "Entered (UTC)", "Protocol version", "Status")
 VARIABLE = (r"[A-Z][A-Z0-9_]{0,7}", "up to 8 capital letters, digits or underscores, starting with a letter")
@@ -313,10 +314,10 @@ def _line(value, limit, what):
     return value.strip()
 
 
-def check_values(body, found, checks, forms=(), *, scope=()):
+def check_values(body, found, checks, forms=(), *, scope=(), limit=MAX_ENTRIES):
     """Validate the whole request before anything is stored."""
-    if not isinstance(body, dict) or not isinstance(body.get("values"), list) or not 0 < len(body["values"]) <= MAX_ENTRIES:
-        raise ValueRefused(f"Enter between 1 and {MAX_ENTRIES} values.")
+    if not isinstance(body, dict) or not isinstance(body.get("values"), list) or not 0 < len(body["values"]) <= limit:
+        raise ValueRefused(f"Enter between 1 and {limit} values.")
     reviewer = _line(body.get("reviewer", ""), 160, "Name")
     if not reviewer:
         raise ValueRefused("Enter the reviewer name.")

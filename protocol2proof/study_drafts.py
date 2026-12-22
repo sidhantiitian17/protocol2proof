@@ -22,7 +22,7 @@ from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
 from .draft_occurrences import activity_occurrences, population_basis, provisional_oid
-from . import draft_ask, draft_changes, draft_compare, draft_design, draft_new_forms, draft_quality, draft_values, draft_whatif
+from . import draft_ask, draft_changes, draft_compare, draft_design, draft_document, draft_new_forms, draft_quality, draft_values, draft_whatif, draft_worksheet
 from .draft_lineage_scoped import lineage_graph, lineage_records
 from .ingest import _ext as declared_extension
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
@@ -254,6 +254,14 @@ def study_items(doc, tables, rules, activity_items):
             ("SDTM_TA", "arm and element steps", "USDM arms, study cells"), ("SDTM_TE", "elements", "USDM elements"),
             ("SDTM_TV", "visits", "USDM encounters"), ("SDTM_TI", "eligibility criteria", "USDM eligibility criteria"),
             ("SDTM_TS", "summary parameters", "USDM study design"))] + [{"kind": "Needs attention", "text": t, "source": ""} for t in remarks]})
+    read = draft_document.origin(doc)
+    if read:
+        scheduled = sum(len(i.get("activityIds", [])) for t in design["scheduleTimelines"] for i in t["instances"])
+        found.append({"key": "SOURCE:DOCUMENT", "kind": "source", "activity": f"Protocol read from {read['source']}", "why": "document intake",
+            "tables": {}, "basis": {"document": read},
+            "evidence": [{"kind": "Compare with the document", "text": f"{len(plan)} visits, {len(design['activities'])} activities, {scheduled} scheduled assessments, "
+                          f"{len(design.get('eligibilityCriteria', []))} criteria", "source": f"SHA-256 {read['sha256'][:16]}"}] +
+                [{"kind": "Reading note", "text": t, "source": ""} for t in read["notes"]]})
     ends = draft_design.endpoints(design, _ext, plan)
     if ends:
         found.append({"key": "QUALITY:ENDPOINTS", "kind": "quality", "activity": "Endpoints and critical data", "why": "protocol endpoints",
@@ -320,7 +328,7 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
     for it in items:
         state, dec = it["state"], it["decision"]
         if state != "approved":
-            open_items.append({"Item": it["key"], "Activity": it["activity"], "Blocks reviewed export": "No" if state == "rejected" else "Yes",
+            open_items.append({"Item": it["key"], "Activity": it["activity"], "Blocks reviewed export": "No" if state == "rejected" and it.get("kind") != "source" else "Yes",
                 "Issue": {"suggested": "Not reviewed", "stale": "Approval no longer valid, review again",
                           "rejected": "Suggestion rejected"}[state]})
         if state == "rejected" or (reviewed and state != "approved"):
@@ -902,12 +910,17 @@ LOCAL_AUTHORITY = {"persona_authorizes": False, "review_authority": "local_rehea
 DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "dmp", "ReviewReports": "reports", "SDTM_Variables": "variables"}
 
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# None of these is a type a plain web form can send from another site.
+PROTOCOL_TYPES = ("application/json", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+
 def attach(app, catalog, read_json, read_body, store=None):
     desk = DraftDesk(catalog, store)
 
     @app.post("/api/study-draft/protocol")
     async def open_file(request: Request):
-        raw = await read_body(request, MAX_BYTES, "The protocol file")
+        raw = await read_body(request, MAX_BYTES, "The protocol file", PROTOCOL_TYPES)
         try:
             return await run_in_threadpool(open_protocol, catalog, raw, lambda staged,s,v: DraftDesk(staged, MappingStore()).view(s,v))
         except IntakeRefused as exc:
@@ -976,6 +989,44 @@ def attach(app, catalog, read_json, read_body, store=None):
         except draft_values.ValueRefused as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"recorded": len(entries), **LOCAL_AUTHORITY}
+
+    @app.get("/api/study-draft/values.xlsx")
+    def values_worksheet(study: str, version: str):
+        try:
+            v = desk.view(study, version)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_values-to-supply.xlsx")
+        return Response(draft_worksheet.build(v, study, version, desk._bound()[2]["fields"][1]),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/api/study-draft/values/worksheet")
+    async def load_worksheet(request: Request, study: str, version: str, revision: int | None = None, save: bool = False):
+        """Check a filled worksheet. It is stored only when ``save`` is set, as one entry, against the revision that was checked."""
+        raw = await read_body(request, draft_worksheet.MAX_BYTES, "The worksheet", (XLSX,))
+        try:
+            v = desk.view(study, version)
+            found = await run_in_threadpool(draft_worksheet.read, raw, v, study, version)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except draft_worksheet.WorksheetRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+        entries = found.pop("entries")
+        out = {**found, "ready": len(entries), "revision": v["value_revision"], "recorded": 0, **LOCAL_AUTHORITY}
+        if not save:
+            return out
+        if revision != v["value_revision"]:
+            raise HTTPException(409, "Values changed since the worksheet was checked. Check it again.")
+        if not entries:
+            raise HTTPException(400, "The worksheet has nothing new to save.")
+        try:
+            reviewer, rows = draft_values.check_values({"reviewer": found["reviewer"], "values": entries}, v["gaps"], v["uncovered"], v["designs"],
+                                                       scope=v["value_scope"], limit=draft_values.MAX_WORKSHEET)
+            desk.values.add(study, version, reviewer, rows, expected_revision=revision)
+        except draft_values.ValueRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {**out, "recorded": len(rows)}
 
     @app.post("/api/study-draft/values/review")
     async def review_values(request: Request, study: str, version: str):

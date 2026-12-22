@@ -1,4 +1,5 @@
 """Real browser, real server, synthetic kit: suggestion, refusal, approval, amendment and download."""
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,12 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+import protocol_documents as made  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
 from test_study_drafts import STUDY, protocol, write_kit  # noqa: E402
+
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def journey(page, base):
@@ -90,6 +96,29 @@ def journey(page, base):
     page.locator("#draft-open-file").click()
     expect(page.locator("#draft-changes-title")).to_have_text("Changes since version 2.0")
     expect(page.locator("#version")).to_have_value("3.0")
+    # A Word protocol shows what was read and what it does not say.
+    page.locator("#draft-file").set_input_files({"name": "plan.docx", "mimeType": WORD, "buffer": made.word(made.content())})
+    page.locator("#draft-open-file").click()
+    expect(page.locator("#study-picker")).to_have_value(made.STUDY)
+    expect(page.locator("#draft-read")).to_contain_text("4 visits, 5 activities, 12 scheduled assessments")
+    expect(page.locator("#draft-read")).to_contain_text("no planned day (Within 7 days of leaving)")
+    expect(page.locator("#draft-items")).to_contain_text("Protocol read from Word")
+    # A worksheet filled in elsewhere is checked, then saved.
+    page.locator("#draft-values-title").click()
+    with page.expect_download() as got:
+        page.locator("#draft-sheet-get").click()
+    book = load_workbook(BytesIO(Path(got.value.path()).read_bytes()))
+    book["README"]["B4"] = "Pat Example"
+    row = next(r for r in book["Vendor and study values"].iter_rows(min_row=2) if r[2].value == "Vendor name")
+    row[5].value = "Example Laboratory"
+    filled = BytesIO()
+    book.save(filled)
+    page.locator("#draft-sheet-file").set_input_files({"name": "filled.xlsx", "mimeType": XLSX, "buffer": filled.getvalue()})
+    page.locator("#draft-sheet-check").click()
+    expect(page.locator("#draft-sheet-result")).to_contain_text("1 new answer from Pat Example")
+    page.locator("#draft-sheet-save").click()
+    expect(page.locator("#draft-sheet-result")).to_contain_text("1 saved from Pat Example")
+    expect(page.locator("#draft-value-reviewed-state")).to_contain_text("not reviewed")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
 

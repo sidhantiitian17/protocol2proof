@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from .nomination_compat import diagnostic_activity_report, read_recipe
+from .nomination_compat import CONCEPT_WITHOUT_FIELDS, diagnostic_activity_report, read_recipe
 from .no_bc_diagnostic import load_routes
 from .recall_dev import StudyScope, _Kit, _design, canonical, digest
 
@@ -60,13 +60,15 @@ _RULES = {
     ("PENDING","several form names match"):"pending_tie",
     ("PENDING","configured background section"):"pending_background",
     ("PENDING","no decisive candidate"):"pending_unresolved",
+    ("PENDING",CONCEPT_WITHOUT_FIELDS):"pending_unresolved",
 }
 
 
 def _rule(tier, why):
     if tier == "BC":
         for prefix, name in (("BC fields ","bc_fields"),("no library form covers BC fields","bc_new"),
-                             ("declared laboratory tests ->","bc_lab"),("lesion bundle ","bc_bundle")):
+                             ("declared laboratory tests ->","bc_lab"),
+                             ("named laboratory tests ","bc_lab"),("lesion bundle ","bc_bundle")):
             if why.startswith(prefix): return name
     try: return _RULES[(tier,why)]
     except KeyError as err: raise ValueError("unregistered tier/rule attribution") from err

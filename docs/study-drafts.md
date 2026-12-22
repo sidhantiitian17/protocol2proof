@@ -31,7 +31,27 @@ A protocol test is **Reused** only for one template-specific matching test name,
 Days are counted without a Day 0 unless the protocol schedules one. Library checks also get test cases when their wording fixes the outcome: a numeric range, a future date, or an end before a start. The rest are counted as needing a person.
 
 ## Open a protocol file
-Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
+Choose a USDM v4 JSON, Word (`.docx`) or PDF file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
+
+### Word and PDF protocols
+Use the JSON file when there is one. It says more. A Word or PDF file must follow the ICH M11 template, because only named tables, numbered headings and numbered criteria are read. Nothing is inferred from prose.
+
+| Read from the document | Where |
+|---|---|
+| Study, version, titles, sponsor, phase | Title page table |
+| Design, planned participants, age, condition | Overall design table (1.1) |
+| Arms, epochs and elements | Trial schema table (1.2) |
+| Visits, windows, activities, every schedule mark, lettered notes | Schedule of activities (1.3), in one or more parts |
+| Criteria | `IN-01`, `EX-01` and so on, in 5.2 and 5.3 |
+| Objectives and endpoints | Section 3 and the endpoint table in 12.4 |
+| Tests with specimen, unit and fasting | Laboratory table (12.1) |
+| Visit, activity and concept identifiers | Tables in 12.4. If a Word file has none, they are numbered in schedule order. A PDF without them is refused |
+
+**Checks.** The schedule must agree with the visit and activity tables, and the arms with the stated number of arms. The file is refused when they disagree, when a schedule cell holds more than a mark, or when it has tracked changes.
+
+**What a document leaves open.** M11 has no place for the fields and codes of a concept, the SDTM domain, the endpoint-to-activity links, or, outside central laboratory sections, whether data come from a site or a vendor. So more activities have no suggested form, some vendor transfers are missing, and endpoint critical-data items are not drafted. The reading report lists this for each file. It also appears in the review list as **Protocol read from Word** or **Protocol read from PDF**. A person must compare it with the document and approve it before a reviewed export; rejecting it blocks the export.
+
+A PDF needs selectable text and ruled tables. Scanned files are refused. Parsing runs in a separate process with time and memory limits.
 
 ## What a change touches
 **Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Facts match on unique source IDs within their entity type, not on similar wording. Reordering alone is not a change; replacing an ID without a verified crosswalk can appear as a removal and addition. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
@@ -46,7 +66,18 @@ Both describe the draft, including suggestions nobody has approved. Team names a
 
 Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The table refuses updates and deletes. Reviewer names are typed, not authenticated. An administrator name entered here conveys no authority. JSON decisions and exported workbooks identify this as a local rehearsal. Use a separately configured authenticated shared workspace for actor-attributed review; decisions and workbooks from this screen cannot be imported as shared approvals.
 
+## Score a draft against a person's list
+The supplied sample lists were used while building the tool, so a score on them is development data. For a score that means more, a person who has not seen the draft makes the list for another study:
+
+```sh
+python -m protocol2proof.collation_score blank --protocol PROTOCOL --kit KIT.zip --out BLANK.xlsx
+python -m protocol2proof.collation_score score --reference FILLED.xlsx --draft DRAFT.xlsx --details DETAILS.json
+```
+
+The blank list holds the visits, activities and library forms, and no suggestion. The score counts form-and-visit cells: expected, found, missed, left open and extra. A library form matches by its ID and a new form by a shared protocol activity. The result says "independent" only when the person states on the Statement sheet that they had not seen the draft and that the study was not used to build the tool. The statement is recorded, not verified. The tool changes neither file and adjusts nothing. It scores form placement only.
+
 ## Limits
+- A Word or PDF protocol gives a thinner draft than the JSON file of the same version. Agreement was checked on the participant kit, whose documents share one template; another sponsor's layout may be refused.
 - A change list shows where to look. It does not judge clinical importance.
 - An approval is a draft review, not clinical, sponsor or regulatory approval.
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
@@ -56,6 +87,18 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 
 ## Review values, checks, and source search
 The local desk accepts manual vendor values, new fields, and test-case specifications. A saved entry belongs to its exact version and source obligation. It is not approval of a clinical mapping. To include entries in the **locally reviewed** workbook, review the current value snapshot with a name and reason, separately from approving its underlying forms, design or transfer. A later edit invalidates that snapshot. Reviewer names are self-declared; neither reviewed workbook nor supplied figures are sponsor or expert signoff.
+
+### Fill in the open values with Excel
+**Download worksheet** gives an Excel file of every open value in this version, for people who do not use the screen: a vendor, a data standards expert, a test designer.
+
+| Sheet | For | Filled in |
+|---|---|---|
+| Variables | Data standards expert | CDASH variable, SDTM domain and variable for each new-form field. Library fields with the same or similar question, in the domain the protocol names, are quoted for comparison. They are not filled in |
+| Vendor and study values | Vendor, data manager | Vendor name, test and visit codes, dates, limits, roles, short criterion texts |
+| New form fields | Form designer | Questions, types and choices for a form the protocol does not describe |
+| Test cases | Test designer | A case for each outcome of a check whose wording does not fix one |
+
+Fill in the yellow cells, add a name on the README sheet, then use **Check worksheet**. It shows how many answers are new and which rows are left out, and why. Nothing is stored until **Save**. A blank cell means "not answered" and never erases an answer. A row is left out when the protocol or library behind it has changed. Loaded values follow the same rules as typed ones: the snapshot still needs its separate review, and an SDTM pair must match one library row.
 
 Automatic checks are project-authored consistency checks. Their test cases specify intended examples; they are not executed in an EDC. The reviewed trial-design Dataset-JSON export requires current version-specific design approval. An explicitly requested draft export is a candidate, not a validated submission. The optional CORE wrapper accounts for passed, failed and incomplete outcomes; simulated reports verify the wrapper only. Actual engine conformance has not been independently established here.
 

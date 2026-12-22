@@ -17,6 +17,7 @@ const list=items=>{const ul=make('ul');ul.append(...items);return ul};
 const line=(head,text)=>{const li=make('li');li.append(make('strong',head),document.createTextNode(text?' '+text:''));return li};
 
 export function setImpactScope(next){
+ readingReport(null);
  if(!wired)wire();scope=next;for(const id of ['changes-body','impact-body'])$(id).dataset.run='';
  since=previousVersion([...document.getElementById('version').options].map(o=>o.value),next.version);
  $('changes').hidden=!since;$('changes').open=$('impact').open=false;$('changes-title').textContent=`Changes since version ${since}`;
@@ -56,13 +57,23 @@ function wire(){
  $('impact').addEventListener('toggle',()=>{refreshDependants()});
  $('subject').addEventListener('change',()=>fill($('impact-body'),async()=>$('subject').value?dependants():[]));
 }
+const TYPES={json:'application/json',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
+export const protocolType=name=>TYPES[String(name).toLowerCase().split('.').pop()]??null;
+/* What was read from a Word or PDF protocol, what was cross-checked, and what the document does not say. */
+export function readingReport(report){
+ const box=$('read');box.replaceChildren();box.hidden=!report;if(!report)return;
+ const list=(title,rows)=>{if(!rows.length)return;const ul=make('ul');ul.append(...rows.map(t=>make('li',t)));box.append(make('h4',title),ul)};
+ box.append(make('h3',`Read from ${report.source}`),make('p',Object.entries(report.read).map(([k,n])=>`${n} ${k}`).join(', ')+'. Compare these with the document, then approve “Protocol read from '+report.source+'” in the review list.'));
+ list('Checked',report.checked);list('Not in the document',report.open);
+}
 export function wireIntake(select){
  const button=$('open-file'),status=$('status');
  button.addEventListener('click',async()=>{
-  const file=$('file').files[0];if(!file){status.textContent='Choose a USDM JSON file first.';return}
-  button.disabled=true;status.textContent='Reading the protocol…';
-  try{const r=await fetch('/api/study-draft/protocol',{method:'POST',headers:{'Content-Type':'application/json'},body:file}),body=await r.json().catch(()=>({}));
-   if(!r.ok)throw Error(typeof body.detail==='string'?body.detail:'The file was not opened.');$('file').value='';await select(body);
+  const file=$('file').files[0];if(!file){status.textContent='Choose a protocol file first.';return}
+  const type=protocolType(file.name);if(!type){status.textContent='Use a USDM JSON, Word (.docx) or PDF file.';return}
+  button.disabled=true;status.textContent=type===TYPES.pdf?'Reading the PDF. This can take a minute…':'Reading the protocol…';readingReport(null);
+  try{const r=await fetch('/api/study-draft/protocol',{method:'POST',headers:{'Content-Type':type},body:file}),body=await r.json().catch(()=>({}));
+   if(!r.ok)throw Error(typeof body.detail==='string'?body.detail:'The file was not opened.');$('file').value='';await select(body);readingReport(body.report);
   }catch(e){status.textContent=e.message}finally{button.disabled=false}
  });
 }

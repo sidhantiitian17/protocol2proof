@@ -13,7 +13,8 @@ const say=text=>{$('values-status').textContent=text};
 const url=()=>'/api/study-draft/values?'+new URLSearchParams({study:scope.study,version:scope.version});
 
 export function setValueScope(next,refresh){
- scope=next;after=refresh;data=null;run++;if(!wired){wired=true;$('values').addEventListener('toggle',refreshValues);$('group').addEventListener('change',()=>{say('');draw()});$('values-form').addEventListener('submit',save);$('value-review').addEventListener('click',confirmValues)}
+ scope=next;after=refresh;data=null;run++;if(!wired){wired=true;$('values').addEventListener('toggle',refreshValues);$('group').addEventListener('change',()=>{say('');draw()});$('values-form').addEventListener('submit',save);$('sheet-check').addEventListener('click',checkSheet);$('sheet-save').addEventListener('click',saveSheet);$('sheet-file').addEventListener('change',clearSheet);$('value-review').addEventListener('click',confirmValues)}
+ clearSheet();$('sheet-file').value='';$('sheet-get').href='/api/study-draft/values.xlsx?'+new URLSearchParams({study:next.study,version:next.version});
  $('value-review').disabled=true;$('value-reviewed-state').textContent='';$('value-reason').value='';$('values').open=false;$('group').replaceChildren();$('values-form').replaceChildren();say('');
 }
 export async function refreshValues(){
@@ -59,6 +60,32 @@ async function save(event){
  }catch(e){say(e.message)}finally{button.disabled=false}
 }
 
+const XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const sheetUrl=(extra={})=>'/api/study-draft/values/worksheet?'+new URLSearchParams({study:scope.study,version:scope.version,...extra});
+/* A plain account of what a filled worksheet would change. */
+export function worksheetSummary(r){
+ const parts=Object.entries(r.counts).map(([k,n])=>`${k}: ${n}`);
+ return r.ready?`${r.ready} new ${r.ready===1?'answer':'answers'} from ${r.reviewer} (${parts.join(', ')}).`:`Nothing new to save from ${r.reviewer}.`;
+}
+let checked=null;
+function clearSheet(){checked=null;$('sheet-save').hidden=true;$('sheet-result').replaceChildren()}
+async function sendSheet(file,extra){
+ const r=await fetch(sheetUrl(extra),{method:'POST',headers:{'Content-Type':XLSX},body:file}),body=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(typeof body.detail==='string'?body.detail:'The worksheet could not be read.');return body;
+}
+async function checkSheet(){
+ const file=$('sheet-file').files[0],box=$('sheet-result');clearSheet();if(!file){box.append(make('p','Choose a filled worksheet first.'));return}
+ const here=scope,button=$('sheet-check');button.disabled=true;
+ try{const r=await sendSheet(file,{});if(here!==scope)return;box.append(make('p',worksheetSummary(r)));
+  if(r.refused.length){const ul=make('ul');ul.append(...r.refused.map(x=>make('li',`${x.where}: ${x.why}`)));box.append(make('p',`${r.refused.length} will be left out:`),ul)}
+  if(r.ready){checked={file,revision:r.revision};$('sheet-save').textContent=`Save ${r.ready} ${r.ready===1?'answer':'answers'}`;$('sheet-save').hidden=false}
+ }catch(e){if(here===scope)box.append(make('p',e.message))}finally{button.disabled=false}
+}
+async function saveSheet(){
+ if(!checked)return;const {file,revision}=checked,button=$('sheet-save');button.disabled=true;
+ try{const r=await sendSheet(file,{save:true,revision});clearSheet();$('sheet-file').value='';await after();$('sheet-result').append(make('p',`${r.recorded} saved from ${r.reviewer}. Confirm the supplied values below before a reviewed export.`));
+ }catch(e){$('sheet-result').append(make('p',e.message))}finally{button.disabled=false}
+}
 async function confirmValues(){
  if(!data||!scope)return;
  const here=run,token=data.review_token,reviewer=$('reviewer').value,reason=$('value-reason').value;

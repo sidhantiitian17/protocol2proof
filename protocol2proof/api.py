@@ -129,12 +129,12 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
     def question(q:Annotated[str,Query(max_length=250)],study:str="lantern",version:str="1"):
         return catalog.question(study,version,q)
 
-    async def local_body(request,limit=16384,what="Decision"):
+    async def local_body(request,limit=16384,what="Decision",types=("application/json",)):
         origin=request.headers.get("origin")
         if origin and (urlsplit(origin).netloc != request.headers.get("host") or urlsplit(origin).scheme != request.url.scheme):
             raise HTTPException(403,"Cross-origin decision not allowed.")
-        if request.headers.get("content-type","").split(";")[0]!="application/json":
-            raise HTTPException(415,"Expected JSON.")
+        if request.headers.get("content-type","").split(";")[0].strip() not in types:
+            raise HTTPException(415,"Expected JSON." if types==("application/json",) else "Unsupported file type.")
         data=bytearray()
         async for chunk in request.stream():
             if len(data)+len(chunk)>limit: raise HTTPException(413,f"{what} exceeds size limit.")

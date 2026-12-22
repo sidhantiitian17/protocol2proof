@@ -114,7 +114,7 @@ def transfers(activities, concepts, ext, seen_at, plan, tables, rules, study):
         rows = {k: [] for k in (*DTA_TABLES.values(), "dta_visits", "dta_card")}
         attention, sent, linked = [], [], set()
         for a in acts:
-            coded = [(concepts[b], ext(concepts[b])) for b in a.get("biomedicalConceptIds", []) if ext(concepts[b]).get("proposedTestCode")]
+            coded = [(concepts[b], ext(concepts[b])) for b in a.get("biomedicalConceptIds", []) if ext(concepts[b]).get("proposedTestCode") or ext(concepts[b]).get("specimen")]
             for concept, info in coded:
                 row, cls, notes = match_concept(concept, info, template, tables)
                 sent.append(concept["name"])
