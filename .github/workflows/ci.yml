@@ -65,6 +65,8 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Verify isolated CLI launches, real workbook, desktop and mobile Studio
         run: python tests/studio_launch_smoke.py --browser
+      - name: Exercise local DOCX preview confirmation and explicit workbook edit in Studio
+        run: python tests/studio_pr11_smoke.py --browser
       - name: Exercise synthetic desktop and phone workbench
         run: python tests/browser_smoke.py
       - name: Exercise local engineering workbench

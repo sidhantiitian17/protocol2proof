@@ -150,7 +150,7 @@ def _score(decision):
     return None, "no score: matched on type of activity only"
 
 
-def suggest(doc, forms, tables, recipe, routes, *, study, version):
+def suggest(doc, forms, tables, recipe, routes, *, study, version, document_source=False):
     """One suggestion per protocol activity, with the exact inputs an approval depends on."""
     ver, design = _design(doc)
     concepts = {b["id"]: b for b in ver.get("biomedicalConcepts", [])}
@@ -176,6 +176,8 @@ def suggest(doc, forms, tables, recipe, routes, *, study, version):
     for activity, d in zip(design["activities"], decisions, strict=True):
         aid, info = activity["id"], _ext(activity)
         linked = [concepts[b] for b in activity.get("biomedicalConceptIds", [])]
+        if document_source and linked and any(not b.get("properties") for b in linked):
+            d={**d,"tier":"PENDING","why":"Document names a concept but does not establish form or fields.","forms":[],"alternatives":[],"citation":None}
         proposed = ["NEW" if f.startswith("NEW:") else f for f in d["forms"]]
         domains = {_ext(b).get("targetSdtmDomain") for b in linked} - {None}
         evidence = [{"kind": "Protocol activity", "text": " · ".join(filter(None, (
@@ -540,13 +542,14 @@ def draft_content_digest(book):
     return h.hexdigest()
 
 
-def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=(), value_review=None, trace=None):
+def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=(), quality=(), value_review=None, trace=None, document_receipt=None):
     book = Workbook()
     book.remove(book.active)
     status = ("Local rehearsal: typed reviewer names are not authenticated. Reviewed mappings only. Not clinical, sponsor or regulatory approval." if reviewed else
               "Local rehearsal draft. Contains suggestions that no one has approved; see Review State.")
     _add_sheet(book, "README", ("Item", "Value"), [{"Item": k, "Value": v} for k, v in {
         "Study": study, "Protocol version": version, "Status": status,
+        **({"Local document SHA-256":document_receipt,"Document review":"Operator confirmed this parsed source for this version; clinical review pending."} if document_receipt else {}),
         "PENDING": "A person must supply this value. It was not found in the protocol or library.",
         "Values still to supply": str(sum(g["state"] != "filled" for g in gaps)),
         "Value snapshot reviewed locally": (value_review or {}).get("reviewed", False),
@@ -699,7 +702,7 @@ class DraftDesk:
         self._catalog._unchanged()
         rules, forms, tables, recipe, routes = self._bound()
         if (study, version) not in self._cache:
-            items, unassigned = suggest(doc, forms, tables, recipe, routes, study=study, version=version)
+            items, unassigned = suggest(doc, forms, tables, recipe, routes, study=study, version=version,document_source=(study,version) in self._catalog.document_receipts)
             extra, notes = study_items(doc, tables, rules, items)
             items = items + extra
             # An override may select ANY catalogue OID, and report/rule/terminology
@@ -710,6 +713,8 @@ class DraftDesk:
                 "protocol_version": [study, version], "protocol_source": doc,
                 "routing_configuration": [recipe,routes,rules]
             }.items()}
+            if (study,version) in self._catalog.document_receipts:
+                pins["confirmed_document_bytes"]=self._catalog.document_receipts[study,version]
             for item in items:
                 item["parts"] = {**item["parts"], **pins}
                 item["dep_hash"] = digest(canonical(item["parts"]))
@@ -904,6 +909,11 @@ DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "d
 
 def attach(app, catalog, read_json, read_body, store=None):
     desk = DraftDesk(catalog, store)
+    from .value_sheet import attach_sheet
+    attach_sheet(app,desk,read_json,read_body)
+
+    from .document_stage import attach_documents
+    attach_documents(app,catalog,read_json,read_body,lambda staged,s,v: DraftDesk(staged, MappingStore()).view(s,v))
 
     @app.post("/api/study-draft/protocol")
     async def open_file(request: Request):
@@ -1037,7 +1047,7 @@ def attach(app, catalog, read_json, read_body, store=None):
         except DraftUnavailable as exc:
             return {"available": False, "reason": str(exc)}
         limit = v["preview_rows"]
-        return {"available": True, **LOCAL_AUTHORITY, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"], "quality":v["quality"],
+        return {"available": True, "confirmed_document_sha256":catalog.document_receipts.get((study,version)), **LOCAL_AUTHORITY, "items": [{k: x for k, x in i.items() if k != "tables"} for i in v["items"]], "open": v["open"], "quality":v["quality"],
                 "unassigned": v["unassigned"],
                 "forms": [{"oid": o, "name": f["name"]} for o, f in desk._bound()[1].items()],
                 "tables": {k: {"columns": c, "rows": [[r.get(x) for x in c] for r in rows[:limit]], "total": len(rows)}
@@ -1069,6 +1079,6 @@ def attach(app, catalog, read_json, read_body, store=None):
         if reviewed and blocking:
             raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed export.")
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_local-rehearsal_{scope}.xlsx")
-        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"], value_review=v["value_review"], trace=lineage_records(study,version,v,scope=scope)),
+        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"], quality=v["quality"], value_review=v["value_review"], trace=lineage_records(study,version,v,scope=scope),document_receipt=catalog.document_receipts.get((study,version))),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{name}"'})

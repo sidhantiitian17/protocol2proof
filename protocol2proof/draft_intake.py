@@ -82,15 +82,15 @@ def _dangling(payload):
     return sorted(missing)
 
 
-def open_protocol(catalog, raw, check):
+def open_protocol(catalog, raw, check, *, document_sha256=None):
     """List the protocol only if ``check`` can draft it. The same file again changes nothing."""
     if not catalog._kit:
         raise IntakeRefused("Opening a protocol needs a participant library. Start the server with P2P_LOCAL_KIT.")
     payload, study, version = read_protocol(raw)
-    digest = sha256(raw).hexdigest()
+    digest = document_sha256 or sha256(raw).hexdigest()
     with catalog.upload_lock:
         known = catalog.uploads.get((study, version))
-        if known and known[1] == digest:
+        if known and known[1] == digest and catalog.document_receipts.get((study,version)) == document_sha256:
             return {"study": study, "version": version, "added": False}
         listed = {s["id"]: s["versions"] for s in catalog.list()["studies"]}
         if version in listed.get(study, ()) or study in ("lantern", "lantern-workbook", "orbit"):
@@ -101,6 +101,7 @@ def open_protocol(catalog, raw, check):
         from .service import StudyCatalog
         staged = StudyCatalog(catalog._kit, library_reader=catalog._library_reader, reconciler=catalog._reconcile)
         staged.register(study, version, payload, digest)
+        if document_sha256: staged.document_receipts[study,version]=document_sha256
         try:
             check(staged, study, version)
         except Exception as exc:
@@ -110,4 +111,5 @@ def open_protocol(catalog, raw, check):
                                 "visits, timings and concepts refer to IDs that exist.") from exc
         catalog._unchanged()
         catalog.register(study, version, payload, digest)
+        if document_sha256: catalog.document_receipts[study,version]=document_sha256
     return {"study": study, "version": version, "added": True}
