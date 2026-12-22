@@ -1,4 +1,5 @@
 import {setEngineeringScope} from './engineering-desk.js';
+import {setDraftScope} from './study-draft.js';
 import {startWorkbench,showTools,sourceAction,discover} from './workbench.js';
 import {families,rowsFor,summaries,findRows,pretty,stateOf,titleOf,evidenceFor,impactRows,endpoint,scopeCard,warningSummary,reviewReadiness} from './logic.js';
 const $=id=>document.getElementById(id);
@@ -93,7 +94,7 @@ function render(){
 }
 let activeScope=null;
 async function load(scope){
- activeScope=scope;setEngineeringScope(scope,null);const current=++seq;data=null;render();$('retry').hidden=true;$('notice').textContent='Loading study records…';$('desk').setAttribute('aria-busy','true');
+ activeScope=scope;setEngineeringScope(scope,null);setDraftScope(scope);const current=++seq;data=null;render();$('retry').hidden=true;$('notice').textContent='Loading study records…';$('desk').setAttribute('aria-busy','true');
  try{const r=await fetch(endpoint('study',scope.study,scope.version),{headers:{Accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);
  const payload=await r.json();if(!payload?.study||typeof payload.study!=='object')throw Error('Invalid study response');
  if(current!==seq)return;data=payload;setEngineeringScope(scope,payload);render();showTools(data);$('notice').textContent='Showing '+String(payload.study.study_id??'study')+' · version '+String(payload.study.version??'not supplied')+'.';

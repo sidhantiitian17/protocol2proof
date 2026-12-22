@@ -20,3 +20,14 @@
 .lineage-columns button[aria-pressed="true"] {border-left:4px solid #076260;font-weight:700;}
 #engineering-output pre {max-height:22rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;}
 @media(max-width:680px){.lineage-columns{grid-template-columns:1fr;}}
+
+.draft-bar{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.8rem 0}.draft-bar input,.draft-bar select{min-width:11rem}
+a.secondary,a.primary{display:inline-flex;align-items:center;text-decoration:none}a[hidden]{display:none}
+.draft-split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:1.2rem;align-items:start}
+#draft-items{max-height:34rem;overflow:auto;margin:0}#draft-items li{display:grid;grid-template-columns:1.5rem minmax(0,1fr) auto;gap:.5rem;align-items:start;padding:.55rem .3rem;border-bottom:1px solid var(--edge)}
+#draft-items li[data-current]{background:#eaf0ee}#draft-items li>button{all:unset;cursor:pointer;display:block}#draft-items li>button:focus-visible{outline:3px solid #e48239}#draft-items small{display:block;color:var(--muted)}#draft-items input{width:auto;min-height:0;margin-top:.3rem}
+.draft-tag{font-size:.78rem;border:1px solid var(--edge);padding:.1rem .45rem;white-space:nowrap}.draft-tag[data-state=approved]{border-color:var(--teal);color:var(--teal)}.draft-tag[data-state=stale],.draft-tag[data-state=rejected]{border-color:var(--rust);color:var(--rust)}
+.draft-detail h3{margin-top:0}.draft-detail dl{margin:.6rem 0}.draft-detail dt{font-weight:650;margin-top:.6rem}.draft-detail dd{margin:0;overflow-wrap:anywhere}.draft-detail dd small{display:block;color:var(--muted)}.draft-detail textarea,.draft-detail input,.draft-detail select{width:100%}.draft-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0}.draft-actions{display:flex;gap:.6rem;margin-top:.8rem}
+.draft-grid{overflow:auto;max-height:30rem;border:1px solid var(--edge)}.draft-grid table{border-collapse:collapse;font-size:.84rem}.draft-grid th,.draft-grid td{border-bottom:1px solid var(--edge);padding:.4rem .6rem;text-align:left;vertical-align:top;min-width:5rem;max-width:22rem}.draft-grid th{position:sticky;top:0;background:#e9eeec}
+@media(max-width:760px){.draft-split{grid-template-columns:minmax(0,1fr)}#draft-items{max-height:22rem}}
+.draft-detail label{display:block;margin-top:.7rem}.draft-detail label>*{display:block;margin-top:.25rem;font-weight:400}.draft-detail h4{margin:1rem 0 0}#draft-items li:only-child:not(:has(button)){display:block}

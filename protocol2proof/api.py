@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, Response, JSONResponse
 from .service import compile_demo, StudyCatalog, configured_crosswalk
 
-PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js"}
+PUBLIC_ASSETS = {"index.html", "styles.css", "app.js", "logic.js", "workbench.js", "engineering-desk.js", "study-draft.js"}
 
 
 def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None):
@@ -288,6 +288,8 @@ def create_app(*, compiler=compile_demo, web_dir=None, catalog=None, store=None)
 
     from .local_engineering import attach_local_engineering
     attach_local_engineering(app, catalog, workflow)
+    from .study_drafts import attach as attach_study_drafts
+    attach_study_drafts(app, catalog, local_json)
     from .delivery_download import router as sponsor_demo_router
     app.include_router(sponsor_demo_router())
 

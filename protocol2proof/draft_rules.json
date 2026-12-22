@@ -1,0 +1,19 @@
+{
+  "schema": "study-draft-rules/1",
+  "collection_form": {"domain": "LB", "name": "\\b(?:sample|specimen) collection\\b"},
+  "roles": {
+    "exposure": {"domain": "EX", "name": "^study (?:treatment|drug|intervention) administration$"},
+    "accountability": {"domain": "DA", "name": "\\baccountability\\b"},
+    "dose_modification": {"domain": "EX", "name": "\\bdose modification\\b"},
+    "cycle": {"domain": "EX", "name": "\\btreatment cycle\\b"},
+    "dosimetry": {"domain": "EX", "name": "\\bradio\\w* administration\\b"},
+    "adherence": {"domain": "DA", "name": "\\b(?:compliance|adherence)\\b"},
+    "conmed": {"domain": "CM", "name": "^concomitant medications?$"}
+  },
+  "log_only": [
+    {"domain": "AE", "name": "^adverse events?$"},
+    {"domain": "CM", "name": "^concomitant medications?$"}
+  ],
+  "background_sections": ["6.9"],
+  "preview_rows": 200
+}
