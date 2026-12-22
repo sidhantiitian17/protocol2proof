@@ -55,6 +55,8 @@ def run(browser=False):
                 assert clients["reader"].get("/shared/lantern/1/export.xlsx").content.startswith(b"PK")
                 print("PASS: real verified TLS, reviewer write, viewer denial, isolated workspace, draft XLSX.")
                 if browser:
+                    current_rows=clients["reader"].get("/shared/lantern/1/queue").json()["rows"]
+                    fresh=next(r for r in current_rows if r["state"]=="pending" and not r["blockers"] and (r["family"],r["row_id"])!=(row["family"],row["row_id"]))
                     from playwright.sync_api import sync_playwright,expect
                     with sync_playwright() as pw:
                         chrome=pw.chromium.launch(headless=True,chromium_sandbox=True)
@@ -71,11 +73,16 @@ def run(browser=False):
                             page.get_by_label("Question about this study").fill("What is collected at Intake?")
                             page.get_by_role("button",name="Find cited answer").click()
                             expect(page.locator("#answer")).to_contain_text("Comfort score")
+                            page.get_by_label("Artifact row",exact=True).select_option(label=fresh["family"]+" · "+fresh["row_id"])
+                            expect(page.locator("#evidence")).to_contain_text(fresh["row_id"])
+                            expect(page.get_by_label("Decision",exact=True)).to_be_visible()
                             page.get_by_label("Decision",exact=True).select_option("reject")
                             page.get_by_label("Review rationale").fill("Browser evidence check.")
                             page.get_by_role("button",name="Record decision").click()
                             expect(page.get_by_role("status")).to_have_text("Decision recorded.")
                             expect(page.locator("#history")).to_contain_text("Browser evidence check.")
+                            events=clients["reader"].get("/shared/lantern/1/history").json()
+                            assert any(e["reviewer"]=="writer" and e["decision"]=="reject" and e["row_id"]==fresh["row_id"] and e["reason"]=="Browser evidence check." for e in events)
                             page.get_by_role("button",name="Sign out").click()
                             expect(page.get_by_role("button",name="Open workspace")).to_be_visible()
                             print("PASS: real Chromium authenticated sign-in, study review, attributed history and logout.")

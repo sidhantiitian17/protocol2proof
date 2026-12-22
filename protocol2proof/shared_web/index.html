@@ -13,8 +13,8 @@
 <option value="clinical-data-manager">Clinical data manager</option><option value="clinical-medical-experts">Clinical &amp; medical experts</option><option value="central-monitor">Central monitor</option><option value="statistician">Statistician</option><option value="trial-leads">Trial leads</option></select></label>
 <button type="button" id="show-tasks">Show task cards</button><section id="task-list" aria-live="polite"></section><p><a id="persona-view" target="_blank" rel="noopener">Open task perspective</a> · <a id="lineage" target="_blank" rel="noopener">Open artifact lineage</a></p>
 <form id="question"><label>Question about this study <input required id="query" maxlength="500" placeholder="What is collected at Intake?"></label><button>Find cited answer</button></form><pre id="answer" hidden></pre>
-<h2>Study review queue</h2><label>Artifact row <select id="row"></select></label><pre id="evidence"></pre>
+<h2>Study review queue</h2><label for="row">Artifact row</label><select id="row"></select><pre id="evidence"></pre>
 <button type="button" id="show-lineage">Trace selected draft row</button><section id="chain" aria-live="polite"></section><p><a id="source" target="_blank" rel="noopener" hidden>Open first cited source field</a></p>
-<form id="decision" hidden><label>Decision <select id="action"><option value="accept">Accept as draft</option><option value="reject">Reject</option></select></label>
-<label>Review rationale <textarea id="reason" required maxlength="2048"></textarea></label><button>Record decision</button></form>
+<form id="decision" hidden><label for="action">Decision</label><select id="action"><option value="accept">Accept as draft</option><option value="reject">Reject</option></select>
+<label for="reason">Review rationale</label><textarea id="reason" required maxlength="2048"></textarea><button>Record decision</button></form>
 <h2>Decision history</h2><ol id="history"></ol></section><p role="status" aria-live="polite" id="status"></p></main></body></html>

@@ -34,6 +34,17 @@ class WorkspaceReview(unittest.TestCase):
         q=response.json(); row=next(r for r in q["rows"] if not r["blockers"])
         return {"build_id":q["build_id"],"family":row["family"],"row_id":row["row_id"],
                 "expected_token":row["expected_token"],"decision":"accept","reason":"Checked synthetic draft."}
+    def test_decision_controls_have_exact_explicit_labels(self):
+        from lxml import html
+        response=self.client().get("/")
+        self.assertEqual(response.status_code,200)
+        doc=html.fromstring(response.text)
+        for target, expected in (("action", "Decision"),("reason", "Review rationale")):
+            labels=doc.xpath(f"//label[@for='{target}']")
+            self.assertEqual(len(labels),1)
+            self.assertEqual(labels[0].text_content().strip(),expected)
+            self.assertEqual(len(doc.xpath(f"//*[@id='{target}']")),1)
+
     def test_anonymous_invalid_credentials_and_legacy_routes(self):
         c=self.client()
         self.assertEqual(c.get("/shared/lantern/1/queue").status_code,401)
