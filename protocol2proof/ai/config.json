@@ -1,0 +1,12 @@
+{
+  "schema": "ai-core/1",
+  "provider": "codex-cli",
+  "model": "gpt-6.3-astra",
+  "effort": {"map_fields": "medium", "design_forms": "medium", "test_cases": "low", "ask": "low"},
+  "timeout_seconds": 240,
+  "parallel_calls": 4,
+  "forms_per_call": 3,
+  "checks_per_call": 12,
+  "ask_passages": 40,
+  "disabled_features": ["apps", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "in_app_browser", "computer_use", "hooks", "image_generation", "multi_agent", "shell_tool", "unified_exec", "plugins", "goals", "view_image", "sleep_tool", "code_mode_host", "tool_suggest"]
+}

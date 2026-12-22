@@ -28,7 +28,7 @@ OPEN = {
 }
 FORMAT = {"CDASH Variable": (r"[A-Z][A-Z0-9_]{0,15}", "up to 16 capital letters, digits or underscores"),
           "SDTM Target Variable": VARIABLE, "VendorTestCode": (r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}", "a code without spaces"),
-          "SDTM Target Domain": (r"[A-Z]{2}", "two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
+          "SDTM Target Domain": (r"(?:SUPP)?[A-Z]{2}", "two capital letters, or SUPP and two capital letters"), "Primary SDTM Domain": (r"[A-Z]{2}", "two capital letters"),
           "date": (r"\d{4}-\d{2}-\d{2}", "a date as YYYY-MM-DD")}
 # Trial summary parameters the protocol file does not hold.
 SUMMARY = {"SSTDTC": ("Study Start Date", FORMAT["date"]), "SDTMVER": ("SDTM Version", (r"\d+\.\d+", "a version such as 2.0")),

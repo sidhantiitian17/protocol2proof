@@ -6,8 +6,19 @@ class Registration(unittest.TestCase):
   tables={"dta_concepts":([], [row]),"dta_conversions":([],[])}
   info=dict(proposedTestCode="X",protocolUnit="mg",specimen="serum")
   self.assertEqual(match_concept({"name":"Alpha"},info,"a",tables)[0]["ConceptID"],"L")
-  for delta in (dict(protocolUnit="Mg"),dict(specimen="serum (other)"),dict(proposedTestCode="Y")):
+  row_,kind,notes=match_concept({"name":"Alpha"},dict(info,proposedTestCode="Y"),"a",tables)
+  self.assertEqual((row_["VendorTestCode"],kind),("X","Reused with modification"));self.assertIn("suggests code Y",notes[0])
+  self.assertEqual(match_concept({"name":"Beta"},dict(info,proposedTestCode="Y"),"a",tables)[0]["ConceptID"],PENDING)
+  for delta in (dict(protocolUnit="Mg"),dict(specimen="serum (other)")):
    self.assertEqual(match_concept({"name":"Alpha"},dict(info,**delta),"a",tables)[0]["ConceptID"],PENDING)
+ def test_a_listed_collection_detail_is_reuse_with_modification(self):
+  row=dict(DTAID="a",ConceptName="Alpha",VendorTestCode="X",ConceptID="L",Specimen="Whole blood",ReportedUnit="mg")
+  tables={"dta_concepts":([], [row]),"dta_conversions":([],[])}
+  info=dict(proposedTestCode="X",protocolUnit="mg",specimen="Whole blood (EDTA)")
+  got,kind,_=match_concept({"name":"Alpha"},info,"a",tables,"EDTA")
+  self.assertEqual((got["ConceptID"],got["Specimen"],kind),("L","Whole blood (EDTA)","Reused with modification"))
+  for delta in (dict(specimen="Whole blood (other)"),dict(specimen="Serum (EDTA)"),dict(protocolUnit="g")):
+   self.assertEqual(match_concept({"name":"Alpha"},dict(info,**delta),"a",tables,"EDTA")[1],"New")
  def test_mixed_routes_are_not_patient_test_assignments(self):
   from protocol2proof.draft_transfers import route
   rules={'transfers':[{'source':v,'template':v} for v in ('central','PK')],'external_source':'central|PK'}

@@ -1,7 +1,7 @@
 /* Questions about the study. Model and protocol text is written with textContent only. */
 import {make} from './study-draft.js';
 const $=id=>document.getElementById('draft-'+id);
-export const modelNote=()=> 'Local search only. No question or study material is sent to a model. Matching records are not clinical interpretations.';
+export const modelNote=setup=> setup?.mode==='ai'?`Answered by ${setup.model}. Your question and matching study excerpts are sent to ${setup.host}. Each sentence is checked against its sources.`:'Local search only. No question or study material is sent to a model. Matching records are not clinical interpretations.';
 export const cite=s=>`${s.text} ${s.sources.map(n=>`[${n}]`).join('')}`;
 let scope=null,wired=false,run=0;
 export function setAskScope(next){
@@ -17,6 +17,7 @@ async function ask(event){
 }
 function show(box,a){
  box.replaceChildren();
+ if(a.sentences?.length)box.append(...a.sentences.map(s=>make('p',cite(s),{class:'ai-answer'})));
  if(a.note)box.append(make('p',a.note));
  if(a.removed)box.append(make('p',`${a.removed} sentence${a.removed>1?'s':''} removed because the passages did not support ${a.removed>1?'them':'it'}.`,{class:'mini'}));
  if(!a.passages.length)return;

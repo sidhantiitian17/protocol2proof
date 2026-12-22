@@ -53,21 +53,35 @@ def _specimen(text):
     return " ".join(str(text or "").casefold().split())
 
 
-def match_concept(concept, info, template, tables):
-    """Match one protocol test to the template. Name or code must agree, and the specimen must agree."""
+def match_concept(concept, info, template, tables, details=None):
+    """Match one protocol test to the template. Name or code must agree, and the specimen must agree.
+
+    ``details`` names the bracketed collection details, such as a tube type, that do not change the specimen.
+    """
+    def base(text):
+        return _specimen(re.sub(rf"\((?:{details})\)", " ", str(text or ""), flags=re.I) if details else text)
     code, unit = info.get("proposedTestCode"), info.get("protocolUnit")
     name = set(tokens(concept["name"]))
     same_test = lambda r: code in {r.get("VendorTestCode"), *re.findall(r'"([^"]+)"', str(r.get("Dataset Specialization")))} or \
         set(tokens(r["ConceptName"])) == name
     known = [r for r in tables["dta_concepts"][1] if same_test(r)]
-    here = [r for r in known if r["DTAID"] == template and _specimen(r.get("Specimen")) == _specimen(info.get("specimen"))]
+    here = [r for r in known if r["DTAID"] == template and base(r.get("Specimen")) == base(info.get("specimen"))]
     if len(here) == 1:
         row = here[0]
         if (code and code == row.get("VendorTestCode") and row.get("ConceptID")
                 and name and name == set(tokens(row["ConceptName"]))
-                and _specimen(info.get("specimen")) and _unit(unit)
+                and _specimen(info.get("specimen")) == _specimen(row.get("Specimen")) != "" and _unit(unit)
                 and _unit(unit) == _unit(row.get("ReportedUnit"))):
             return row, "Reused", []
+        # Same registered code, same base specimen and unit: only the protocol's wording is more exact.
+        if (code and code == row.get("VendorTestCode") and row.get("ConceptID")
+                and _unit(unit) and _unit(unit) == _unit(row.get("ReportedUnit"))):
+            return {**row, "Specimen": info["specimen"]}, "Reused with modification", []
+        # Same test, specimen and unit under another code: keep the library's code and say so.
+        if (code and row.get("VendorTestCode") and row.get("ConceptID") and name and name == set(tokens(row["ConceptName"]))
+                and base(info.get("specimen")) and _unit(unit) and _unit(unit) == _unit(row.get("ReportedUnit"))):
+            return {**row, "Specimen": info["specimen"]}, "Reused with modification", [
+                f"test, specimen and unit agree; the protocol suggests code {code} but the library registers {row['VendorTestCode']}"]
     notes = ["Pending registration: need one template-specific matching test, code, specimen and unit"]
     for r in known:
         if r not in here:
@@ -116,12 +130,13 @@ def transfers(activities, concepts, ext, seen_at, plan, tables, rules, study):
         for a in acts:
             coded = [(concepts[b], ext(concepts[b])) for b in a.get("biomedicalConceptIds", []) if ext(concepts[b]).get("proposedTestCode")]
             for concept, info in coded:
-                row, cls, notes = match_concept(concept, info, template, tables)
+                row, cls, notes = match_concept(concept, info, template, tables, rules.get("specimen_details"))
                 sent.append(concept["name"])
                 linked.add(row["ConceptID"])
                 if notes:
                     attention.append(f"{concept['name']}: {'; '.join(notes)}")
-                rows["dta_concepts"].append({**row, "Classification": cls, "Rationale": "; ".join(notes) or "test, specimen and unit agree",
+                rows["dta_concepts"].append({**row, "Classification": cls, "Rationale": "; ".join(notes) or (
+                    "test, specimen and unit agree" if cls == "Reused" else "code and unit agree; test name or specimen detail follows the protocol"),
                                              "Source Activity IDs": a["id"]})
             if not coded:
                 sent.append(a["name"])

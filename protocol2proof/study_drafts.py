@@ -22,7 +22,7 @@ from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
 from .draft_occurrences import activity_occurrences, population_basis, provisional_oid
-from . import draft_ask, draft_changes, draft_compare, draft_design, draft_new_forms, draft_quality, draft_values, draft_whatif
+from . import ai_core, delivery, draft_ask, draft_changes, draft_compare, draft_design, draft_new_forms, draft_quality, draft_values, draft_whatif
 from .draft_lineage_scoped import lineage_graph, lineage_records
 from .ingest import _ext as declared_extension
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
@@ -797,6 +797,16 @@ class DraftDesk:
         if reviewed:
             draft_values.withhold_unverified_targets(out,gaps,pair_counts)
         out = draft_values.apply(out, gaps, reviewed_export=reviewed, pair_counts=pair_counts)
+        if not reviewed:
+            out, hints = ai_core.annotate(out, supplied, gaps, scope)
+            for item, activity, issue in hints:
+                open_items.append({"Item": item, "Activity": activity, "Issue": issue, "Blocks reviewed export": "No"})
+        ver, design = _design(doc)
+        words = {c["id"]: c.get("text") for c in ver.get("eligibilityCriterionItems", [])}
+        checks, examples = draft_design.study_checks(out, [(c["id"], words.get(c.get("criterionItemId"))) for c in design.get("eligibilityCriteria", [])])
+        own = sum(r["Classification"] == "New" for r in out["EditChecks"][1])      # study checks come first
+        out["EditChecks"] = out["EditChecks"][0], [*out["EditChecks"][1][:own], *checks, *out["EditChecks"][1][own:]]
+        out["TestCases"] = out["TestCases"][0], [*out["TestCases"][1], *examples]
         columns, cases = out["TestCases"]
         have = {r["Check ID"] for r in cases}
         uncovered = [r for r in out["EditChecks"][1] if r["Check ID"] not in have]
@@ -822,14 +832,51 @@ class DraftDesk:
         return dict(value_review=value_review, value_scope=scope, value_revision=max((h["id"] for h in value_events),default=0), has_value_events=any(h["key"]!="__VALUE_REVIEW__" for h in value_events), quality=quality, items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
                     preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
-    def source_projection(self, study, version, doc):
+    def package(self, study, version, *, reviewed=False):
+        """The study package. Raises 409 while a reviewed package still waits for decisions."""
+        v = self.view(study, version, reviewed=reviewed)
+        blocking = [o for o in v["open"] if o["Blocks reviewed export"] == "Yes"]
+        if reviewed and blocking:
+            raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed package.")
+        listed = [(s["id"], x) for s in self._catalog.list()["studies"] if s["source"] != "synthetic" for x in s["versions"]]
+        number = lambda text: tuple(map(int, re.findall(r"\d+", text)))
+        earlier = max((x for s, x in listed if s == study and number(x) < number(version)), key=number, default=None)
+        old = self.view(study, earlier, reviewed=reviewed) if earlier else None
+        latest = {s: max((x for t, x in listed if t == s), key=number) for s, _ in listed if s != study}
+        elsewhere = set()
+        for other, last in latest.items():
+            try:
+                doc, items, _, _ = self.items(other, last)
+            except (DraftUnavailable, HTTPException):
+                continue
+            tables = build(doc, with_state(items, []), self._bound()[2], reviewed=False, log_only=self._bound()[3]["log_only"])[0]
+            elsewhere |= {r["FormName"] for r in tables["Forms"][1] if r["Classification"] == "New"}
+        return delivery.package(study, version, v["tables"], v["lineage"], v["open"], self._bound()[2], activities=self.sections(study, version),
+                                before=(old["tables"], old["lineage"]) if old else None, elsewhere=elsewhere, history=v["history"], reviewed=reviewed)
+
+    def sections(self, study, version, doc=None):
+        """The protocol section each activity cites."""
+        design = _design(doc or self.items(study, version)[0])[1]
+        return {a["id"]: _ext(a).get("m11Section") for a in design.get("activities", [])}
+
+    def planning_package(self, study, version, body):
+        """The drafts a proposed change would give, marked hypothetical. Nothing is saved."""
+        plan = self.planning_preview(study, version, body)
+        doc = self.items(study, version)[0]
+        after = draft_whatif.preview(doc, study, version, body["edit"], source_sha256=body["source_sha256"])["document"]
+        before = self.source_projection(study, version, doc, full=True)
+        out, open_items, lineage = self.source_projection(study, version, after, full=True)
+        return delivery.package(study, version, out, lineage, open_items, self._bound()[2], activities=self.sections(study, version, after),
+                                before=(before[0], before[2]), note=f"Hypothetical, not a protocol version. {plan['change']}")
+
+    def source_projection(self, study, version, doc, full=False):
         """Recompile a local source-only projection, with no mapping or supplied-value history."""
         rules, forms, tables, recipe, routes = self._bound()
         items, _ = suggest(doc, forms, tables, recipe, routes, study=study, version=version)
         extra, notes = study_items(doc, tables, rules, items)
-        out, _, _ = build(doc, with_state(items + extra, []), tables, reviewed=False,
+        out, open_items, lineage = build(doc, with_state(items + extra, []), tables, reviewed=False,
                           log_only=recipe["log_only"], notes=notes)
-        return out
+        return (out, open_items, lineage) if full else out
 
     def compare_sources(self, study, version, other, other_version):
         if study == other:
@@ -880,12 +927,14 @@ class DraftDesk:
                 "unchanged_outputs": [k for k in after if k not in {o["output"] for o in outputs}],
                 "review_again": draft_changes.review_again(was, now)}
 
-    def ask(self, study, version, question):
+    def passages(self, study, version):
         v = self.view(study, version)
         ver, design = _design(self.items(study, version)[0])
-        found = draft_ask.passages(draft_changes.facts(ver, design, _ext, visits({"study": {"versions": [ver]}})), v,
-                                   {o: f["name"] for o, f in self._bound()[1].items()})
-        return draft_ask.ask(question, found)
+        return draft_ask.passages(draft_changes.facts(ver, design, _ext, visits({"study": {"versions": [ver]}})), v,
+                                  {o: f["name"] for o, f in self._bound()[1].items()})
+
+    def ask(self, study, version, question):
+        return draft_ask.ask(question, self.passages(study, version))
 
     def impact(self, study, version, kind=None, id_=None):
         v = self.view(study, version)
@@ -909,6 +958,9 @@ DOWNSTREAM = {"Form_Templates": "cdash", "EditChecks": "checks", "DMP_Items": "d
 
 def attach(app, catalog, read_json, read_body, store=None):
     desk = DraftDesk(catalog, store)
+    # Only the launcher's --ai option sets this. Without it no study text leaves the device.
+    client = getattr(catalog, "ai_client", None)
+    core = ai_core.Core(desk, client) if client else None
     from .value_sheet import attach_sheet
     attach_sheet(app,desk,read_json,read_body)
 
@@ -925,6 +977,8 @@ def attach(app, catalog, read_json, read_body, store=None):
 
     @app.get("/api/study-draft/ask")
     def ask_setup():
+        if core:
+            return core.about()
         return {"model":None, "host":None, "problem":"", "mode":"local", "network_enabled":False}
 
     @app.post("/api/study-draft/ask")
@@ -933,11 +987,52 @@ def attach(app, catalog, read_json, read_body, store=None):
         if not isinstance(body,dict) or set(body)-{"question","mode"} or body.get("mode","local") not in ("local","search"):
             raise HTTPException(400,"Only local search is available; no model or destination is authorized.")
         try:
+            if core and body.get("mode") is None:
+                return await run_in_threadpool(core.answer, study, version, body.get("question"))
             return await run_in_threadpool(desk.ask, study, version, body.get("question") if isinstance(body, dict) else None)
+        except ai_core.CoreFailed as exc:
+            raise HTTPException(502, str(exc)) from exc
         except draft_ask.AskRefused as exc:
             raise HTTPException(400, str(exc)) from exc
         except DraftUnavailable as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/study-draft/ai")
+    def ai_status(study: str, version: str):
+        return {"available": True, "host": core.client.host, **core.status(study, version)} if core else {"available": False}
+
+    @app.post("/api/study-draft/ai")
+    async def ai_build(request: Request, study: str, version: str):
+        await read_json(request)
+        if not core:
+            raise HTTPException(409, "The AI core is off. Start the app with --ai.")
+        try:
+            return {"available": True, "host": core.client.host, **await run_in_threadpool(core.start, study, version)}
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    def zipped(content, name):
+        return Response(content, media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="%s"' % re.sub(r"[^A-Za-z0-9_.-]", "-", name)})
+
+    @app.get("/api/study-draft/package.zip")
+    def study_package(study: str, version: str, scope: str = "draft"):
+        if scope not in ("draft", "reviewed"):
+            raise HTTPException(400, "scope must be draft or reviewed.")
+        try:
+            content = desk.package(study, version, reviewed=scope == "reviewed")
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return zipped(content, f"{study}_V{version}_study-package_{scope}.zip")
+
+    @app.post("/api/study-draft/what-if/package.zip")
+    async def planning_package(request: Request, study: str, version: str):
+        body = await read_json(request)
+        try:
+            content = await run_in_threadpool(desk.planning_package, study, version, body)
+        except (DraftUnavailable, draft_whatif.WhatIfRefused) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return zipped(content, f"HYPOTHETICAL_{study}_V{version}_study-package.zip")
 
     @app.get("/api/study-draft/trial-design.zip")
     def trial_design_file(study: str, version: str, scope: str="reviewed"):
@@ -1003,6 +1098,16 @@ def attach(app, catalog, read_json, read_body, store=None):
         except draft_values.ValueRefused as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"recorded":1, **LOCAL_AUTHORITY}
+
+    @app.get("/api/study-draft/graph")
+    def graph(study: str, version: str, since: str | None = None):
+        from .study_graph import study_graph
+        try:
+            view = desk.view(study, version)
+            changes = desk.changes(study, version, since)["protocol"] if since is not None else []
+            return study_graph(study, version, view, since=since, changes=changes)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/study-draft/lineage")
     def inspect_lineage(study: str, version: str, activity_id: str, scope: str="draft"):

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Protocol2Proof · Study draft</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./home.css">
+  <script type="module" src="./home.js"></script>
+</head>
+<body>
+<header>
+  <h1>Protocol<span>2</span>Proof</h1>
+  <select id="study" aria-label="Study" disabled></select>
+  <select id="version" aria-label="Version" disabled></select>
+  <form id="ask">
+    <input id="question" aria-label="Ask about this study" placeholder="Ask about this study" required maxlength="500" disabled>
+    <button id="send" disabled>Ask</button>
+  </form>
+  <details id="menu">
+    <summary aria-label="More options" title="More options">•••</summary>
+    <nav aria-label="Study files">
+      <button id="open" type="button">Open protocol file</button>
+      <input id="file" type="file" accept=".json,application/json" aria-label="Open a USDM JSON protocol" hidden>
+      <a id="package" download aria-disabled="true">Download study package</a>
+      <a id="draft" download aria-disabled="true">Download everything in one workbook</a>
+      <a id="reviewed" download aria-disabled="true">Download reviewed workbook</a>
+      <small id="blocked"></small>
+      <a href="/workspace">Full workspace</a>
+    </nav>
+  </details>
+</header>
+<div class="strip">
+  <div class="summary">
+    <div><span id="overview"></span><small id="privacy" hidden>AI is on. Questions and protocol excerpts are sent to <span id="host"></span>.</small></div>
+    <div id="status" aria-live="polite" role="status">Loading studies…</div>
+  </div>
+  <div id="ai" hidden><span id="progress" role="status"></span><progress id="meter" aria-labelledby="progress" hidden></progress><button id="build">Build with AI</button></div>
+</div>
+<noscript>Enable JavaScript to explore a study.</noscript>
+<main hidden>
+  <section id="graph" aria-label="Protocol to outputs" aria-describedby="guide">
+    <div class="tools">
+      <label>View as <select id="role">
+        <option value="">Everyone</option><option value="manager">Clinical data manager</option>
+        <option value="medical">Medical expert</option><option value="monitor">Central monitor</option>
+        <option value="statistician">Statistician</option><option value="lead">Trial lead</option>
+      </select></label>
+      <label id="compare" hidden><input id="changes" type="checkbox"><span id="since"></span></label>
+      <button id="try" type="button">Try a change</button>
+      <button id="versus" type="button">Compare studies</button>
+      <button id="clear" hidden>Clear</button>
+    </div>
+    <p id="guide">Select a row to trace its links.</p>
+    <p id="partial" hidden>Some links could not be shown. Check the full draft workbook.</p>
+    <div id="map">
+      <svg id="links" aria-hidden="true"><path id="faint"/><path id="strong"/></svg>
+      <div id="columns"></div>
+    </div>
+    <div class="legend"><span><i class="pending" aria-hidden="true"></i> Needs a decision</span>
+      <span><b>New</b> New form</span><span><b>AI</b> AI suggestion</span><span class="key">Linked</span></div>
+  </section>
+  <aside id="panel" aria-labelledby="title">
+    <h2 id="title" tabindex="-1"></h2>
+    <div id="content"></div>
+  </aside>
+</main>
+<footer>Drafts need human review and are not for clinical use.</footer>
+</body>
+</html>

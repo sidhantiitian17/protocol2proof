@@ -53,6 +53,7 @@
     "form": "^subject visits?$",
     "question": "^what is the date of visit"
   },
+  "specimen_details": "EDTA|fluoride|first morning void",
   "external_source": "external|vendor|\\bcentral|\\bIRT\\b",
   "transfers": [
     {

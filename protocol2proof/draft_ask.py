@@ -89,7 +89,9 @@ def passages(facts, view, names):
         add("Decision", i["activity"], f"{'Forms: ' + (forms or 'none') + '. ' if not i.get('kind') else ''}Local rehearsal state: {i['state']} (not clinical approval).{score} {why}", i["key"])
     fields = {}
     for r in t["Fields"]:
-        fields.setdefault(r["FormOID"], []).append(f"{r['Question Text']} ({r['FieldOID']}, SDTM {r.get('SDTM Target Domain')}.{r.get('SDTM Target Variable')})")
+        target = [r.get(k) for k in ("SDTM Target Domain", "SDTM Target Variable")]
+        mapped = "SDTM " + ".".join(target) if all(target) and "PENDING" not in target else "no SDTM target yet"
+        fields.setdefault(r["FormOID"], []).append(f"{r['Question Text']} ({r['FieldOID']}, {mapped})")
     form_names = {r["FormOID"]: r["FormName"] for r in t["Forms"]}
     for oid, rows in fields.items():
         add("eCRF fields", f"Fields on {form_names.get(oid, oid)}", f"{len(rows)} fields: " + "; ".join(rows), oid)
@@ -143,10 +145,13 @@ def _matches(question, row):
             and all(key == row["source"] for key in _SOURCE.findall(question)))
 
 
-def search(question, found, limit):
-    """BM25 with titles counted twice, and no kind allowed to crowd out the rest."""
+def search(question, found, limit, *, per_kind=PER_KIND, strict=True):
+    """BM25 with titles counted twice, and no kind allowed to crowd out the rest.
+
+    ``strict`` drops passages that lack a visit or measurement named in the question.
+    """
     wanted = set(_words(question))
-    found = [row for row in found if _matches(question,row)]
+    found = [row for row in found if _matches(question,row)] if strict else found
     docs = [Counter(_words(p["kind"]) + _words(p["title"]) * 2 + _words(p["text"])) for p in found]
     if not wanted or not docs:
         return []
@@ -162,7 +167,7 @@ def search(question, found, limit):
             ranked.append((-score, n))
     out, used = [], Counter()
     for _, n in sorted(ranked):
-        if used[found[n]["kind"]] < PER_KIND:
+        if used[found[n]["kind"]] < per_kind:
             used[found[n]["kind"]] += 1
             out.append(found[n])
         if len(out) == limit:

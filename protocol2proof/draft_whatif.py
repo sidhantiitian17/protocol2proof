@@ -48,9 +48,57 @@ def _label(encounter):
 
 def _timing(design, encounter):
     key=encounter.get("scheduledAtId")
+    if not key:
+        raise WhatIfRefused("This visit has no planned day in the protocol, so its timing cannot be changed.")
     if sum(x.get("scheduledAtId")==key for x in design["encounters"])!=1:
         raise WhatIfRefused("Shared or ambiguous visit timing.")
     return _pick([t for tl in design["scheduleTimelines"] for t in tl.get("timings", [])],key,"a unique timing")
+
+
+ANCHOR = {"value", "type", "relativeToFrom", "relativeFromScheduledInstanceId", "relativeToScheduledInstanceId"}
+
+
+def _length(text):
+    m = re.fullmatch(r"P(\d+)([DW])", text or "")
+    return int(m[1]) * (7 if m[2] == "W" else 1) if m else None
+
+
+def _anchored(design, encounter, timing, nominal, day):
+    """The timing's new duration when the visit moves to ``day``; None when the timing holds only a window.
+
+    A visit may move only when its nominal day, its anchor visit and its duration say the same thing.
+    """
+    if not any(timing.get(k) not in (None, "", []) for k in ANCHOR | {"valueLabel"}):
+        return None
+    unclear = WhatIfRefused("This visit's timing cannot be read as a simple distance from one other visit.")
+    if any(timing.get(k) in (None, "", []) for k in ANCHOR):
+        raise unclear
+    instances = {i["id"]: i for tl in design["scheduleTimelines"] for i in tl.get("instances", [])}
+    here, there = (instances.get(timing[k]) for k in ("relativeFromScheduledInstanceId", "relativeToScheduledInstanceId"))
+    kind = str((timing["type"] or {}).get("decode") if isinstance(timing["type"], dict) else "").lower()
+    if not here or not there or here.get("encounterId") != encounter["id"]:
+        raise unclear
+    if day != nominal and any(t is not timing and t.get("relativeToScheduledInstanceId") == here["id"]
+                              for tl in design["scheduleTimelines"] for t in tl.get("timings", [])):
+        raise WhatIfRefused("Other visits are timed from this one, so only its window can be changed.")
+    if day == nominal:
+        return timing["value"]
+    if here is there or kind not in ("after", "before"):
+        raise WhatIfRefused("This is the study's reference day, so only its window can be changed.")
+    anchor = _get_ext(_pick(design["encounters"], there.get("encounterId"), "an anchor visit"), "nominalStudyDay")
+    if not re.fullmatch(r"-?\d+", anchor or ""):
+        raise unclear
+    zero = any(_get_ext(e, "nominalStudyDay") == "0" for e in design["encounters"])
+    # Without a Day 0, Day -1 is the day before Day 1.
+    place = lambda d: d if zero or d < 0 else d - 1
+    if not zero and day == 0:
+        raise WhatIfRefused("This study has no Day 0.")
+    gap = lambda d: (place(d) - place(int(anchor))) * (1 if kind == "after" else -1)
+    if gap(nominal) != _length(timing["value"]):
+        raise unclear
+    if gap(day) < 0:
+        raise WhatIfRefused("The visit cannot move past the visit it is timed from.")
+    return f"P{gap(day)}D"
 
 
 def _visit(design, body):
@@ -60,19 +108,27 @@ def _visit(design, body):
     description=" ".join(str(e.get(k,"")) for k in ("label","name","description","type","encounterType","extensionAttributes"))
     if re.search(r"unscheduled|event[- ](?:driven|based|triggered)|early termination|as needed",description,re.I):
         raise WhatIfRefused("Event-based visits cannot be assigned a fixed day.")
-    if any(k not in {"id","instanceType","windowLower","windowUpper","windowLabel"} and v not in (None,"",[]) for k,v in t.items()):
+    if any(k not in {"id","name","label","instanceType","windowLower","windowUpper","windowLabel","valueLabel",*ANCHOR} and v not in (None,"",[]) for k,v in t.items()):
         raise WhatIfRefused("Only standalone nominal days with simple windows can be previewed.")
     if not t or not re.fullmatch(r"-?\d+", nominal or ""):
         raise WhatIfRefused(f"{_label(e)} has no fixed day, so its window cannot be changed.")
     day, before, after = _whole(body.get("day"), -999, 9999, "Study day"), _whole(body.get("before"), 0, 365, "Days before"), _whole(body.get("after"), 0, 365, "Days after")
-    window = lambda key: (lambda m: int(m[1]) * (7 if m[2] == "W" else 1) if m else None)(re.fullmatch(r"P(\d+)([DW])", t.get(key) or ""))
+    fixed = all(t.get(k) in (None, "") for k in ("windowLower", "windowUpper"))       # a day with no window
+    window = lambda key: 0 if fixed else _length(t.get(key))
     if any(window(k) is None for k in ("windowLower","windowUpper")):
         raise WhatIfRefused("Both source windows must be explicit whole days or weeks.")
     if (day, before, after) == (int(nominal), window("windowLower"), window("windowUpper")):
         raise WhatIfRefused("These are the protocol's own values. Change at least one.")
+    duration = _anchored(design, e, t, int(nominal), day)
     _set_ext(e, "nominalStudyDay", str(day))
+    if _get_ext(e, "nominalStudyWeek") is not None and day != int(nominal):
+        e["extensionAttributes"] = [x for x in e["extensionAttributes"] if x.get("url") != EXT + "nominalStudyWeek"]
+    if duration is not None:
+        t["value"], t["valueLabel"] = duration, f"Day {day}"
     t["windowLower"], t["windowUpper"] = f"P{before}D", f"P{after}D"
     text = f"Day {day}" + (f" ± {before} days" if before == after and before else "" if not before + after else f" −{before} / +{after} days")
+    repeats = re.search(r", then every .*$", e.get("description") or "")
+    text += repeats[0] if repeats else ""
     e["description"] = t["windowLabel"] = text
     return f"{_label(e)}: {text}"
 
@@ -82,8 +138,11 @@ def _instance(design, encounter_id):
     if len(found)!=1:
         raise WhatIfRefused("Choose a visit with exactly one schedule occurrence.")
     instance=found[0]
+    ids={i["id"] for tl in design["scheduleTimelines"] for i in tl.get("instances",[])}
+    # Every USDM visit names its epoch and the visit that follows it. Neither is a condition.
+    ordinary={"epochId","timelineExitId"}|({"defaultConditionId"} if instance.get("defaultConditionId") in ids else set())
     if instance.get("instanceType","ScheduledActivityInstance")!="ScheduledActivityInstance" or any(
-        k not in {"id","instanceType","encounterId","activityIds","name","label"} and val not in (None,"",[])
+        k not in {"id","instanceType","encounterId","activityIds","name","label"}|ordinary and val not in (None,"",[])
         for k,val in instance.items()
     ):
         raise WhatIfRefused("Only an unqualified schedule occurrence can be edited.")
@@ -94,10 +153,11 @@ def _endpoint(design, body):
     ends = [e for o in design.get("objectives", []) for e in o.get("endpoints", [])]
     e, visit = _pick(ends, body.get("id"), "an endpoint"), _pick(design["encounters"], body.get("visit"), "a visit")
     seen = [x.strip() for x in (_get_ext(e, "assessedAtEncounterIds") or "").split(";") if x.strip()]
-    if len(seen)!=1:
-        raise WhatIfRefused("A single source endpoint visit is required.")
-    _pick(design["encounters"],seen[0],"the source visit")
-    if seen and seen[-1] == visit["id"]:
+    if not seen:
+        raise WhatIfRefused("The protocol does not say at which visit this endpoint is assessed.")
+    for x in seen:
+        _pick(design["encounters"],x,"the source visit")
+    if visit["id"] in seen:
         raise WhatIfRefused("The endpoint is already assessed at that visit.")
     old = _get_ext(e, "analysisTimepoint")
     short = re.search(r"\b(?:Week|Month|Day|Year) -?\d+\b", _label(visit) or "")
@@ -186,4 +246,4 @@ def options(doc):
     def choices(rows):
         return [{"id":r["id"],"label":str(r.get("label") or r.get("name") or r["id"])[:120]} for r in rows[:500]]
     return {"source_sha256":digest(canonical(doc)), "kinds":KINDS.copy(),"visits":choices(d.get("encounters",[])),
-            "activities":choices(d.get("activities",[])),"endpoints":choices([e for o in d.get("objectives",[]) for e in o.get("endpoints",[])])}
+            "activities":choices(d.get("activities",[])),"endpoints":[{"id":e["id"],"label":str(e.get("text") or e.get("label") or e["id"])[:160]} for o in d.get("objectives",[]) for e in o.get("endpoints",[])]}
