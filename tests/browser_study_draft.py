@@ -39,6 +39,13 @@ def journey(page, base):
             page.get_by_label("Reason (needed").fill("Synthetic choice")
         page.locator("#draft-detail").get_by_role("button", name="Approve").click()
         expect(todo).not_to_have_text(before)
+    page.locator("#draft-values-title").click()
+    page.locator("#draft-group").select_option("v|Vendor transfer: Central Laboratory")
+    page.get_by_label("Vendor name: This transfer").fill("Example Labs")
+    page.locator("#draft-values-form button").click()
+    expect(page.locator("#draft-values-status")).to_contain_text("1 saved")
+    page.locator("#draft-table").select_option("DTA_Requirements")
+    expect(page.locator("#draft-grid")).to_contain_text("Example Labs")
     with page.expect_download() as download:
         page.get_by_role("link", name="Download reviewed").click()
     assert download.value.suggested_filename == f"{STUDY}_V1.0_reviewed.xlsx"

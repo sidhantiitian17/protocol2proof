@@ -1,5 +1,6 @@
 /* Suggested study build. All protocol and library text is written with textContent. */
 import {refreshDependants,setImpactScope} from './draft-impact.js';
+import {refreshValues,setValueScope} from './draft-values.js';
 const $=id=>document.getElementById('draft-'+id);
 export const make=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
 export const STATE={suggested:'Suggested',approved:'Approved',rejected:'Rejected',stale:'Review again'};
@@ -16,12 +17,12 @@ const say=text=>{$('status').textContent=text};
 const formName=oid=>oid==='NEW'?'New study form':(f=>f?`${f.name} (${f.oid})`:oid)(data.forms.find(f=>f.oid===oid));
 
 export async function setDraftScope(next){
- if(!wired)wire();scope=next;setImpactScope(next);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
+ if(!wired)wire();scope=next;setImpactScope(next);setValueScope(next,refresh);data=null;current=null;chosen=new Set();$('body').hidden=true;say('Loading the study draft…');await refresh();
 }
 async function refresh(){
  const mine=++seq,where=scope;
  try{const r=await fetch(url('/api/study-draft'));if(!r.ok)throw Error('HTTP '+r.status);const got=await r.json();if(mine!==seq||where!==scope)return false;
-  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();return true;
+  if(!got.available){say(got.reason);return false}data=got;$('body').hidden=false;render();refreshDependants();refreshValues();return true;
  }catch(err){if(mine===seq)say('Could not load the study draft ('+err.message+').');return false}
 }
 async function send(items,reason=''){

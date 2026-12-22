@@ -30,6 +30,16 @@ Days are counted without a Day 0 unless the protocol schedules one. Library chec
 ## Open a protocol file
 Choose a USDM v4 JSON file under **Open protocol**. It is drafted against the participant library already loaded, and appears in the study and version lists. A file is refused, with the reason, when it is not one study version, when its schedule uses IDs it does not define, or when that study version is already open. Files stay in memory (32 MB each, eight at most) and are gone when the server stops. Decisions about them stay in `P2P_REVIEW_DB` if it is set.
 
+## Values a person supplies
+**Values to supply** lists every cell the protocol and library leave open, grouped by vendor transfer, new form and data management plan: vendor names, versions, dates, visit and test codes, variables for new forms, study limits, and short forms of long criteria. A saved value fills its cell in every output, and the workbook's *Supplied_Values* sheet shows who entered it.
+
+- A new form with no protocol fields can be designed here, one field per line.
+- An edit check whose wording does not fix an outcome can be given test cases. Each set needs one case that raises the query and one that does not.
+- A value carries over to another version while its row is unchanged. If the row changed, the cell stays open until someone confirms it.
+- Blank a value to reopen it. The log keeps every entry.
+
+Open values do not block the reviewed download. The workbook states how many are left.
+
 ## What a change touches
 **Changes since the previous version** lists the protocol differences, the draft outputs that gain, lose or change rows, the team behind each output, and the decisions to look at again. Items are matched by what they say, then by ID, so a reordered or renumbered file shows no change. It reads visits, activities, eligibility, endpoints, objectives, study design, conditions and protocol text.
 
@@ -49,6 +59,7 @@ Decisions are stored in `P2P_REVIEW_DB`, or in memory when it is unset. The tabl
 - The strict compiler, its workbook and the authenticated shared workspace are unchanged and separate.
 - "Reused with modification" is suggested for vendor tests, not for forms.
 - DMP items are chosen by domain and form, so the list is broad.
+- Supplied values are checked for format, not for clinical or vendor correctness.
 - Test cases are a specification. They have not been run in an EDC system.
 - KRI and QTL limits are the library's defaults, not study-specific limits.
 - The SDTM drafts have not been checked with a conformance tool.

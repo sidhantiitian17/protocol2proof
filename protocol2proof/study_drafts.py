@@ -21,7 +21,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
-from . import draft_changes, draft_design
+from . import draft_changes, draft_design, draft_values
 from .draft_intake import MAX_BYTES, IntakeRefused, open_protocol
 from .draft_transfers import CARD, DTA_TABLES, VISIT_MAP, transfers
 from .export import _add_sheet
@@ -364,9 +364,6 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
                       "LibraryLevel": "Study", "IsLog": is_log, "Description": "Drafted from the protocol concept", **extra})
         props = [p for k in entry["keys"] for b in activities[k].get("biomedicalConceptIds", [])
                  for p in concepts[b].get("properties", [])]
-        open_items.append({"Item": oid, "Activity": entry["name"], "Blocks reviewed export": "No",
-            "Issue": f"New form: CDASH and SDTM variables needed for {len(props)} field(s)" if props else
-                     "New form: the protocol lists no fields; design them"})
         for n, p in enumerate(props, 1):
             field, codes = f"{oid}{n:02}", p.get("responseCodes") or []
             for order, c in enumerate(codes, 1):
@@ -382,10 +379,7 @@ def build(doc, items, tables, *, reviewed, log_only=(), notes=()):
     head = lambda name, *more: [*tables[name][0], *(m for m in more if m not in tables[name][0])]
     marks = ("Classification", "Review State", "Source Activity IDs")
     down["checks"] = study_level["study_checks"] + [{**r, "Classification": "Reused"} for r in down["checks"]]
-    cases, without = draft_design.library_cases(r for r in down["checks"] if r["Classification"] == "Reused")
-    if without:
-        open_items.append({"Item": "TestCases", "Activity": "Library edit checks", "Blocks reviewed export": "No",
-                           "Issue": f"{len(without)} checks need test cases written by a person; their wording does not fix an outcome"})
+    cases, _ = draft_design.library_cases(r for r in down["checks"] if r["Classification"] == "Reused")
     critical = [{**r, **mark} for e, mark in ends for r in draft_design.critical_data([e], by_activity, chosen)]
     down["dmp"] = [{**r, "ItemID": f"STUDY-CDP-{n:03}"} for n, r in enumerate(critical, 1)] + down["dmp"]
     endpoint_rows = [{**r, **mark} for e, mark in ends for r in draft_design.endpoint_rows([e], by_activity)]
@@ -460,7 +454,7 @@ def _downstream(tables, library, form_rows, fields):
     return out
 
 
-def workbook(study, version, tables, open_items, lineage, history, *, reviewed):
+def workbook(study, version, tables, open_items, lineage, history, *, reviewed, gaps=()):
     book = Workbook()
     book.remove(book.active)
     status = ("Reviewed mappings only. Not clinical, sponsor or regulatory approval." if reviewed else
@@ -468,12 +462,14 @@ def workbook(study, version, tables, open_items, lineage, history, *, reviewed):
     _add_sheet(book, "README", ("Item", "Value"), [{"Item": k, "Value": v} for k, v in {
         "Study": study, "Protocol version": version, "Status": status,
         "PENDING": "A person must supply this value. It was not found in the protocol or library.",
+        "Values still to supply": str(sum(g["state"] != "filled" for g in gaps)),
         "Content SHA-256": digest(canonical({k: r for k, (_, r) in tables.items()}))}.items()])
     for name, (columns, rows) in tables.items():
         _add_sheet(book, name, columns, rows)
     _add_sheet(book, "Lineage", ("FormOID", "Activity ID", "Activity", "Classification", "Review State", "Match Score",
                "Rationale", "Evidence", "Protocol Source", "Reviewer", "Reason"), lineage)
     _add_sheet(book, "Open_Items", ("Item", "Activity", "Issue", "Blocks reviewed export"), open_items)
+    _add_sheet(book, "Supplied_Values", draft_values.VALUES, draft_values.supplied_rows(gaps))
     _add_sheet(book, "Decisions", ("id", "ts", "version", "key", "action", "forms", "new_name", "new_log", "reviewer",
                "reason", "bulk"), history)
     buffer = BytesIO()
@@ -568,7 +564,7 @@ def check_decisions(body, items, forms):
 class DraftDesk:
     def __init__(self, catalog, store=None):
         self._catalog, self._store, self._lock = catalog, store, Lock()
-        self._library, self._cache = None, {}
+        self._library, self._cache, self._values = None, {}, None
 
     @property
     def store(self):
@@ -576,6 +572,13 @@ class DraftDesk:
             if self._store is None:
                 self._store = MappingStore(os.environ.get("P2P_REVIEW_DB") or ":memory:")
             return self._store
+
+    @property
+    def values(self):
+        with self._lock:
+            if self._values is None:
+                self._values = draft_values.ValueStore(os.environ.get("P2P_REVIEW_DB") or ":memory:")
+            return self._values
 
     def _bound(self):
         if self._library is None:
@@ -602,9 +605,30 @@ class DraftDesk:
         history = self.store.history(study)
         rows = with_state(items, history)
         out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"], notes=notes)
+        supplied = self.values.history(study)
+        out, designs = draft_values.design_forms(out, supplied)
+        gaps = draft_values.status(draft_values.gaps(out), supplied)
+        out = draft_values.apply(out, gaps)
+        columns, cases = out["TestCases"]
+        have = {r["Check ID"] for r in cases}
+        uncovered = [r for r in out["EditChecks"][1] if r["Check ID"] not in have]
+        written, done = draft_values.written_cases(uncovered, supplied)
+        out["TestCases"] = columns, [*cases, *written]
+        note = lambda item, activity, issue: open_items.append({"Item": item, "Activity": activity, "Issue": issue, "Blocks reviewed export": "No"})
+        waiting = defaultdict(int)
+        for g in gaps:
+            waiting[g["group"]] += g["state"] != "filled"
+        for group, n in waiting.items():
+            if n:
+                note("Values", group, f"{n} value(s) to supply")
+        for d in designs:
+            if not d["fields"]:
+                note(d["form"], d["name"], "New form: the protocol lists no fields; design them")
+        if len(uncovered) > len(done):
+            note("TestCases", "Library edit checks",
+                 f"{len(uncovered) - len(done)} checks need test cases written by a person; their wording does not fix an outcome")
         return dict(items=rows, tables=out, open=open_items, lineage=lineage, history=history, unassigned=unassigned,
-                    preview_rows=rules["preview_rows"])
-
+                    preview_rows=rules["preview_rows"], gaps=gaps, designs=designs, uncovered=uncovered, written=written)
 
     def changes(self, study, version, since):
         """Protocol differences, draft output differences and items to look at again. Decisions play no part."""
@@ -649,6 +673,34 @@ def attach(app, catalog, read_json, read_body, store=None):
             return await run_in_threadpool(open_protocol, catalog, raw, desk.view)
         except IntakeRefused as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/study-draft/values")
+    def open_values(study: str, version: str):
+        try:
+            v = desk.view(study, version)
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        written = defaultdict(list)
+        for r in v["written"]:
+            written[r["Check ID"]].append([r[c] for c in draft_design.CASES[1:]])
+        shown = ("key", "group", "label", "field", "current", "max", "format", "basis", "value", "entered", "state")
+        return {"values": [{k: g[k] for k in shown} for g in v["gaps"]], "forms": v["designs"], "types": list(draft_values.TYPES),
+                "checks": [{"key": draft_values.case_key(c["Check ID"]), "id": c["Check ID"], "logic": c.get("Condition / Logic (Plain English)"),
+                            "message": c.get("Query / Message Text"), "basis": draft_values.check_basis(c), "cases": written[c["Check ID"]]}
+                           for c in v["uncovered"]], "results": draft_values.RESULTS}
+
+    @app.post("/api/study-draft/values")
+    async def supply_values(request: Request, study: str, version: str):
+        body = await read_json(request, 256 * 1024, "The set of values")
+        try:
+            v = desk.view(study, version)
+            reviewer, entries = draft_values.check_values(body, v["gaps"], v["uncovered"], v["designs"])
+        except DraftUnavailable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except draft_values.ValueRefused as exc:
+            raise HTTPException(400, str(exc)) from exc
+        desk.values.add(study, version, reviewer, entries)
+        return {"recorded": len(entries)}
 
     @app.get("/api/study-draft/changes")
     def study_changes(study: str, version: str, since: str):
@@ -701,6 +753,6 @@ def attach(app, catalog, read_json, read_body, store=None):
         if reviewed and blocking:
             raise HTTPException(409, f"{len(blocking)} item(s) still need a decision before a reviewed export.")
         name = re.sub(r"[^A-Za-z0-9_.-]", "-", f"{study}_V{version}_{scope}.xlsx")
-        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed),
+        return Response(workbook(study, version, v["tables"], v["open"], v["lineage"], v["history"], reviewed=reviewed, gaps=v["gaps"]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{name}"'})
