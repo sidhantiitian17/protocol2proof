@@ -219,6 +219,15 @@ def _duration(q):
     return {"TSVAL": f"P{value}{letter}"} if letter else {"TSVAL": f"{value} {unit}".strip()}
 
 
+def _category(value):
+    """INCLUSION or EXCLUSION from the protocol's own label, or its CDISC code (C25532, C25370). Anything else stays blank."""
+    label = " ".join(str((value or {}).get("decode") or "").split()).upper()
+    for name, code in (("INCLUSION", "C25532"), ("EXCLUSION", "C25370")):
+        if label in {name, name + " CRITERION", name + " CRITERIA"} or (not label and (value or {}).get("code") == code):
+            return name
+    return None
+
+
 def trial_design(version, design, plan, study_id):
     base = lambda domain, **kw: {"STUDYID": study_id, "DOMAIN": domain, **kw}
     epochs = {e["id"]: e for e in design.get("epochs", [])}
@@ -244,7 +253,7 @@ def trial_design(version, design, plan, study_id):
     tv = [base("TV", VISITNUM=n, VISIT=v["Visit"], VISITDY=v["TargetDay"] if v.get("Type") in {"Scheduled", "Repeating"} else None, TVSTRL=v["Timing (protocol)"]) for n, v in enumerate(plan, 1)]
     text = {c["id"]: c.get("text") for c in version.get("eligibilityCriterionItems", [])}
     ti = [base("TI", IETESTCD=_code(c.get("identifier") or c["name"]), IETEST=text.get(c.get("criterionItemId")),
-               IECAT={"inclusion":"INCLUSION", "inclusion criterion":"INCLUSION", "exclusion":"EXCLUSION", "exclusion criterion":"EXCLUSION"}.get(str((c.get("category") or {}).get("decode")).strip().lower()),
+               IECAT=_category(c.get("category")),
                TIVERS=version["versionIdentifier"]) for c in design.get("eligibilityCriteria", [])]
     ts = _summary(version, design, base)
     if any(len(str(r["IETEST"] or "")) > 200 for r in ti):

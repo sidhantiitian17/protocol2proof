@@ -215,23 +215,29 @@ def collation(out):
             row["Type"] = "Unscheduled"
         elif row["Type"] == "Scheduled" and re.search(r"\bweeks \d+, \d+", str(r["Visit"]), re.I):
             row["Type"] = "Repeating"
-        if row["TargetDay"] is not None and row["WindowBefore(days)"] is None and row["WindowAfter(days)"] is None:
-            row["WindowBefore(days)"] = row["WindowAfter(days)"] = 0       # a fixed day with no window in the protocol
+        known = [row[c] is not None for c in ("WindowBefore(days)", "WindowAfter(days)")]
+        row["Window Source"] = ("Stated in the protocol" if all(known) else "Partly stated in the protocol" if any(known) else
+                                "No fixed day" if row["TargetDay"] is None else "Not stated in the protocol")      # unknown stays blank, never 0
         visits.append(row)
     encounter = {r["USDM Encounter ID"]: r["FolderOID"] for r in visits}
     visits.append({"FolderOID": "LOGS", "Visit": "Log forms (all visits)", "Type": "Log", "Timing (protocol)": "Entered any time during the trial"})
     columns = ["FormOID", "FormName", *codes.values(), "LOGS", "Source Activity IDs"]
     matrix = [{"FormOID": r["FormOID"], "FormName": r["FormName"], "Source Activity IDs": r["Source Activity IDs"],
-               **{new: "X" for old, new in [*codes.items(), ("LOGS", "LOGS")] if r.get(old) and r[old] != PENDING}} for r in out["Form_by_Visit"][1]]
+               **{new: r[old] for old, new in [*codes.items(), ("LOGS", "LOGS")] if r.get(old) and r[old] != PENDING}} for r in out["Form_by_Visit"][1]]
     names = {r["FormOID"]: r["FormName"] for r in out["Forms"][1]}
-    conditions = {}
+    conditions, occurrences = {}, []
     for r in out["Occurrences"][1]:
-        for c in json.loads(r["Conditions"] or "[]"):
-            conditions.setdefault((r["FormOID"], r["Activity ID"], c.get("text") or ""), []).append(encounter.get(r["Encounter ID"]))
+        visit = encounter.get(r["Encounter ID"])
+        occurrences.append({**r, "FormName": names.get(r["FormOID"]), "FolderOID": visit})
+        texts = [c.get("text") or c.get("name") or c.get("id") or "" for c in json.loads(r["Conditions"] or "[]")]
+        if r["Applicability"].startswith("Conditional") and not any(texts):
+            texts = [f"Scope in the protocol file: {r['Source scope']}"]              # conditional without a written condition
+        for text in filter(None, texts):
+            conditions.setdefault((r["FormOID"], r["Activity ID"], text), []).append(visit)
     rows = [{"FormOID": f, "FormName": names.get(f), "Activity ID": a, "Condition": text, "Visits": ", ".join(dict.fromkeys(v for v in found if v))}
-            for (f, a, text), found in conditions.items() if text]
+            for (f, a, text), found in conditions.items()]
     undecided = [r["FormName"] for r in out["Form_by_Visit"][1] if r.get("LOGS") == PENDING]
-    return visits, columns, matrix, rows, undecided
+    return visits, columns, matrix, rows, undecided, occurrences
 
 
 def trace(out, activities, before=None):
@@ -304,7 +310,7 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
     """The whole study package as a zip of workbooks."""
     out, links, names = prepare(tables, lineage, library)
     old = prepare(*before, library)[0] if before else None
-    visits, columns, matrix, conditions, undecided = collation(out)
+    visits, columns, matrix, conditions, undecided, occurrences = collation(out)
     state = note or ("Reviewed mappings only." if reviewed else "Draft. Rows marked Suggested have not been approved by a reviewer.")
     head = [f"{study} | Protocol version {version}", state, "PENDING marks a value a person must supply; see the Open Items workbook.",
             "Independent expert review has not been done. Not for clinical or regulatory use."]
@@ -319,10 +325,12 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
     extra = lambda title, name: [sheet(title, name)] if t(name)[1] else []        # only when the study has new forms
     out.update({k: out.get(k, ([], [])) for k in ("New_Form_Proposals", "New_SDTM_Metadata")})
     books = {
-        "Collation_List": ("Collation List: Form-by-Visit Matrix", ["X = form expected at that visit. LOGS = log form that can be entered at any time.",
-            "Conditions lists the forms that apply only to some participants."],
-            [("Visits", t("Visits")[0], visits), ("Form_by_Visit", columns, matrix),
-             ("Conditions", ["FormOID", "FormName", "Activity ID", "Condition", "Visits"], conditions)]),
+        "Collation_List": ("Collation List: Form-by-Visit Matrix", ["X = form expected at that visit. CONDITIONAL = expected only when the condition holds. MIXED = expected for one activity and conditional for another. LOGS = log form that can be entered at any time.",
+            "A blank window means the protocol states none; Window Source says why. It never means 0 days.",
+            "Conditions lists the forms that apply only to some participants. Occurrences lists every scheduled use with its exact timeline, instance and encounter ID from the protocol file."],
+            [("Visits", [*t("Visits")[0], "Window Source"], visits), ("Form_by_Visit", columns, matrix),
+             ("Conditions", ["FormOID", "FormName", "Activity ID", "Condition", "Visits"], conditions),
+             ("Occurrences", ["FormOID", "FormName", "Activity ID", "FolderOID", "Timeline ID", "Instance ID", "Encounter ID", "Applicability", "Conditions", "Source scope", "Review State"], occurrences)]),
         "eCRF_Specification": ("eCRF Specification", ["Match Score is the score of the library form match, from 0 to 1. New components have none."],
             [sheet("Forms", "Forms", *WHY, "Library Candidate"), sheet("Fields", "Fields", *WHY), sheet("Codelists", "Codelists")]),
         "CDASH_Metadata": ("CDASH Metadata", [], [("Form_Templates", ["Form", "FieldOID", "CDASH Variable", "Question Text", "Field Name", "Data Type",
@@ -339,11 +347,11 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
              sheet("6b_Reconciliation", "DTA_Reconciliation"), sheet("6c_Unit_Conversions", "DTA_Conversions")]),
         "SDTM_Metadata": ("SDTM Metadata", [], [sheet("Datasets", "SDTM_Datasets", *WHY), sheet("Variables", "SDTM_Variables", *WHY),
             sheet("Codelists", "SDTM_Codelists"), *extra("New_Variables", "New_SDTM_Metadata"), *(sheet(n[5:], n) for n in TRIAL)]),
-        "Lineage": ("Lineage", ["Artifacts has one row for each component. Endpoints lists the endpoints its activities measure. Affected if names an endpoint the item depends on. Form_Matches explains each activity-to-form match."],
+        "Lineage": ("Lineage", ["Artifacts has one row for each component. Endpoints lists the endpoints its activities measure. Affected if names an endpoint the item depends on. Form_Matches explains each activity-to-form match. ID_Map gives the internal ID behind each short ID of a new component."],
             [("Artifacts", ["Artifact", "Artifact ID", "Protocol source", "Section", "Endpoints", "Affected if", "Library origin", "Classification", "Change status", "Review State"],
               trace(out, activities, old)),
              ("Form_Matches", ["FormOID", "Activity ID", "Activity", "Classification", "Match Score", "Rationale", "Evidence", "Protocol Source", "Review State",
-              "Reviewer", "Reason"], links)]),
+              "Reviewer", "Reason"], links), ("ID_Map", ["Short ID", "Internal ID"], [{"Short ID": v, "Internal ID": k} for k, v in names.items()])]),
         "Open_Items": ("Open Items", ["Everything that still needs a person."],
             [("Open_Items", ["Item", "Activity", "Issue", "Blocks reviewed export"], items),
              ("Automatic_Checks", list(quality[0]) if quality else ["Rule"], list(quality)),

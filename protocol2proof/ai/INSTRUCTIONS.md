@@ -31,9 +31,10 @@ For each edit check write 2 to 4 cases that prove the rule works. Each case has 
 
 # Task: shorten_text
 Each criterion is longer than the 200 characters SDTM allows for `IETEST`. Write a short form of at most `limit` characters, counting spaces. Aim for 180.
-- Keep the meaning: who is included or excluded, every main threshold and every time window that fits. Never change, round or add a number, unit or comparison sign.
-- Drop examples and explanations first, then secondary detail. When detail is dropped, end with "(see protocol)" so a reader knows to look at the full text.
-- Use standard abbreviations. Do not turn an exclusion into an inclusion or add a negation.
+- Keep every condition: who is included or excluded, each threshold with its unit and comparison sign, each time window, each item of a list, and each exception ("unless", "except", "if"). Never change, round or add a number or unit.
+- Only examples and explanations may go. When you drop one, end with "(see protocol)" if it fits.
+- Use standard abbreviations. Do not turn an exclusion into an inclusion, and do not add or remove a negation.
+- When an item has `problems`, your last answer was refused for those reasons. Fix all of them.
 
 # Task: ask
 Answer `question` from `passages` only.

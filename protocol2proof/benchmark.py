@@ -23,6 +23,7 @@ import zipfile
 import openpyxl
 
 from . import draft_changes, draft_values
+from .ai_guard import NEGATED
 from .ai_core import HERE, LAUNCH, S, Core, CoreFailed, _list, _obj, _one, examples, library_targets
 from .service import StudyCatalog
 from .study_drafts import DraftDesk, _design, _ext, visits
@@ -300,12 +301,13 @@ class Bench:
             out.append((f"At which visits is this activity done: {name}?", "visits", (labels, set(at))))
         timed = [(n_, x) for n_, x in plan if x["day"] and x["days allowed before"] == x["days allowed after"] and x["days allowed before"] not in ("", "0")]
         name, x = pick.choice(timed)
-        out.append((f"On which study day is {name} planned, and how many days either side are allowed?", "numbers", [x["day"], x["days allowed before"]]))
+        out.append((f"On which study day is {name} planned, and how many days either side are allowed?", "window", (name, x["day"], x["days allowed before"])))
         count = next(x["value"] for a, i, _, x in facts if a == "Study design" and i == "Planned participants")
-        out.append(("How many participants are planned?", "numbers", [count]))
+        out.append(("How many participants are planned?", "count", count))
         item = pick.choice([i for i in self.desk.view(study, version)["items"] if not i.get("kind") and len(i["forms"]) == 1 and i["forms"] != ["NEW"]
                             and self.forms[i["forms"][0]]["FormName"].lower() not in i["activity"].lower()])     # the question must not hold the answer
-        out.append((f"Which form is suggested for this activity: {item['activity']}?", "text", self.forms[item["forms"][0]]["FormName"]))
+        out.append((f"Which form is suggested for this activity: {item['activity']}?", "form",
+                    (self.forms[item["forms"][0]]["FormName"], item["activity"], [f["FormName"] for f in self.forms.values()])))
         out.append((PLAN["unanswerable"][n], "none", None))
         return out
 
@@ -314,7 +316,7 @@ class Bench:
             got = core.answer(study, version, text)
         except CoreFailed:
             got = None
-        said = " ".join(s["text"] for s in got.get("sentences", [])) if got else ""
+        said = "\n".join(s["text"] for s in got.get("sentences", [])) if got else ""
         ok = bool(got) and grade(kind, want, said)
         self.items["questions"].append(int(ok))
         if kind == "none":
@@ -365,15 +367,53 @@ def visits_in(text, labels):
     return out
 
 
+def denied(text, at):
+    """Whether the words just before a claim deny it: "not planned on Day 29"."""
+    before = re.split(r"[.;:]\s|\n", text[:at])[-1]
+    return bool(NEGATED.search(" ".join(before.split()[-7:])))
+
+
+def claims(pattern, text):
+    """[(value, denied)] for every claim of one kind, in order."""
+    return [(next(g for g in m.groups() if g), denied(text, m.start())) for m in re.finditer(pattern, text, re.I)]
+
+
 def grade(kind, want, said):
+    """True only when the answer states the fact, about the right thing, in the right unit, and does not also deny or contradict it."""
     if kind == "none":
         return not said
+    said = re.sub(r"(?<=\d),(?=\d{3})", "", said)
     if kind == "visits":
-        return visits_in(said, want[0]) == want[1]
-    if kind == "numbers":
-        have = set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", said)))
-        return set(want) <= have
-    return want.lower() in said.lower()
+        stated = " ; ".join(c for c in re.split(r"\n|(?<=[.!?])\s+(?=[A-Z])", said) if not re.search(r"\b(?:not|never|no longer|removed)\b", c, re.I))
+        refused = " ; ".join(c for c in re.split(r"\n|(?<=[.!?])\s+(?=[A-Z])", said) if re.search(r"\b(?:not|never)\b(?! reviewed)", c, re.I))
+        return visits_in(stated, want[0]) == want[1] and not visits_in(refused, want[0]) & want[1]
+    if kind == "window":
+        label, day, days = want
+        text = re.sub(r"\bVisit \d+[A-Z]?\b", " ", said.replace(label, " "))
+        planned = claims(r"(?:planned|scheduled|timed|falls|takes place|is|target(?: day)?|day of)\W*(?:\w+\s+){0,3}?(?:study )?day\s*(-?\d+)|\bday\s*(-?\d+)\s*(?=±|\+/-|,? with\b|\()", text) or claims(r"\bday\s*(-?\d+)", text)
+        number = r"(\d+)[ -](days?|weeks?|months?|hours?)"
+        side = [(m[1] or m[3], (m[2] or m[4]).rstrip("s").lower(), denied(text, m.start()))
+                for m in re.finditer(rf"(?:±|\+/-)\s*{number}|{number}(?:\s+\w+)?\s+(?:before|after|either side|on (?:either|each|both) sides?|earlier|later|each way)", text, re.I)]
+        if not side:                                        # "days allowed before the visit are 5 days"
+            side = [(m[1], m[2].rstrip("s").lower(), denied(text, m.start())) for m in
+                    re.finditer(rf"allowed (?:before|after|(?:on )?either side)[^.\n\d]*?(?:is|are|:)\s*{number}", text, re.I)]
+            if len({s[0] for s in side}) > 1:
+                return False
+        return bool(planned and side) and planned[0] == (day, False) and side[0] == (days, "day", False)
+    if kind == "count":
+        found = claims(r"(\d+) (?:\w+ ){0,2}?(?:participants|subjects|patients)(?! per| in each| each)|(?:participants|subjects|patients)\b[^.;\d]{0,40}?\b(?:is|are|=|:|of|planned)\s*(\d+)|PLANSUB\W+(\d+)", said)
+        return bool(found) and found[0] == (want, False) and not any(no and n == want for n, no in found)
+    name, activity, names = want
+    text = re.sub(re.escape(activity), " ", said, flags=re.I) if activity.lower() != name.lower() else said
+    at = {}
+    for n in sorted(names, key=len, reverse=True):              # "Prior Anticancer Therapy" before "Anticancer Therapy"
+        for m in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.I):
+            if not any(s <= m.start() < e for s, e in at):
+                at[m.span()] = n
+    if not at:
+        return False
+    first = min(at)
+    return at[first] == name and not denied(text, first[0]) and not re.match(r"\W*(?:form )?(?:is|was) (?:not|never)\b", text[first[1]:], re.I)
 
 
 def value(name, rows):
@@ -422,6 +462,10 @@ def report(files):
     return out
 
 
+def _only_saved(task, body):
+    raise CoreFailed("This answer was not saved.")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="do", required=True)
@@ -430,6 +474,8 @@ def main(argv=None):
     r.add_argument("--ai", choices=list(LAUNCH), required=True)
     r.add_argument("--ai-model")
     r.add_argument("--out", type=Path, required=True)
+    r.add_argument("--answers", type=Path, help="Folder that keeps every raw answer, so that scoring can be repeated.")
+    r.add_argument("--replay", action="store_true", help="Score the saved answers in --answers. The model is not called.")
     t = sub.add_parser("report")
     t.add_argument("files", nargs="+")
     a = p.parse_args(argv)
@@ -437,7 +483,11 @@ def main(argv=None):
         print(json.dumps(report(a.files), indent=1))
         return
     kind, usual = LAUNCH[a.ai]
-    client = kind(binary=shutil.which(kind.program), model=a.ai_model or usual, extra=EXTRA)     # no cache: every answer is live
+    if a.replay and not a.answers:
+        p.error("--replay needs --answers")
+    client = kind(binary=shutil.which(kind.program), model=a.ai_model or usual, extra=EXTRA, cache=a.answers)     # an empty folder makes every answer live
+    if a.replay:
+        client._call = _only_saved
     began = time.time()
     out = Bench(a.kit, client).run()
     out = {"model": client.model, "client": client.client, "effort": client.config["effort"], "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)),

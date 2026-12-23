@@ -49,7 +49,7 @@ class Links(unittest.TestCase):
 
 
 class ShortText(unittest.TestCase):
-    FULL = "Platelets ≥ 100 at Screening, " + "with a long explanation " * 10
+    FULL = "Platelets ≥ 100 at Screening (for example " + "a long explanation " * 10 + ")"
 
     def test_a_short_form_may_not_change_a_number_or_a_sign(self):
         ok = lambda text: ai_core.shortened(self.FULL, text)

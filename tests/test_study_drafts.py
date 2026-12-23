@@ -123,7 +123,7 @@ def protocol(version="1.0"):
             {"id": "EP-1", "text": "Change in grip", "level": {"decode": "Primary Endpoint"}, "extensionAttributes": ext(
                 measuredByActivityIds="ACT-01;ACT-02", assessedAtEncounterIds="ENC-02", analysisTimepoint="Week 4")},
             {"id": "EP-2", "text": "Falls", "level": {"decode": "Secondary Endpoint"}, "extensionAttributes": ext(measuredByActivityIds="ACT-02")}]}],
-        "eligibilityCriteria": [{"id": "IN-1", "name": "IN-1", "criterionItemId": "I-1"}],
+        "eligibilityCriteria": [{"id": "IN-1", "name": "IN-1", "criterionItemId": "I-1", "category": {"code": "C25532", "decode": "Inclusion Criteria"}}],
         "scheduleTimelines": [{"id": "TL", "timings": [timing("01"), timing("02")], "instances": [
             at("01", "ACT-01", "ACT-02", "ACT-03", "ACT-04", "ACT-05", "ACT-08"), at("02", "ACT-01", "ACT-02", "ACT-03", "ACT-06", "ACT-07")]}]}
     ver = {"id": "V", "versionIdentifier": version, "studyIdentifiers": [{"id": "SI", "text": STUDY}], "studyDesigns": [design],

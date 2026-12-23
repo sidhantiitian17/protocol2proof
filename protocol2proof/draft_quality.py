@@ -110,6 +110,7 @@ def check(tables, known_variables, settings):
     rule("TA-2", "Trial design", "Elements in each arm are numbered without gaps", ta, [a for a, n in orders.items() if sorted(n) != list(range(1, len(n) + 1))])
     rule("TV-1", "Trial design", "Each planned visit number and name appears once", tv, _repeats(tv, "VISITNUM", "ARMCD") + _repeats(tv, "VISIT", "ARMCD"))
     rule("TI-1", "Trial design", "Each criterion code appears once per version", ti, _repeats(ti, "IETESTCD", "TIVERS"))
+    rule("TI-2", "Trial design", "Each criterion is marked inclusion or exclusion", ti, [r["IETESTCD"] for r in ti if r["IECAT"] not in ("INCLUSION", "EXCLUSION")])
     rule("TD-1", "Trial design", "Codes fit SDTM lengths (element and criterion 8, arm 20)", [*te, *ti, *ta],
          long(te, "ETCD", 8, "ETCD") + long(ti, "IETESTCD", 8, "IETESTCD") + sorted(set(long(ta, "ARMCD", 20, "ARMCD"))))
     rule("TD-2", "Trial design", "Text fits the 200 character limit", [*ti, *ts], long(ti, "IETEST", 200, "IETESTCD") + [p for c in ("TSVAL", "TSVAL1", "TSVAL2") for p in long(ts, c, 200, "TSPARMCD")])
@@ -128,6 +129,8 @@ def check(tables, known_variables, settings):
 def datasets(study, version, tables):
     """Trial design domains as Dataset-JSON 1.1, in a byte-stable ZIP."""
     buffer = BytesIO()
+    # One length per variable across the datasets, as SDTM expects.
+    length = {c: max([1, *(len(str(r.get(c) or "")) for name in DESIGN for r in tables[name][1])]) for columns in DESIGN.values() for c in columns}
     with ZipFile(buffer, "w", ZIP_DEFLATED) as z:
         for name, columns in DESIGN.items():
             domain, rows = name.removeprefix("SDTM_"), tables[name][1]
@@ -139,7 +142,7 @@ def datasets(study, version, tables):
                     "metaDataVersionOID": f"MDV.{version}", "itemGroupOID": f"IG.{domain}", "records": len(rows), "name": domain, "label": DATASETS[domain],
                     "columns": [{"itemOID": f"IT.{domain}.{c}", "name": c, "label": LABELS[c], "dataType": "integer"} if c in NUMBERS else
                                 {"itemOID": f"IT.{domain}.{c}", "name": c, "label": LABELS[c], "dataType": "string",
-                                 "length": max(1, *(len(str(r.get(c) or "")) for r in rows))} for c in keep],
+                                 "length": length[c]} for c in keep],
                     "rows": [[r.get(c) if c in NUMBERS else "" if r.get(c) is None else str(r[c]) for c in keep] for r in rows]}
             info = ZipInfo(f"{domain.lower()}.json", (1980, 1, 1, 0, 0, 0))
             info.compress_type = ZIP_DEFLATED
