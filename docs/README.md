@@ -4,6 +4,7 @@ The files under **Start here** and **AI** describe the finished app. The rest ar
 
 ## Start here
 
+- [Engineering architecture and detailed LLD](ARCHITECTURE.md)
 - [Five-minute demo](DEMO.md)
 - [Requirement map](REQUIREMENTS.md)
 - [Limitations](LIMITATIONS.md)
