@@ -12,6 +12,7 @@ The files under **Start here** and **AI** describe the finished app. The rest ar
 ## AI
 
 - [AI core](AI-CORE.md)
+- [Evaluation strategy](EVALUATION.md)
 - [AI model benchmark](BENCHMARK.md)
 - [CDISC CORE checks](CORE.md)
 

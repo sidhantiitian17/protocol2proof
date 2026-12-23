@@ -1,6 +1,6 @@
 # AI model benchmark
 
-**Claude Opus 5.6 scored highest at 96.4%, with Gemini Helium at 96.0%.** Their 95% ranges overlap, so this is not a clear win. All six cloud models scored between 93.9% and 96.4%.
+**Claude Opus 5.6 scored highest at 96.4%, with Gemini Helium at 96.0%.** These two are too close to separate. Opus is ahead of the other four on the same test items. All six cloud models scored between 93.9% and 96.4%.
 
 Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [benchmark-results.json](benchmark-results.json).
 
@@ -12,12 +12,20 @@ Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [ben
 - Keep the rules in charge of matching forms to the library. No model beat them on the two sample studies.
 - Check every log-form decision by hand. The best models got 15 of 20 right.
 
+## Is the top model really better?
+
+**Ahead of four models, level with one.** Compared on the same test items, Claude Opus 5.6 leads the other four cloud models by 1.5 to 2.5 points, more than chance would explain. Its 0.4-point lead over Gemini Helium could be chance.
+
+![Points behind the top model, with 95% ranges](images/benchmark-difference.png)
+
+This was added after the scores were known and changes none of them. [Method, failure types and other weights](EVALUATION.md)
+
 ## Scores on the five criteria
 
 | Criterion | Claude Opus 5.6 | Gemini Helium | GPT-6.3 Astra | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.2 Sol |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Overall** | **96.4%** | **96.0%** | **94.9%** | **94.8%** | **94.4%** | **93.9%** |
-| 95% range | 95.5% to 97.3% | 95.0% to 96.9% | 93.4% to 96.4% | 93.5% to 95.8% | 93.3% to 95.4% | 92.3% to 95.6% |
+| 95% range | 95.5% to 97.3% | 95.0% to 96.8% | 93.4% to 96.3% | 93.7% to 95.9% | 93.4% to 95.4% | 92.2% to 95.4% |
 | Each run | 96.4%, 96.4% | 95.9%, 96.1% | 94.9% | 94.6%, 94.9% | 94.6%, 94.2% | 93.9% |
 | Interpret the protocol reliably and completely | 94.4% | 96.1% | 94.2% | 95.7% | 95.5% | 93.6% |
 | Match to the library and find the gaps | 97.1% | 95.5% | 91.9% | 90.3% | 94.4% | 88.9% |
@@ -95,6 +103,7 @@ Up to three providers ran at the same time on one computer, so compare times onl
 
 - This measures agreement with the kit and with rules-based answer keys. It is not clinical validation.
 - The 95% ranges come from resampling the test items. They do not cover new studies.
+- Two overall ranges can overlap while one model is still better on the same items. The paired comparison is the fairer test.
 - Every cloud model answered all 24 questions correctly, so that test cannot tell them apart.
 - Some tests are small: 20 log forms, 24 questions and 4 proposed changes.
 - The instructions were written while testing with GPT-6.3 Astra, which may favour it. The hidden fields scored here were not used while writing them.
