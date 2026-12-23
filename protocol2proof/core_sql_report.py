@@ -1,11 +1,31 @@
 """Interpret Verisian CORE v1.0.0 raw JSON for five trial-design datasets only."""
 from collections import Counter
+from hashlib import sha256
+from .core_sdtmig_34_roster import IDS as _ROSTER
 import re
 
 _DOMAINS=frozenset({"TA","TE","TV","TI","TS"})
 _STATES=("passed","findings","issue_records","scope_skips","prerequisite_skips",
          "unclassified_skips","execution_errors","unhandled","missing")
 _SCOPE_SKIP=re.compile(r"Rule skipped - doesn't apply to domain(?: for rule id=(?P<rule>[^,]+), dataset=(?P<dataset>[^\s]+))?",re.I)
+
+
+# Public rule IDs only, not rule definitions. Upstream commit and origin: docs/CORE.md.
+ROSTER_SHA = "bc478f1f7873f4e219492a7f09c656a2769a361ca599db27cdbb1b33b9ccd241"
+CT = "sdtmct-2025-09-26"
+
+
+def official_roster():
+    payload = _ROSTER.encode("ascii")
+    if sha256(payload).hexdigest() != ROSTER_SHA:
+        raise ValueError("independent CORE 1.0.0 SDTMIG 3.4 roster integrity check failed")
+    return frozenset(payload.decode("ascii").splitlines())
+
+
+def summarise_pinned(report, expected):
+    """Only this 1.0.0 / SDTMIG 3.4 / CT 2025-09-26 profile is pinned."""
+    return summarise_sql(report, expected, version="3-4", terminology=CT,
+                         expected_rule_ids=official_roster())
 
 
 def _domain(value):
@@ -24,7 +44,23 @@ def _skip_note(item, row):
     That says "skipped" twice; it is not a finding. Anything else in the list still counts as a contradiction."""
     return (isinstance(item,dict) and set(item)=={"executionStatus","dataset","domain","variables","message","errors"}
             and item["executionStatus"]=="skipped" and item["errors"]==[] and item["variables"]==[]
-            and _domain(item["dataset"]) is not None and _domain(item["dataset"])==_domain(row.get("dataset")))
+            and _domain(item["dataset"]) is not None and _domain(item["dataset"])==_domain(row.get("dataset"))
+            and (item["domain"] is None or _domain(item["domain"])==_domain(item["dataset"]))
+            and (row.get("domain") is None or _domain(row["domain"])==_domain(row.get("dataset")))
+            and isinstance(item["message"],str) and item["message"] in ("Rule skipped",row.get("message")))
+
+
+def metadata_problem(report, version="3-4", terminology=CT):
+    meta=report.get("Conformance_Details") if isinstance(report,dict) else None
+    if (not isinstance(meta,dict) or meta.get("CORE_Engine_Version")!="1.0.0" or meta.get("Standard")!="SDTMIG"
+        or meta.get("Version")!="V"+version.replace("-",".")):
+        return "ENGINE_OR_STANDARD_MISMATCH"
+    elif terminology is not None and (
+        not isinstance(meta.get("CT_Version"),str) or
+        {v.strip() for v in meta["CT_Version"].split(",")} != {terminology}
+    ):
+        return "TERMINOLOGY_MISMATCH"
+    return None
 
 
 def summarise_sql(report: dict, expected: dict[str,int], *, version="3-4", terminology=None, expected_rule_ids=None) -> dict:
@@ -47,15 +83,9 @@ def summarise_sql(report: dict, expected: dict[str,int], *, version="3-4", termi
     findings=[]
     if not isinstance(report,dict):
         report={}
-    meta=report.get("Conformance_Details")
-    if (not isinstance(meta,dict) or meta.get("CORE_Engine_Version")!="1.0.0" or meta.get("Standard")!="SDTMIG"
-        or meta.get("Version")!="V"+version.replace("-",".")):
-        problems["ENGINE_OR_STANDARD_MISMATCH"]+=1
-    elif terminology is not None and (
-        not isinstance(meta.get("CT_Version"),str) or terminology not in
-        {v.strip() for v in meta["CT_Version"].split(",")}
-    ):
-        problems["TERMINOLOGY_MISMATCH"]+=1
+    profile_problem=metadata_problem(report,version,terminology)
+    if profile_problem:
+        problems[profile_problem]+=1
     datasets=report.get("Dataset_Details")
     observed={}
     for r in datasets if isinstance(datasets,list) else []:
@@ -104,6 +134,8 @@ def summarise_sql(report: dict, expected: dict[str,int], *, version="3-4", termi
             if status=="skipped" and isinstance(issues,list) and issues and all(_skip_note(i,item) for i in issues):
                 notes+=len(issues)
                 issues=[]
+            if status=="skipped" and not isinstance(issues,list):
+                problems["INVALID_SKIP_PAYLOAD"]+=1
             issue_count=len(issues) if isinstance(issues,list) else 0
             if issue_count and status in ("skipped","execution_error"):
                 problems["ERROR_PAYLOAD_ON_UNEXECUTED_RESULT"]+=1

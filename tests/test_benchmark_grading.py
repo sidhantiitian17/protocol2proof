@@ -109,8 +109,8 @@ class Comparing(unittest.TestCase):
 
     def test_one_run_gives_no_repeat_agreement(self):
         one, two = benchmark.failures([run("a")]), benchmark.failures([run("a", 4, 1), run("a", 6, 2)])
-        self.assertIsNone(one["same_result_twice"])
-        self.assertEqual(two["same_result_twice"]["sdtm"], .95)
+        self.assertIsNone(one["same_item_score_twice"])
+        self.assertEqual(two["same_item_score_twice"]["sdtm"], .95)
         self.assertEqual(one["sdtm"], {"wrong_domain": 1, "wrong_variable": 1, "no_answer": 1, "high_confidence": 1})
         self.assertEqual(one["sentences_kept"], [2, 3])
 

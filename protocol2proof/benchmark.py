@@ -398,6 +398,62 @@ def claims(pattern, text):
     return [(next(g for g in m.groups() if g), denied(text, m.start())) for m in re.finditer(pattern, text, re.I)]
 
 
+def _window_grade(want, said):
+    """Score the bounded answer grammar. Only a clause naming the target supplies its day/window.
+
+    No carry of a day, window, or truth value between different subjects. Unknown constructions
+    abstain rather than awarding points for an answer we cannot parse.
+    """
+    label, day, tolerance = want
+    marker = "__QUESTION_SUBJECT__"
+    if not label or marker.lower() in said.lower():
+        return False
+    text = re.sub(rf"(?<!\w){re.escape(label)}(?!\w)", marker, said, flags=re.I)
+    parts = [p.strip() for p in re.split(r"[;\n]+|\.(?!\d)", text) if p.strip()]
+    predicate = r"(?:is\s+(?:(?:planned|scheduled|timed)\s+)?(?:on\s+|for\s+|at\s+)?|falls\s+on\s+|takes\s+place\s+on\s+)"
+    pm = r"(?:±|\+/-)\s*(\d+)\s*days?"
+    has_day, sides = False, set()
+    for i, part in enumerate(parts):
+        # Pronoun is unambiguous only as first subject. After that, require its explicit label.
+        target = rf"(?:{marker}|It)" if i == 0 else marker
+        primary = re.fullmatch(rf"{target}\s+{predicate}(?:study\s+)?Day\s*(-?\d+)(?![\d.])(.*)", part, re.I)
+        if primary:
+            if primary[1] != day:
+                return False
+            has_day = True
+            tail = primary[2].strip(" ,")
+            if not tail:
+                continue
+            sym = re.fullmatch(rf"(?:(?:and\s+)?with\s+(?:a\s+)?(?:window\s+of\s+)?)?{pm}", tail, re.I)
+            words = re.fullmatch(r"(?:and\s+)?(\d+)\s+days?\s+(?:on\s+)?(?:either side|each side)(?:\s+are allowed)?", tail, re.I)
+            split = re.fullmatch(rf"(?:with\s+)?(\d+)\s+days?\s+(?:allowed\s+)?before\s+and\s+(\d+)\s+days?\s+(?:allowed\s+)?after(?:\s*\(Day\s*(-?\d+)\s*{pm}\))?", tail, re.I)
+            if not ((sym and sym[1] == tolerance) or (words and words[1] == tolerance)
+                    or (split and split[1] == split[2] == tolerance and (split[3] is None or (split[3], split[4]) == (day, tolerance)))):
+                return False
+            sides.update(("before", "after"))
+            continue
+        named_side = re.fullmatch(rf"Days? allowed (before|after) {marker} (?:are|is) (\d+) days?", part, re.I)
+        if named_side:
+            if named_side[2] != tolerance:
+                return False
+            sides.add(named_side[1].lower())
+            continue
+        interval = re.fullmatch(r"The check requires Day\s*(-?\d+) to Day\s*(-?\d+)", part, re.I)
+        if interval:
+            if (int(interval[1]), int(interval[2])) != (int(day)-int(tolerance), int(day)+int(tolerance)):
+                return False
+            continue
+        # Only separately named, syntactically complete measurements can be unrelated context.
+        # They contribute NO evidence. Anaphors, unnamed corrections and ambiguous prose reject.
+        other = re.fullmatch(rf"([A-Za-z][\w-]*)\s+(?:{predicate}(?:study\s+)?Day\s*-?\d+\s*)?{pm}", part, re.I)
+        if other and has_day and other[1].lower() not in {
+                marker.lower(), "the", "it", "this", "that", "actually", "instead", "rather",
+                "day", "visit", "window", "tolerance", "activity", "procedure", "measurement"}:
+            continue
+        return False
+    return has_day and sides == {"before", "after"}
+
+
 def grade(kind, want, said):
     """True only when the answer states the fact, about the right thing, in the right unit, and does not also deny or contradict it."""
     if kind == "none":
@@ -408,21 +464,10 @@ def grade(kind, want, said):
         refused = " ; ".join(c for c in re.split(r"\n|(?<=[.!?])\s+(?=[A-Z])", said) if re.search(r"\b(?:not|never)\b(?! reviewed)", c, re.I))
         return visits_in(stated, want[0]) == want[1] and not visits_in(refused, want[0]) & want[1]
     if kind == "window":
-        label, day, days = want
-        text = re.sub(r"\bVisit \d+[A-Z]?\b", " ", said.replace(label, " "))
-        planned = claims(r"(?:planned|scheduled|timed|falls|takes place|is|target(?: day)?|day of)\W*(?:\w+\s+){0,3}?(?:study )?day\s*(-?\d+)|\bday\s*(-?\d+)\s*(?=±|\+/-|,? with\b|\()", text) or claims(r"\bday\s*(-?\d+)", text)
-        number = r"(\d+)[ -](days?|weeks?|months?|hours?)"
-        side = [(m[1] or m[3], (m[2] or m[4]).rstrip("s").lower(), denied(text, m.start()))
-                for m in re.finditer(rf"(?:±|\+/-)\s*{number}|{number}(?:\s+\w+)?\s+(?:before|after|either side|on (?:either|each|both) sides?|earlier|later|each way)", text, re.I)]
-        if not side:                                        # "days allowed before the visit are 5 days"
-            side = [(m[1], m[2].rstrip("s").lower(), denied(text, m.start())) for m in
-                    re.finditer(rf"allowed (?:before|after|(?:on )?either side)[^.\n\d]*?(?:is|are|:)\s*{number}", text, re.I)]
-            if len({s[0] for s in side}) > 1:
-                return False
-        return bool(planned and side) and planned[0] == (day, False) and side[0] == (days, "day", False)
+        return _window_grade(want, said)
     if kind == "count":
         found = claims(r"(\d+) (?:\w+ ){0,2}?(?:participants|subjects|patients)(?! per| in each| each)|(?:participants|subjects|patients)\b[^.;\d]{0,40}?\b(?:is|are|=|:|of|planned)\s*(\d+)|PLANSUB\W+(\d+)", said)
-        return bool(found) and found[0] == (want, False) and not any(no and n == want for n, no in found)
+        return bool(found) and all(f == (want, False) for f in found)
     name, activity, names = want
     text = re.sub(re.escape(activity), " ", said, flags=re.I) if activity.lower() != name.lower() else said
     at = {}
@@ -432,8 +477,17 @@ def grade(kind, want, said):
                 at[m.span()] = n
     if not at:
         return False
-    first = min(at)
-    return at[first] == name and not denied(text, first[0]) and not re.match(r"\W*(?:form )?(?:is|was) (?:not|never)\b", text[first[1]:], re.I)
+    affirmed = []
+    for (start, end), form in sorted(at.items()):
+        # A source relationship is not a second recommendation ("replaces nothing on X").
+        if re.search(r"\breplaces nothing on\s*$", text[:start], re.I):
+            continue
+        if denied(text, start) or re.match(r"\W*(?:form )?(?:is|was) (?:not|never)\b", text[end:], re.I):
+            if form == name:
+                return False
+            continue
+        affirmed.append(form)
+    return bool(affirmed) and all(form == name for form in affirmed)
 
 
 def value(name, rows):
@@ -505,6 +559,23 @@ def by_model(files):
     return out
 
 
+def paired_item_ids(measure, runs):
+    """Only a namespaced, prediction-only F1 item may be absent in another run."""
+    counts = measure in {"schedule", "endpoints", "matching", "gaps", "amendment", "impact"}
+    union = sorted(set().union(*(r[measure] for r in runs)))
+    for item in union:
+        rows = [r[measure][item] for r in runs if item in r[measure]]
+        # Bench.add prefixes the study (and sometimes the changed source) before the item key.
+        _, sep, key = item.rpartition("|")
+        extra = counts and bool(sep) and key.startswith("+") and len(key) > 1
+        if extra and not all(isinstance(v, list) and len(v) == 3 and v[0] == v[2] == 0
+                             and type(v[1]) is int and v[1] >= 0 for v in rows):
+            raise ValueError(f"{measure}: incompatible counts for a prediction-only item.")
+        if not extra and len(rows) != len(runs):
+            raise ValueError(f"{measure}: the runs were not given the same expected items.")
+    return union
+
+
 def differences(runs, draws=2000):
     """The best model minus each other model, with every draw using the same items for all of them.
 
@@ -512,12 +583,8 @@ def differences(runs, draws=2000):
     from the bootstrap, and corrected for the number of comparisons (Holm). Hidden library fields are drawn
     by whole form, because fields on one form are not independent."""
     kept = {model: [same_items(r) for r in rs] for model, rs in runs.items()}
-    union = {}
-    for m in PLAN["measures"]:
-        found = [r[m] for rs in kept.values() for r in rs]
-        union[m] = sorted({i for r in found for i in r})
-        if not isinstance(next(iter(found[0].values())), list) and any(len(r) != len(union[m]) for r in found):
-            raise ValueError(f"{m}: the runs were not given the same items.")
+    flat = [r for rs in kept.values() for r in rs]
+    union = {m: paired_item_ids(m, flat) for m in PLAN["measures"]}
     rows = {model: [{m: [r[m].get(i, [0, 0, 0]) for i in union[m]] for m in union} for r in rs] for model, rs in kept.items()}
     mean = lambda drawn: {model: {k: statistics.mean(e[k] for e in each) for k in each[0]} for model, each in drawn.items()}
     exact = mean({model: [scores(r) for r in rs] for model, rs in rows.items()})
@@ -550,18 +617,21 @@ def differences(runs, draws=2000):
 
 
 def failures(runs):
-    """How one model fails: missed or extra, how far off, how sure, and whether a second run agrees."""
+    """How one model fails: missed or extra, how far off, how sure, and per-item score agreement (not prediction identity)."""
     count = lambda m: [statistics.mean(sum(x[n] for x in r["items"][m]) for r in runs) for n in range(3)]
     part = lambda target: re.sub("^SUPP", "", target.split(".")[0])
     wrong = [x for r in runs for x in r["detail"].get("sdtm", [])]
     kept = [same_items(r) for r in runs]
     agree = None
     if len(kept) == 2:
-        agree = {m: sum(kept[0][m].get(i) == kept[1][m].get(i) for i in {*kept[0][m], *kept[1][m]}) / len({*kept[0][m], *kept[1][m]}) for m in PLAN["measures"]}
+        agree = {}
+        for m in PLAN["measures"]:
+            ids = paired_item_ids(m, kept)
+            agree[m] = sum(kept[0][m].get(i, [0, 0, 0]) == kept[1][m].get(i, [0, 0, 0]) for i in ids) / len(ids)
     return {"found_extra_missed": {m: count(m) for m in ("endpoints", "matching", "gaps")},
             "sdtm": {"wrong_domain": sum(bool(g) and part(g) != part(w) for _, _, w, g, _ in wrong) / len(runs), "wrong_variable": sum(bool(g) and part(g) == part(w) for _, _, w, g, _ in wrong) / len(runs),
                      "no_answer": sum(not g for _, _, _, g, _ in wrong) / len(runs), "high_confidence": sum(c == "high" for *_, c in wrong) / len(runs)},
-            "sentences_kept": [sum(sum(r["items"].get("cited", [])) for r in runs), sum(len(r["items"].get("cited", [])) for r in runs)], "same_result_twice": agree}
+            "sentences_kept": [sum(sum(r["items"].get("cited", [])) for r in runs), sum(len(r["items"].get("cited", [])) for r in runs)], "same_item_score_twice": agree}
 
 
 def rankings(table, draws=5000, ceiling=.99):
@@ -581,7 +651,7 @@ def compare(files):
     runs = by_model(files)
     top, against = differences(runs)
     table = {model: {k: statistics.mean(scores(r["items"])[k] for r in rs) for k in scores(rs[0]["items"])} for model, rs in runs.items()}
-    return {"note": "Added after the scores were known. It changes no published score.", "top": top, "against_top": against,
+    return {"note": "Exploratory: the top model was selected after observing scores. The Holm correction does not correct that selection. Score agreement is not prediction identity. No clinical validation.", "top": top, "against_top": against,
             "failures": {model: failures(rs) for model, rs in runs.items()}, "rankings": rankings(table), "runs": {model: len(rs) for model, rs in runs.items()}}
 
 

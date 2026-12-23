@@ -185,6 +185,14 @@ def lost_conditions(full, short):
     """What the short form leaves out that could change who is eligible. Bracketed examples may go; everything else must leave a trace."""
     bare = re.sub(r"\((?:for example|e\.g\.|such as)[^()<>≤≥]*\)", " ", full, flags=re.I)
     out = [f"{s} {n}" for s, n in sorted(limits(bare) - limits(short))]
+    # An OR is a branching condition. Without a parsed logic tree, don't permit rewriting around it.
+    # "4 or more nodes" and "grade 1 or lower" express a numeric bound, not alternative criteria.
+    # limits() above and added() still check the bound itself, including strictness and direction.
+    def logical_or(t):
+        numeric_or = rf"(?<!\w){NUMBER}\s+or\s+(?:more|higher|above|older|greater|less|lower|below|younger|fewer)\b"
+        return re.search(r"\bor\b", re.sub(numeric_or, " ", t, flags=re.I), re.I)
+    if (logical_or(bare) or logical_or(short)) and _claim_key(bare) != _claim_key(short):
+        out.append("unverified alternative or changed logical grouping")
     kept = quantities(short)
     out += [f"{n} {u}" for n, u in sorted(quantities(bare) - kept) if not any(x.endswith(f" {n}") for x in out)]
     out += [n for n in sorted(numbers(bare) - numbers(short)) if not any(re.search(rf"\b{re.escape(n)}\b", x) for x in out)]
@@ -221,3 +229,44 @@ def cdash_related(cdash, domain, variable, known=()):
         return False
     asked, target = cdash[len(home):], variable[len(home):] if variable.startswith(home) else variable
     return asked == target or asked in COLLECTS.get(target, ()) or any(target == t and asked.endswith("_" + a) for t, s in COLLECTS.items() for a in s)
+
+
+def _claim_key(text):
+    """Small equivalence whitelist, not general entailment. Keep token order and clinical unit case."""
+    # Normalize case only in ordinary title-cased words; abbreviations and mixed-case units stay literal.
+    text = re.sub(r"\b[A-Z][a-z]{2,}\b", lambda m: m[0].lower(), text.strip())
+    text = re.sub(r"\bmandatory\b", "required", text)
+    for phrase, sign in (("at least", "≥"), ("at most", "≤"), (">=", "≥"), ("<=", "≤")):
+        text = text.replace(phrase, sign) if not phrase[0].isalpha() else re.sub(rf"\b{phrase}\b", sign, text)
+    text = re.sub(r"\s*([≥≤])\s*", r" \1 ", text)
+    return " ".join(text.removesuffix(".").split())
+
+
+def bound_statement(text, cited):
+    """Back a complete assertion with a single passage, never a union of unbound tokens."""
+    key = _claim_key(text)
+    if not key:
+        return False
+    for p in cited:
+        title, body = p["title"].strip(), p["text"].strip()
+        # Only complete sentences qualify, not comma/semicolon fragments or fragments of decimals.
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", body)
+        if any(key == _claim_key(s) for s in (body, title, *sentences) if s):
+            return True
+        # An exact positive named form/visit cell can be rendered as a sentence. Don't
+        # infer collection from prose, a blank/conditional cell, or a different visit.
+        if p.get("kind") == "Schedule" and p.get("source") == "Collation":
+            visit = re.fullmatch(r"Schedule entries at (.+)", title)
+            cells = re.fullmatch(r"(\d+) forms: (.+)", body)
+            rows = [c.rpartition(": ") for c in cells[2].split(", ")] if cells else []
+            # Skip partial/chunked or ambiguous inventories (including a comma inside a form name).
+            if visit and rows and str(len(rows)) == cells[1] and all(f and sep and m for f, sep, m in rows):
+                for form, _, mark in rows:
+                    if form and mark == "X" and key == _claim_key(f"{form} is collected at {visit[1]}"):
+                        return True
+        # An explicit schedule value in the body can be reported with its own visit title.
+        day = re.fullmatch(r"(Day -?\d+)(?:\s*±\s*\d+ days?)?\.?", body, re.I)
+        if day and re.fullmatch(r"(?:Week|Visit|Month|Day) \d+", title, re.I):
+            if key == _claim_key(f"{title} is {day[1]}"):
+                return True
+    return False

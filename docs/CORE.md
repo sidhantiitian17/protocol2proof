@@ -53,3 +53,9 @@ python -m protocol2proof.core_study trial-design.zip --engine /path/to/cdisc-rul
 ```
 
 `trial-design.zip` is the app's trial design download. The engine reads XPORT files, which hold plain ASCII, so symbols such as ≥ are written as >=. The result lists every such change.
+
+### Which rule inventory was checked?
+
+The study command and bound synthetic comparator compare the raw IDs against the **independent** 562-rule SDTMIG 3.4 inventory in `protocol2proof/core_sdtmig_34_roster.py`. These are identifiers credited to CDISC / Verisian, not rule definitions or sponsor data. Source: [Verisian CORE v1.0.0 rule dictionary](https://github.com/verisianHQ/cdisc-rules-engine/blob/4a734105540a83f1df80d061df5049bd4b6bda4d/resources/cache/rules_dictionary.pkl), key `sdtmig/3-4`. Source blob SHA-256: `9ea952227d317419ec4f8076c5e957fb80eff5aee6d0ef219ebd6ad111569380`. Sorted UTF-8 identifiers, one per line, final LF: `bc478f1f7873f4e219492a7f09c656a2769a361ca599db27cdbb1b33b9ccd241`. The prerequisite engine/standard/CT combination is CORE 1.0.0, SDTMIG V3.4 and SDTM CT 2025-09-26.
+
+A missing or unexpected ID makes coverage incomplete even if all observed datasets passed. Findings still yield FAIL even with incomplete coverage. Matching IDs do not prove clinical validity, runner identity, or full rule execution. Unknown/prerequisite skips, contradictions and execution errors still prevent a coverage PASS. The standalone unbound synthetic summariser remains observed-only. The change did not run the engine or upgrade any of the seven historical FAIL/incomplete study runs.

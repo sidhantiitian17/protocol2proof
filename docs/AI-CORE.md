@@ -47,8 +47,8 @@ The instructions the model works under are in `protocol2proof/ai/INSTRUCTIONS.md
 - **Same gate as a person.** Values pass the validator used for typed entries. An SDTM target that is neither in the library nor of a valid shape is refused and counted on the page.
 - **Named author.** Values are stored with the model's name, such as `AI core (gpt-6.3-astra)`, and marked "AI-suggested, not reviewed". A value a person entered is never replaced.
 - **No approval.** The model cannot approve a mapping. The reviewed export stays closed until a person decides.
-- **Answers need sources.** A sentence is removed if a source does not exist, if it has a number its sources lack, if a unit or time point changed, or if it says the opposite of its source. This does not catch every wrong statement; read the sources.
-- **Short texts keep their conditions.** A short form that loses a number, unit, limit, exception or list item is sent back once with the reason. If it still fails, the item stays open.
+- **Answers need sources.** A sentence is removed if a source does not exist, if it has a number its sources lack, if a unit or time point changed, or if it says the opposite of its source. The whole statement must match one cited passage's text, title, or sentence, apart from a small normalization whitelist (for example, *mandatory* and *required*). A single explicitly structured visit title and day can also be combined. Numbers, units, and words scattered between records do not justify a new statement. Unrecognized free paraphrases can be rejected. This is not semantic entailment: an excerpt can be irrelevant or lack study context, so read the source in context.
+- **Short texts keep their conditions.** A short form that loses a number, unit, limit, exception or list item is sent back once with the reason. Shortening an explicit OR is refused unless the normalized alternative is preserved; the original remains available. If a shortening still fails, the item stays open.
 - **CDASH must fit SDTM.** A CDASH variable that cannot collect the chosen SDTM target is dropped.
 
 ## Measure it

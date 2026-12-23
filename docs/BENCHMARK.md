@@ -1,5 +1,7 @@
 # AI model benchmark
 
+**Historical results, not v0.27 scores.** The question grader now binds a visit window to its subject and rejects conflicting day/window values, population totals and recommended forms instead of accepting the first match. The runtime answer gate has also changed. Neither the six cloud models nor the local models was rerun for this repair. To publish updated scores, replay the frozen raw responses and inputs through the pinned grader, record per-question deltas and abstentions, and identify any missing response set as *not rescored*. A fresh generation is a different experiment. Synthetic regression tests are not new accuracy measurements.
+
 **Claude Opus 5.6 scored highest at 96.4%, with Gemini Helium at 96.0%.** These two are too close to separate. Opus is ahead of the other four on the same test items. All six cloud models scored between 93.9% and 96.4%.
 
 Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [benchmark-results.json](benchmark-results.json).
@@ -14,7 +16,7 @@ Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [ben
 
 ## Is the top model really better?
 
-**Ahead of four models, level with one.** Compared on the same test items, Claude Opus 5.6 leads the other four cloud models by 1.5 to 2.5 points, more than chance would explain. Its 0.4-point lead over Gemini Helium could be chance.
+**Ahead of four models, level with one.** Compared on the same test items, Claude Opus 5.6 leads the other four cloud models by 1.5 to 2.5 points in this historical benchmark. Because the leader was chosen after scoring, adjusted p values are exploratory, not a proof of superiority. Its 0.4-point lead over Gemini Helium could be chance.
 
 ![Points behind the top model, with 95% ranges](images/benchmark-difference.png)
 

@@ -54,7 +54,7 @@ A task that fails after two tries counts as wrong. It is never dropped.
 
 *This section was added after the scores were known. It uses the same saved answers and changes no published score. The 95% ranges on the benchmark page moved slightly at the same time, because they no longer depend on the order answers were saved in.*
 
-Overall scores a few points apart can come from chance. We therefore compared each model with the top scorer **on the same items**, drawing them again 2,000 times. Hidden fields were drawn by whole form, because fields on one form are not independent. The p values are corrected for making five comparisons (Holm).
+Overall scores a few points apart can come from chance. We therefore compared each model with the top scorer **on the same items**, drawing them again 2,000 times. Hidden fields were drawn by whole form, because fields on one form are not independent. The p values are exploratory bootstrap tail summaries for five comparisons (Holm-adjusted). The top model was selected from these scores; Holm does not correct that selection or independently establish superiority. These historical scores have not been recalculated with the stricter runtime answer gate and question grader. This is not clinical validation.
 
 ![Points behind Claude Opus 5.6, with 95% ranges](images/benchmark-difference.png)
 
@@ -108,9 +108,11 @@ With 5,000 random sets of weights for the five criteria, Claude Opus 5.6 comes f
 - **SDTM:** a wrong domain sends data to the wrong dataset. It is rarer than a wrong variable for every model.
 - **Confidence:** a "high" from the model does not replace review. Five of the six gave about one wrong answer a run with it.
 
-### Repeatability and evidence
+### Per-item score agreement and evidence
 
-| Model | Same result in both runs: library forms | SDTM | CDASH | Log forms | Answer sentences that passed the evidence checks |
+Agreement means the correctness flag or the (true-positive, false-positive, false-negative) counts matched for an item. Two different wrong answers can agree on their score. These figures do not measure identical predictions.
+
+| Model | Same score in both runs: library forms | SDTM | CDASH | Log forms | Answer sentences that passed the evidence checks |
 | --- | --- | --- | --- | --- | --- |
 | Claude Opus 5.6 | 100.0% | 99.4% | 100.0% | 100.0% | 125 of 129 |
 | Gemini Helium | 96.9% | 99.4% | 89.4% | 100.0% | 99 of 100 |
