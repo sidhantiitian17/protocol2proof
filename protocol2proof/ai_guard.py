@@ -124,6 +124,18 @@ def negation_flipped(text, source):
     return next((w for w in sorted(_predicates(mine) & heads - _predicates(theirs))), "")
 
 
+# ---- names ----
+def invented_names(text, source):
+    """Two or more capitalised words in a row, at least two of them not in the source: "University of Michigan Hospital"."""
+    held = {_stem(w) for w in re.findall(r"[a-z0-9]+", str(source).lower())}
+    out = []
+    for m in re.finditer(r"\b[A-Z][a-z]{2,}(?:(?: (?:of|the|and|for|de|St))* [A-Z][a-z]{2,})+", str(text)):
+        parts = re.findall(r"[A-Z][a-z]{2,}", m[0])
+        if sum(_stem(w.lower()) not in held for w in parts) >= 2:
+            out.append(m[0])
+    return out
+
+
 # ---- conditions ----
 _COMPARE = ((r"\bat least\b|\bno (?:less|fewer) than\b|\bminimum(?: of)?\b|>=", "≥"), (r"\bat most\b|\bno more than\b|\bup to\b|\bmaximum(?: of)?\b|<=", "≤"),
             (r"\b(?:greater|more|higher) than\b|\babove\b|\bexceed(?:s|ing)?\b", ">"), (r"\b(?:less|lower|fewer) than\b|\bbelow\b|\bunder\b", "<"))

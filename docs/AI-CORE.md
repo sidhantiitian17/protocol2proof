@@ -13,11 +13,18 @@ Open http://127.0.0.1:8000/, choose a study and press **Build with AI**. A first
 | `--ai codex` | `gpt-6.3-astra` | `gpt-6.2-sol` |
 | `--ai claude` | `claude-sonnet-5-6` | `claude-opus-5-6` |
 | `--ai antigravity` | `gemini-4-hydrogen` | `gemini-helium` |
-| `--ai local` | `medgemma-1.5-4b-it` | – |
+| `--ai local` | `medgemma-2-e4b-it` | – |
 
 Name another with `--ai-model`. Every model gets the same instructions, effort settings and limits.
 
-**Offline.** `--ai local` uses an OpenAI-style server on this computer, such as llama.cpp's `llama-server`. Set its address in `P2P_LOCAL_AI` if it is not `http://127.0.0.1:8080`. Addresses on other computers are refused.
+**Offline.** `--ai local` uses an OpenAI-style server on this computer, such as llama.cpp's `llama-server`. Set its address in `P2P_LOCAL_AI` if it is not `http://127.0.0.1:8080`. Addresses on other computers are refused. We tested MedGemma 2 4B this way:
+
+```bash
+llama-server -m medgemma-2-E4B-it-UD-Q4_K_XL.gguf --port 8080 -c 24576 -ngl 99 --jinja --reasoning off --reasoning-budget 0
+python -m protocol2proof start --kit KIT.zip --ai local
+```
+
+The two `--reasoning` options matter: without them the model can spend its whole answer on thinking and return nothing.
 
 **What leaves the computer.** With `--ai local`, nothing. With the others, protocol excerpts, library examples and your questions go to the provider you chose (OpenAI, Anthropic or Google), under your own account. Use it only with material you may share, such as the illustrative competition kit.
 

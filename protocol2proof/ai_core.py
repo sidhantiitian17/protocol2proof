@@ -252,13 +252,15 @@ class Local(Codex):
     """A model on this computer behind an OpenAI-style server such as llama.cpp's ``llama-server``. Nothing leaves the machine."""
     host, client, program = "This computer", "local model server", "llama-server"
     URL = "http://127.0.0.1:8080"
+    SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}           # MedGemma 2's model card; a fixed seed keeps runs repeatable
 
     def _call(self, task, body):
         url = os.environ.get("P2P_LOCAL_AI", self.URL)
         if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}", url):
             raise CoreFailed("The local model server must be on this computer.")
         schema = self.schemas[task]
-        sent = {"model": self.model, "temperature": 0, "seed": 1, "max_tokens": 4000,
+        sent = {"model": self.model, **self.SAMPLING, "max_tokens": 4000, "chat_template_kwargs": {"enable_thinking": False},
+                "seed": 1 + sum(bool(c["problem"]) for c in self.log),                 # a failed answer is not simply repeated
                 "messages": [{"role": "user", "content": Antigravity.prompt(self, task, body).decode()}],
                 "response_format": {"type": "json_schema", "json_schema": {"name": task, "strict": True, "schema": schema}}}
         request = Request(url + "/v1/chat/completions", json.dumps(sent).encode(), {"Content-Type": "application/json"})
@@ -277,7 +279,7 @@ class Local(Codex):
 
 
 PROVIDERS = {"codex-cli": Codex, "antigravity-cli": Antigravity, "claude-cli": Claude, "local-server": Local}
-LAUNCH = {"codex": (Codex, None), "antigravity": (Antigravity, "gemini-4-hydrogen"), "claude": (Claude, "claude-sonnet-5-6"), "local": (Local, "medgemma-1.5-4b-it")}   # and the model used unless one is named
+LAUNCH = {"codex": (Codex, None), "antigravity": (Antigravity, "gemini-4-hydrogen"), "claude": (Claude, "claude-sonnet-5-6"), "local": (Local, "medgemma-2-e4b-it")}   # and the model used unless one is named
 USED_A_TOOL = "The model tried to use a tool. Its answer was discarded."
 
 
@@ -374,6 +376,8 @@ def problem_with(sentence, passages):
         return "a number with another unit than its sources"
     if ai_guard.negation_flipped(text, held):
         return "the opposite of its sources"
+    if ai_guard.invented_names(text, held):
+        return "a name its sources do not hold"
     return ""
 
 

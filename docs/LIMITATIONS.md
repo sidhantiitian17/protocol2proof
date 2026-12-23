@@ -44,7 +44,7 @@ A "locally reviewed" file means that someone typed a name and approved the items
 - The model suggests CDASH and SDTM targets, log settings, fields and test cases for new content, and short forms of eligibility text over 200 characters. A short form that changes or drops a number, unit, limit, exception or list item is refused. This check works on wording, so still compare each one with the full text beside it. The app checks the format and the library, labels each value as AI-suggested and keeps it out of reviewed files until a person confirms it. A valid suggestion can still be wrong.
 - In [our benchmark](BENCHMARK.md), the best model decided 15 of 20 log forms correctly. Check each one.
 - Written answers are checked for sources, numbers, units, time points and reversed meaning. In our test the checks missed 4 of 228 reversed sentences and wrongly refused 3 of 271 correct ones.
-- With `--ai local`, a model on this device does the same tasks and nothing is sent out. In our benchmark it was much weaker than the cloud models.
+- With `--ai local`, a model on this device does the same tasks and nothing is sent out. In our benchmark MedGemma 2 4B got about two thirds of the SDTM targets, well below the cloud models, and was poor at CDASH variables and log forms.
 - No model approves anything.
 
 ## Security and scale

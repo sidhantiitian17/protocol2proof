@@ -22,7 +22,10 @@ class Grading(unittest.TestCase):
         self.check("window", WINDOW, [
             f"{VISIT} is planned on Day 183, with 5 days allowed before and 5 days allowed after (Day 183 ± 5 days).",
             f"{VISIT} is planned for Day 183 ± 5 days; imaging ± 7 days. The check requires Day 178 to Day 188.",
+            f"{VISIT} is planned for Day 183.\nDays allowed before {VISIT} are 5 days.\nDays allowed after {VISIT} are 5 days.",
             "It is planned on study day 183, and 5 days either side are allowed."], [
+            f"{VISIT} is planned for Day 183.\nDays allowed before {VISIT} are 5 days.\nDays allowed after {VISIT} are 7 days.",
+            f"{VISIT} is planned for Day 183.\nDays allowed before {VISIT} are 7 days.",
             f"{VISIT} is planned on Day 183 ± 5 weeks.", f"{VISIT} is planned on Day 5 ± 183 days.",
             f"{VISIT} is not planned on Day 183 ± 5 days.", "The numbers 183 and 5 appear in the protocol.",
             f"{VISIT} is planned on Day 190 ± 5 days, not Day 183.", f"{VISIT} is planned on Day 183. No window is stated for check 5.", ""])

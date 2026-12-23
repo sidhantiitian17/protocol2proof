@@ -29,6 +29,11 @@ class Answers(unittest.TestCase):
         self.assertTrue(problem_with(say("Blood pressure is not measured at Week 8.", "p1"), PASSAGES))
 
 
+    def test_an_invented_name_is_refused(self):
+        self.assertTrue(problem_with(say("The top recruiter is the University of Michigan Hospital.", "p1"), PASSAGES))
+        self.assertEqual(problem_with(say("Blood Pressure is measured at Week 8.", "p1"), PASSAGES), "")
+
+
 class ShortCriteria(unittest.TestCase):
     FULL = ("Adequate organ function at screening, defined as haemoglobin ≥ 9 g/dL, platelets ≥ 100 × 10^9/L, ALT and AST ≤ 2.5 × ULN, "
             "and ALP ≤ 2.5 × ULN unless the elevation is due to bone metastases confirmed by the investigator")

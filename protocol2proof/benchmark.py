@@ -394,6 +394,11 @@ def grade(kind, want, said):
         number = r"(\d+)[ -](days?|weeks?|months?|hours?)"
         side = [(m[1] or m[3], (m[2] or m[4]).rstrip("s").lower(), denied(text, m.start()))
                 for m in re.finditer(rf"(?:±|\+/-)\s*{number}|{number}(?:\s+\w+)?\s+(?:before|after|either side|on (?:either|each|both) sides?|earlier|later|each way)", text, re.I)]
+        if not side:                                        # "days allowed before the visit are 5 days"
+            side = [(m[1], m[2].rstrip("s").lower(), denied(text, m.start())) for m in
+                    re.finditer(rf"allowed (?:before|after|(?:on )?either side)[^.\n\d]*?(?:is|are|:)\s*{number}", text, re.I)]
+            if len({s[0] for s in side}) > 1:
+                return False
         return bool(planned and side) and planned[0] == (day, False) and side[0] == (days, "day", False)
     if kind == "count":
         found = claims(r"(\d+) (?:\w+ ){0,2}?(?:participants|subjects|patients)(?! per| in each| each)|(?:participants|subjects|patients)\b[^.;\d]{0,40}?\b(?:is|are|=|:|of|planned)\s*(\d+)|PLANSUB\W+(\d+)", said)
