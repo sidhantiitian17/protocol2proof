@@ -1,36 +1,98 @@
 # Protocol2Proof
 
-**NEST 3.0 · PS-03: AI-Powered Study Build from Digital Protocol to CRF and SDTM**
+**Evidence-linked clinical study build and review workspace**
 
-Protocol2Proof turns a digital clinical trial protocol into draft study specifications, and links every draft back to the protocol. It reuses the Global Library where it fits, creates new content where it does not, and leaves every decision to a person.
+NEST 3.0 · PS-03 — AI-Powered Study Build from Digital Protocol to CRF and SDTM
+
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
+![Frontend](https://img.shields.io/badge/Frontend-Vanilla%20JavaScript-F7DF1E?logo=javascript&logoColor=black)
+![Status](https://img.shields.io/badge/Status-Draft--only%20prototype-orange)
+
+Protocol2Proof converts a structured clinical study protocol into evidence-linked draft electronic case report forms (eCRFs), study specifications and CDISC metadata. It prioritizes deterministic reuse of an existing Global Library, proposes new content for gaps, and exposes every material decision for human review.
 
 **Author:** Prashast ([@sidhantiitian17](https://github.com/sidhantiitian17))
 
-![One screen traces a selected activity to its visits, endpoint, form and outputs](docs/images/trace.png)
+> [!IMPORTANT]
+> This is an engineering prototype for synthetic or explicitly authorized illustrative data, not a validated clinical, regulatory, or production system. No independent clinical/CDISC expert review has been completed; no tested study passes CDISC CORE. Human review remains mandatory.
 
-*An invented practice study. Select anything to trace it both ways. For more detail, choose **••• → Full workspace → Planning & lineage**.*
+![Evidence-linked study workspace using a synthetic protocol](docs/images/trace.png)
 
-## At a glance
+## Contents
 
-- **Problem:** teams rebuild eCRFs, checks and CDISC metadata by hand for each study, then hunt for what to change when the protocol is amended.
-- **Solution:** rules match the protocol to the Global Library first. AI fills only the gaps, every suggestion is checked, and a person decides.
-- **Reuse:** across seven protocol versions, 1,002 of the 1,518 drafted fields come straight from the library. The other 516 are new, and each has a proposed SDTM target.
-- **Agreement with the samples:** 291 of 295 cells in the two sample Collation Lists match, with none extra. The rules were developed with these lists in view.
-- **AI accuracy:** the recommended model named 97.2% of 162 hidden SDTM targets correctly. Copying the nearest library field gets 37.0%.
-- **Main limit:** no clinical or CDISC expert has reviewed the drafts yet, and no study passes CDISC CORE.
+- [Overview and capabilities](#overview-and-capabilities)
+- [Quick start](#quick-start)
+- [System architecture](#system-architecture)
+- [Study build workflow](#study-build-workflow)
+- [Engineering design and API](#engineering-design-and-api)
+- [Judging criteria and deliverables](#how-it-meets-the-judging-criteria)
+- [AI configuration and safeguards](#model-choice-and-setup)
+- [Evaluation and results](#model-training-and-evaluation)
+- [Limitations and readiness](#challenges-and-next-steps)
+- [Development and documentation](#development-and-documentation)
 
-## Judge quick start: two commands after cloning
+## Overview and capabilities
 
-Use Python 3.12 and run these commands from the repository folder (Windows: `py -3.12` may replace `python`). The first command creates an isolated virtual environment, installs the pinned dependencies and creates **.env** without overwriting an existing file.
+Clinical study teams repeatedly reconstruct eCRFs, validation checks, data transfer specifications and standards metadata from protocols. Amendments compound that effort by requiring reviewers to identify affected artifacts and decisions. Protocol2Proof makes this a reproducible, traceable draft-build process.
 
-```sh
-python judge_setup.py
-python judge_setup.py start
+| Capability | Implementation |
+|---|---|
+| Protocol ingestion | USDM JSON normalization and source integrity checks; optional ICH M11 Word reconciliation |
+| Library-first matching | Reused, Reused with modification, and New candidates with their evidence and reasoning |
+| Controlled AI augmentation | Optional structured suggestions for unresolved fields and checks; validation and abstention |
+| Human review | Version-specific decisions, explicit exceptions, and reviewed-export gates |
+| Bidirectional lineage | Protocol sources, activities, visits, endpoints, forms and downstream artifacts |
+| Amendment analysis | Semantic comparison, impacted output rows, review invalidation and hypothetical changes |
+| Delivery | Ten Excel workbooks in a study-package ZIP; unresolved values remain visible |
+
+### Reported evidence at a glance
+
+| Metric | Recorded result |
+|---|---:|
+| Library-reused draft fields across seven protocol versions | 1,002 / 1,518 |
+| New fields with proposed SDTM targets | 516 / 516 |
+| Sample collation agreement (rules developed with samples in view) | 291 / 295 cells |
+| Recommended model on hidden SDTM targets (historical evaluation) | 97.2% of 162 |
+| Nearest-library-field baseline | 37.0% |
+| Study packages reopened | 70 / 70 workbooks |
+
+These are historical development results, not independent clinical validation. The v0.31 answer-guard benchmark has not been replayed against the repaired v0.32 guard. See [evaluation](docs/EVALUATION.md) and [repair evidence](docs/ANSWER-GUARD-REPAIR.md).
+
+## Quick start
+
+**Prerequisites:** Git, Python 3.12, and network access for initial dependency installation. Node.js is needed only for JavaScript tests. No frontend build or database service is required.
+
+### Windows (PowerShell)
+
+If Python 3.12 is not installed, install it first and reopen the terminal:
+
+```powershell
+winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
 ```
 
-If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <http://127.0.0.1:8001/>. The server stays on your own computer.
+```powershell
+git clone https://github.com/sidhantiitian17/protocol2proof.git
+cd protocol2proof
+py -3.12 judge_setup.py
+py -3.12 judge_setup.py start --offline
+```
 
-**For free offline review**, leave the generated file unchanged. Open **http://127.0.0.1:8000/** to explore two invented demo studies and export draft workbooks. **For AI**, pause between the two commands and edit `.env` in your text editor:
+### macOS / Linux
+
+```bash
+git clone https://github.com/sidhantiitian17/protocol2proof.git
+cd protocol2proof
+python3.12 judge_setup.py
+python3.12 judge_setup.py start --offline
+```
+
+Open **http://127.0.0.1:8000/**. The setup script creates a local virtual environment, installs pinned dependencies and creates `.env` without overwriting it. Offline mode uses fictional data and does not require an API key. Stop the server with Ctrl+C.
+
+If port 8000 is occupied, append `--port 8001` to the start command and use that port in the browser.
+
+### Authorized sample data and optional AI
+
+To enable AI, omit `--offline` when starting, and edit `.env` in your text editor:
 
 | Setting | What to enter |
 | --- | --- |
@@ -43,38 +105,102 @@ If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <ht
 
 For an **authorized illustrative kit only**, use `python judge_setup.py start --kit "path/to/sample.zip" --allow-model-egress`. This permits questions, protocol/library excerpts and task inputs from the selected kit to go to the selected provider; its retention policies apply. Never send patient or sponsor-confidential information. For private data use `python judge_setup.py start --kit "path/to/kit.zip" --offline`. Direct API is not enabled for newly uploaded studies. Existing logged-in CLI and local-model modes are described [below](#model-choice-and-setup). **Live API test, 23 December 2026:** with a free Gemini key and `gemini-3.5-flash-lite`, the app gave correct cited answers to two questions about the invented study, declined one the protocol does not answer, and finished **Build with AI**. The free tier is sometimes busy, so the app tries again twice. On the same day `gemini-3.8-flash` did not respond. OpenAI and Anthropic direct calls are tested only with simulated replies. The direct API is not part of the model benchmark. Suggestions are not clinical approval.
 
-**Contents:** [Judging criteria](#how-it-meets-the-judging-criteria) · [Approach and methodology](#approach-and-methodology) · [Model choice and setup](#model-choice-and-setup) · [Model training and evaluation](#model-training-and-evaluation) · [Results and visualisations](#results-and-visualisations) · [Challenges and next steps](#challenges-and-next-steps) · [Run it](#run-it) · [Documents](#documents)
+## System architecture
+
+```mermaid
+flowchart LR
+    U["Reviewer"] --> UI["Browser UI · HTML / JS"]
+    UI --> API["FastAPI · local loopback"]
+    subgraph Engine["Python study engine"]
+        CAT["StudyCatalog"]
+        STRICT["Strict compiler"]
+        DESK["DraftDesk"]
+        RULE["Library-first matching"]
+        CORE["Optional AI Core"]
+        GATE["Validation and review"]
+        TRACE["Lineage and amendments"]
+        EXPORT["Workbook delivery"]
+        CAT --> STRICT
+        CAT --> DESK
+        DESK --> RULE --> GATE
+        RULE --> CORE --> GATE
+        GATE --> TRACE
+        GATE --> EXPORT
+    end
+    API --> CAT
+    API --> DESK
+    DATA["USDM JSON / M11 / library"] --> CAT
+    DB[("SQLite review events")] <--> DESK
+    CORE -.->|"only if enabled and permitted"| MODEL["Configured model provider"]
+    EXPORT --> ZIP["Draft / reviewed ZIP"]
+```
+
+The local application is a modular monolith; it serves the browser UI and API in one process and uses in-process state and SQLite. The stricter compiler and the reviewable draft desk are distinct paths. The optional authenticated shared synthetic app is a separate HTTPS service, not a public exposure of this local API.
+
+For module boundaries, request sequences, exact storage entities, review state transitions and security controls, see the **[Engineering architecture and detailed low-level design](docs/ARCHITECTURE.md)**.
+
+## Study build workflow
+
+```mermaid
+flowchart TD
+    P["Digital protocol · USDM JSON"] --> M["Library matching and rule-based draft"]
+    L["Global Library"] --> M
+    M --> G{"Unresolved gaps?"}
+    G -- Yes --> AI["Optional structured AI proposals"]
+    G -- No --> C["Draft tables and evidence checks"]
+    AI --> C
+    C --> D["Draft package and traceability"]
+    C --> R["Human review and decisions"]
+    R --> E{"Blocking review items resolved?"}
+    E -- No --> R
+    E -- Yes --> O["Locally reviewed workbook package"]
+    A["Amendment or hypothetical change"] --> M
+```
+
+- **Rules first:** deterministic matching works without an AI provider.
+- **AI fills gaps:** structured suggestions are validated and never approve mappings.
+- **Unknown stays unknown:** unsupported values remain `PENDING` and visible in Open Items.
+- **Review is explicit:** draft downloads remain available; reviewed downloads are gated by blocking decisions.
+
+## Engineering design and API
+
+| Layer | Primary implementation |
+|---|---|
+| Bootstrap and runtime | `judge_setup.py`, `protocol2proof/__main__.py` |
+| HTTP and static assets | `protocol2proof/api.py`, `web/home.html`, `web/home.js` |
+| Source catalog and strict compilation | `service.py`, `ingest.py`, `library.py`, `collection.py`, `downstream.py`, `review.py` |
+| Reviewable study drafts | `study_drafts.py`, `draft_rules.json`, `draft_proposals.py`, `draft_values.py` |
+| AI and source checks | `ai_core.py`, `ai_guard.py`, `judge_providers.py`, `draft_ask.py` |
+| Lineage and change planning | `draft_lineage_map.py`, `draft_changes.py`, `draft_whatif.py`, `study_graph.py` |
+| Artifact generation | `delivery.py`, `export.py`, `core_study.py` |
+| Shared synthetic review | `shared_workbench.py`, `shared_web/`, `deploy/shared/` |
+
+Selected local endpoints (all study-specific draft routes also require `study` and `version`):
+
+| Method | Endpoint | Responsibility |
+|---|---|---|
+| GET | `/api/studies` | List available studies and versions |
+| GET | `/api/study-draft` | Draft preview, decisions and open items |
+| POST | `/api/study-draft/decisions` | Append validated human review decisions |
+| POST | `/api/study-draft/ai` | Start optional AI build |
+| POST | `/api/study-draft/ask` | Evidence-linked answer or source search |
+| GET | `/api/study-draft/map` | Bidirectional source-to-output lineage |
+| POST | `/api/study-draft/what-if` | Preview hypothetical protocol change |
+| GET | `/api/study-draft/package.zip` | Draft or gated reviewed package |
+
+See [Architecture and LLD](docs/ARCHITECTURE.md) for the HTTP contracts, data model, persistence boundaries, failure handling and production-readiness gaps.
 
 ## How it meets the judging criteria
 
 | Criterion | Our answer | See |
 | --- | --- | --- |
 | **Problem understanding and solution design** | All five questions in the guide, seven protocol versions and every requested deliverable are covered | [Five questions](#how-it-answers-the-evaluation-criteria), [requirement map](docs/REQUIREMENTS.md) |
-| **Approach and methodology** | Rules before AI, fixed answer keys, and paired tests on the same items | [Approach](#approach-and-methodology), [evaluation strategy](docs/EVALUATION.md) |
-| **Feasibility and practical application** | Runs on a laptop with Python 3.12. Matching needs no AI or internet. Outputs are Excel workbooks | [Run it](#run-it) |
+| **Approach and methodology** | Rules before AI, fixed answer keys, and paired tests on the same items | [Approach](#study-build-workflow), [evaluation strategy](docs/EVALUATION.md) |
+| **Feasibility and practical application** | Runs on a laptop with Python 3.12. Matching needs no AI or internet. Outputs are Excel workbooks | [Run it](#quick-start) |
 | **Quality, clarity and depth of presentation** | One main screen, a plain-language DTA view and a five-minute demo | [Demo script](docs/DEMO.md) |
-| **Originality** | The model never decides. It sees only the gaps the rules leave, and its answers are checked for changed units, reversed meanings and dropped conditions before anyone reads them | [What the app refuses](#what-the-app-refuses-from-a-model) |
+| **Originality** | The model never decides. It sees only the gaps the rules leave, and its answers are checked for changed units, reversed meanings and dropped conditions before anyone reads them | [What the app refuses](#historical-answer-guard-stress-test-v031) |
 | **Problem-solution fit** | Each draft item names its protocol source or is marked study-wide. A changed protocol shows what is affected and regenerates the drafts for review | **Changes since 1.0** and **Try a change** in the app |
 | **Impact potential** | Reuse and automatic impact checks could shorten study build and amendment work. **We have not measured time saved** | [Next steps](#challenges-and-next-steps) |
-
-## Approach and methodology
-
-```mermaid
-flowchart LR
-  P["Digital Protocol<br/>USDM JSON"] --> M["Rules match activities<br/>to library forms"]
-  L["Global Library"] --> M
-  M --> N["Rules and AI<br/>fill the gaps"]
-  N --> C["Checks on every<br/>AI suggestion"]
-  C --> R{"Person<br/>decides"}
-  R --> O["Ten workbooks"]
-  O --> G["Lineage, both ways"]
-  A["Amendment or<br/>proposed change"] --> M
-```
-
-- **Rules first.** Matching gives the same result every time and needs no AI.
-- **AI for the gaps.** When building drafts, the app asks the model only about gaps the rules leave. The model cannot use tools.
-- **Everything checked.** Suggestions must fit a fixed format and pass checks against the library and CDISC naming. Values the library lacks are marked for checking.
-- **Unknown stays unknown.** A value no one can support is `PENDING`, and listed in Open Items.
 
 ### How it answers the evaluation criteria
 
@@ -259,60 +385,30 @@ We ran the CORE rule engine on each study's draft trial design. The reports are 
 Also keep in mind:
 
 - Nothing here is for clinical or regulatory use.
-- Reviewer names are typed in, not verified. A separate [shared service](docs/SHARED-SYNTHETIC.md) adds sign-in and roles, but it is not 21 CFR Part 11 compliant. [What is still needed](docs/DEMO.md). Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
+- Reviewer names are typed in, not verified. A separate [shared service](docs/SHARED-SYNTHETIC.md) adds sign-in and roles, but it is not 21 CFR Part 11 compliant. [What is still needed](docs/DEMO.md). Decisions are in memory by default. The separately configured local runtime can use `P2P_REVIEW_DB` for persistence; the isolated judge launcher does not inherit this setting.
 - Library review items are linked to primary endpoints only.
 - Participant kit files are not in this repository and must not be committed.
 
 [Full limitations](docs/LIMITATIONS.md)
 
-## Run it
+## Development and documentation
 
-You need Python 3.12.
-
-```bash
-git clone https://github.com/sidhantiitian17/protocol2proof.git
-cd protocol2proof
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-python -m protocol2proof start --kit /absolute/path/to/kit.zip
-```
-
-Open http://127.0.0.1:8000. Leave out `--kit` to try it with invented practice studies.
-
-AI is off by default. To turn it on, log in to one of the command-line tools above and add, for example, `--ai claude --ai-model claude-opus-5-6 --ai-cache ~/.cache/protocol2proof-ai`. The cache makes repeat builds fast.
-
-### Test it
+Run the suites against the exact checked-out revision:
 
 ```bash
-python -m unittest discover -s tests
-node --test web/tests/*.test.mjs
+python -m unittest discover -s tests -v
+node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs tests/shared_amendment_ui.test.cjs
 ```
 
-Run the full suites against the checked-out revision and inspect GitHub Actions for its exact commit. Historical v0.31 reported 1,090 Python tests and 90 JavaScript tests; local skips and new regression counts are reported separately.
+On Windows, after bootstrap, invoke `.venv\Scripts\python.exe` instead of `python` if necessary. The CI workflow also installs additional test-only dependencies and runs browser and integration checks; see [CI](docs/CI.md). The historical v0.31 counts (1,090 Python tests and 90 JavaScript tests) are not current-run results.
 
-<details>
-<summary>Where things are in the code</summary>
-
-| Part | File |
-| --- | --- |
-| Rules engine, decisions and API | `protocol2proof/study_drafts.py` |
-| AI core, instructions and settings | `protocol2proof/ai_core.py`, `protocol2proof/ai/` |
-| Rule-based proposals for new forms | `protocol2proof/draft_proposals.py` |
-| Checks on AI text | `protocol2proof/ai_guard.py` |
-| Study package | `protocol2proof/delivery.py` |
-| CORE runs | `protocol2proof/core_study.py` |
-| Proposed changes | `protocol2proof/draft_whatif.py` |
-| Main screen | `web/home.html`, `web/home.js`, `web/graph-model.js` |
-| Tests | `tests/`, `web/tests/` |
-
-</details>
-
-Built with Python 3.12, FastAPI, openpyxl and plain JavaScript. There is no front-end build step.
+Use a dedicated feature branch, keep changes reviewable, run relevant suites, and open a pull request. Never commit `.env`, API keys, real patient records or the participant kit.
 
 ## Documents
 
 | Read this | For |
 | --- | --- |
+| [Architecture and detailed LLD](docs/ARCHITECTURE.md) | Runtime boundaries, components, sequences, data model, API contracts and readiness gaps |
 | [Demo script](docs/DEMO.md) | A five-minute walkthrough |
 | [Requirement map](docs/REQUIREMENTS.md) | Each part of the problem statement and its status |
 | [AI core](docs/AI-CORE.md) | How the model is instructed, limited and checked |
