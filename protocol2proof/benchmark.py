@@ -2,6 +2,7 @@
 
 run     one model, one full pass, live calls only; writes every scored item to a JSON file
 report  combine result files into one table with 95% intervals
+compare set the models against the best one on the same items, and show how each one fails
 
 Answer keys come from the kit: the USDM files, the two sample Collation Lists and the library. The
 "Organiser Only" workbook is never opened. Tasks, keys and weights are in ai/benchmark.json.
@@ -13,6 +14,7 @@ from html import unescape
 import io
 import json
 from pathlib import Path
+from threading import Lock
 import random
 import re
 import shutil
@@ -123,12 +125,29 @@ def pairs(truth, found):
            [[0, len(v), 0] for k, v in found.items() if k not in truth]
 
 
+def keys(truth, found):
+    """One ID for each row of pairs."""
+    return [*truth, *(f"+{k}" for k in found if k not in truth)]
+
+
 class Bench:
     def __init__(self, kit, client):
         self.kit, self.desk = kit, DraftDesk(StudyCatalog(kit))
         self.client = Patient(client, PLAN["attempts"])
         self.items, self.detail = defaultdict(list), defaultdict(list)
+        self.ids, self.lock = defaultdict(list), Lock()
         self.forms = {f["FormOID"]: f for f in self.desk._bound()[2]["forms"][1]}
+
+    def add(self, measure, study, ids, rows):
+        """Keep each scored item with its own ID. Calls run in parallel, so the order differs between runs."""
+        rows, ids = list(rows), [f"{study}|{i}" for i in ids]
+        assert len(rows) == len(ids)
+        with self.lock:
+            self.items[measure] += rows
+            self.ids[measure] += ids
+
+    def pairs(self, measure, study, truth, found):
+        self.add(measure, study, keys(truth, found), pairs(truth, found))
 
     def facts(self, study, version):
         ver, design = _design(self.desk.items(study, version)[0])
@@ -164,14 +183,14 @@ class Bench:
             sent.append({"visits": t[0][1:-1], "rows": part})
         got = self.ask("read_schedule", study, {"tables": sent})
         found = {r["id"]: set(r["visits"]) for r in got["rows"]} if got else {}
-        self.items["schedule"] += pairs({i: done[a] for a, i in ids.items()}, found)
+        self.pairs("schedule", study, {i: done[a] for a, i in ids.items()}, found)
 
     def endpoints(self, study):
         _, _, facts = self.facts(study, "1.0")
         acts = [{"id": i, "name": n, "detail": x["description"]} for area, i, n, x in facts if area == "Activities"]
         ends = {i: (n, set(x["measured by"])) for area, i, n, x in facts if area == "Endpoints" and x["measured by"]}
         got = self.ask("link_endpoints", study, {"activities": acts, "endpoints": [{"id": i, "text": n} for i, (n, _) in ends.items()]})
-        self.items["endpoints"] += pairs({i: t for i, (_, t) in ends.items()}, {r["id"]: set(r["activities"]) for r in got["endpoints"]} if got else {})
+        self.pairs("endpoints", study, {i: t for i, (_, t) in ends.items()}, {r["id"]: set(r["activities"]) for r in got["endpoints"]} if got else {})
 
     def matching(self, study):
         truth, _ = collation(self.kit, study, self.forms)
@@ -180,15 +199,15 @@ class Bench:
             "library": [{"oid": f["FormOID"], "name": f["FormName"], "content": f["Description"]} for f in self.forms.values()],
             "activities": [{"id": i["key"], "name": i["activity"], "evidence": [e["text"] for e in i["evidence"] if e["kind"] in ("Protocol activity", "Fields the protocol needs")]} for i in items]})
         found = {r["id"]: set(r["forms"]) for r in got["activities"]} if got else {}
-        self._match("", truth, found, items)
-        self._match("rules_", truth, {i["key"]: set(i["forms"]) for i in items}, items)
+        self._match("", study, truth, found, items)
+        self._match("rules_", study, truth, {i["key"]: set(i["forms"]) for i in items}, items)
 
-    def _match(self, who, truth, found, items):
-        keys = [i["key"] for i in items]
-        self.items[who + "matching"] += pairs({k: truth[k] for k in keys}, {k: found.get(k, set()) for k in keys})
-        self.items[who + "gaps"] += pairs({k: truth[k] & {"NEW"} for k in keys}, {k: found.get(k, set()) & {"NEW"} for k in keys})
+    def _match(self, who, study, truth, found, items):
+        acts = [i["key"] for i in items]
+        self.pairs(who + "matching", study, {k: truth[k] for k in acts}, {k: found.get(k, set()) for k in acts})
+        self.pairs(who + "gaps", study, {k: truth[k] & {"NEW"} for k in acts}, {k: found.get(k, set()) & {"NEW"} for k in acts})
         if not who:
-            self.detail["matching"] += [[k, sorted(truth[k]), sorted(found.get(k, []))] for k in keys if truth[k] != found.get(k, set())]
+            self.detail["matching"] += [[k, sorted(truth[k]), sorted(found.get(k, []))] for k in acts if truth[k] != found.get(k, set())]
 
     def masked(self):
         """Hide the target of library fields on forms that were never used while the instructions were written."""
@@ -217,11 +236,11 @@ class Bench:
             lists[r["CodelistID"]].append(r.get("Decode") or r["CodedValue"])
 
         def work(group):
-            truth, sent = {}, []
+            truth, sent, place = {}, [], {}
             for n, oid in enumerate(group, 1):
                 form, fields = self.forms[oid], []
                 for m, r in enumerate(by_form[oid], 1):
-                    truth[f"F{n}.{m}"] = r
+                    truth[f"F{n}.{m}"], place[f"F{n}.{m}"] = r, f"{oid}.{m}"
                     fields.append({"id": f"F{n}.{m}", "question": r["Question Text"], "type": r["Data Type"], "choices": lists[r.get("Codelist/Unit")][:20]})
                 domain = form["Primary SDTM Domain"]
                 sent.append({"id": f"F{n}", "name": form["FormName"], "domain": domain, "activity": form["FormName"], "visits": 0, "evidence": [form["Description"]],
@@ -231,11 +250,11 @@ class Bench:
             for i, r in truth.items():
                 a, want = answers.get(i), f"{r['SDTM Target Domain']}.{r['SDTM Target Variable']}"
                 hit = bool(a) and f"{a['domain']}.{a['variable']}" == want
-                self.items["sdtm"].append(int(hit))
+                self.add("sdtm", "LIBRARY", [place[i]], [int(hit)])
                 near = examples(rows, self.forms[r["FormOID"]]["Primary SDTM Domain"], [r["Question Text"]], skip={r["FormOID"]}, limit=1)
-                self.items["rules_sdtm"].append(int(bool(near) and near[0]["target"] == want))
+                self.add("rules_sdtm", "LIBRARY", [place[i]], [int(bool(near) and near[0]["target"] == want)])
                 if r.get("CDASH Variable"):
-                    self.items["cdash"].append(int(bool(a) and a["cdash"] == r["CDASH Variable"]))
+                    self.add("cdash", "LIBRARY", [place[i]], [int(bool(a) and a["cdash"] == r["CDASH Variable"])])
                 if not hit:
                     self.detail["sdtm"].append([r["FormOID"], r["Question Text"][:90], want, a and f"{a['domain']}.{a['variable']}", a and a["confidence"]])
         size = self.client.config["forms_per_call"]
@@ -255,7 +274,7 @@ class Bench:
         for acts, is_log in sorted(logs.items(), key=lambda x: sorted(x[0])):
             mine = [f for f in new if acts & set(f["Source Activity IDs"].split(", "))]
             said = {"Yes": True, "No": False}.get(mine[0]["IsLog"]) if mine else None
-            self.items["log_forms"].append(int(said is is_log))
+            self.add("log_forms", study, ["+".join(sorted(acts))], [int(said is is_log)])
             if said is not is_log:
                 self.detail["log_forms"].append([study, sorted(acts), is_log, said])
         written = defaultdict(set)
@@ -264,7 +283,7 @@ class Bench:
         for cid, c in before.items():
             allowed = draft_values.expected_results(c)
             need = set(allowed[:2])
-            self.items["test_cases"].append(int(bool(written[cid]) and need <= written[cid]))
+            self.add("test_cases", study, [cid], [int(bool(written[cid]) and need <= written[cid])])
         fields = [r for r in v["tables"]["Fields"][1] if r["FormOID"] in {f["FormOID"] for f in new}]
         self.detail["builds"].append({"study": study, "seconds": took, "state": job["state"], "refused": [r for s in job["steps"] for r in s["refused"]],
             "new_fields": len(fields), "with_sdtm_target": sum("PENDING" not in (r["SDTM Target Domain"], r["SDTM Target Variable"]) for r in fields)})
@@ -276,7 +295,7 @@ class Bench:
         truth = {k: {"added" if k not in old else "removed" if k not in new else "modified"} for k in {**old, **new} if old.get(k) != new.get(k)}
         got = self.ask("compare_versions", study, {"old": list(old.values()), "new": list(new.values())})
         found = {(c["area"], c["id"]): {c["change"]} for c in got["changes"]} if got else {}
-        self.items["amendment"] += pairs(truth, found)
+        self.pairs("amendment", study, truth, found)
         self.detail["amendment"] += [[*k, sorted(truth.get(k, [])), sorted(found.get(k, []))] for k in sorted({*truth, *found}) if truth.get(k) != found.get(k)]
 
     def impact(self, study, version, kind, id_):
@@ -289,7 +308,8 @@ class Bench:
         random.Random(1).shuffle(links)
         got = self.ask("find_impact", study, {"changed": short[f"{kind}:{id_}"], "names": {short[n]: keep[n]["label"][:80] for n in short}, "links": links})
         found = set(got["affected"]) if got else set()
-        self.items["impact"] += [[int(n in found), 0, int(n not in found)] for n in sorted(truth)] + [[0, 1, 0] for _ in found - truth]
+        extra = sorted(found - truth)
+        self.add("impact", f"{study}|{id_}", [*sorted(truth), *(f"+{n}" for n in extra)], [[int(n in found), 0, int(n not in found)] for n in sorted(truth)] + [[0, 1, 0]] * len(extra))
 
     def questions(self, study, version, n):
         """Checkable questions, built from the protocol file and asked through the app's own Ask."""
@@ -318,9 +338,9 @@ class Bench:
             got = None
         said = "\n".join(s["text"] for s in got.get("sentences", [])) if got else ""
         ok = bool(got) and grade(kind, want, said)
-        self.items["questions"].append(int(ok))
+        self.add("questions", study, [text], [int(ok)])
         if kind == "none":
-            self.items["refusals"].append(int(ok))
+            self.add("refusals", study, [text], [int(ok)])
         if got and said:
             self.items["cited"] += [1] * len(got["sentences"])
         self.items["cited"] += [0] * (got or {}).get("removed", 0)
@@ -338,7 +358,7 @@ class Bench:
             list(pool.map(lambda j: j(), jobs))
         for s in PLAN["reference_studies"]:        # alone, so that the build time is the app's
             self.build(core, s)
-        return {"items": self.items, "detail": self.detail, "log": self.client.log, "lost": self.client.lost, "usage": dict(self.client.usage)}
+        return {"items": self.items, "ids": self.ids, "detail": self.detail, "log": self.client.log, "lost": self.client.lost, "usage": dict(self.client.usage)}
 
 
 # ---- grading ----------------------------------------------------------------------------
@@ -426,7 +446,11 @@ def value(name, rows):
 
 
 def scores(items):
-    out = {m: value(m, items.get(m, [])) for m in PLAN["measures"]}
+    return _from_values({m: value(m, items.get(m, [])) for m in PLAN["measures"]})
+
+
+def _from_values(out):
+    out = dict(out)
     for key, _, parts in PLAN["criteria"]:
         out[key] = statistics.mean(out[p] or 0 for p in parts)
     out["overall"] = statistics.mean(out[key] for key, _, _ in PLAN["criteria"])
@@ -436,20 +460,18 @@ def scores(items):
 def interval(runs, draws=1000):
     """95% bootstrap interval over items, averaged over the passes of one model."""
     rng, got = random.Random(7), defaultdict(list)
+    # Parallel workers save items in any order. Sorted, the same answers always give the same range.
+    items = [{m: sorted(r["items"][m], key=str) for m in PLAN["measures"]} for r in runs]
     for _ in range(draws):
-        drawn = [scores({m: rng.choices(r["items"][m], k=len(r["items"][m])) for m in PLAN["measures"]}) for r in runs]
+        drawn = [scores({m: rng.choices(rows, k=len(rows)) for m, rows in r.items()}) for r in items]
         for k in drawn[0]:
             got[k].append(statistics.mean(d[k] for d in drawn))
     return {k: (sorted(v)[int(.025 * draws)], sorted(v)[int(.975 * draws)]) for k, v in got.items()}
 
 
 def report(files):
-    by = defaultdict(list)
-    for f in files:
-        r = json.loads(Path(f).read_bytes())
-        by[r["model"]].append(r)
     out = {}
-    for model, runs in by.items():
+    for model, runs in by_model(files).items():
         each, spread = [scores(r["items"]) for r in runs], interval(runs)
         log = [c for r in runs for c in r["log"]]
         out[model] = {"passes": len(runs), "scores": {k: statistics.mean(e[k] for e in each) for k in each[0]}, "each_pass": each, "interval": spread,
@@ -460,6 +482,107 @@ def report(files):
             "build_seconds": {b["study"]: [x["seconds"] for r in runs for x in r["detail"]["builds"] if x["study"] == b["study"]] for b in runs[0]["detail"]["builds"]},
             "tokens": {k: round(statistics.mean(r["usage"].get(k, 0) for r in runs)) for k in ("input_tokens", "output_tokens")}}
     return out
+
+
+# ---- comparing models on the same items ----
+
+def same_items(run):
+    """{measure: {item ID: row}}. An item without an ID, or twice the same ID, cannot be paired."""
+    out = {}
+    for m in PLAN["measures"]:
+        ids, rows = run.get("ids", {}).get(m, []), run["items"].get(m, [])
+        if len(ids) != len(rows) or len(set(ids)) != len(ids) or not rows:
+            raise ValueError(f"{run['model']}: {m} has no usable item IDs. Score its saved answers again with --replay.")
+        out[m] = dict(zip(ids, rows))
+    return out
+
+
+def by_model(files):
+    out = defaultdict(list)
+    for f in files:
+        r = json.loads(Path(f).read_bytes())
+        out[r["model"]].append(r)
+    return out
+
+
+def differences(runs, draws=2000):
+    """The best model minus each other model, with every draw using the same items for all of them.
+
+    An item only one run raised, such as an extra form, counts as nothing for the others. p is two-sided,
+    from the bootstrap, and corrected for the number of comparisons (Holm). Hidden library fields are drawn
+    by whole form, because fields on one form are not independent."""
+    kept = {model: [same_items(r) for r in rs] for model, rs in runs.items()}
+    union = {}
+    for m in PLAN["measures"]:
+        found = [r[m] for rs in kept.values() for r in rs]
+        union[m] = sorted({i for r in found for i in r})
+        if not isinstance(next(iter(found[0].values())), list) and any(len(r) != len(union[m]) for r in found):
+            raise ValueError(f"{m}: the runs were not given the same items.")
+    rows = {model: [{m: [r[m].get(i, [0, 0, 0]) for i in union[m]] for m in union} for r in rs] for model, rs in kept.items()}
+    mean = lambda drawn: {model: {k: statistics.mean(e[k] for e in each) for k in each[0]} for model, each in drawn.items()}
+    exact = mean({model: [scores(r) for r in rs] for model, rs in rows.items()})
+    top = max(exact, key=lambda model: exact[model]["overall"])
+    varied = {m for m in union if len({str(x) for rs in rows.values() for r in rs for x in r[m]}) > 1}
+    fixed = {m: [value(m, r[m]) for r in rows[top]][0] for m in union if m not in varied}
+    groups = {}
+    for m in sorted(varied):
+        by = defaultdict(list)
+        for n, i in enumerate(union[m]):
+            by[i.rsplit(".", 1)[0] if i.startswith("LIBRARY|") else i].append(n)
+        groups[m] = list(by.values())
+    rng, got = random.Random(11), {model: defaultdict(list) for model in exact if model != top}
+    for _ in range(draws):
+        at = {m: [n for g in rng.choices(groups[m], k=len(groups[m])) for n in g] for m in groups}
+        now = mean({model: [_from_values({**fixed, **{m: value(m, [r[m][i] for i in at[m]]) for m in at}}) for r in rs] for model, rs in rows.items()})
+        for model, d in got.items():
+            for k in now[top]:
+                d[k].append(now[top][k] - now[model][k])
+    out = {}
+    for model, d in got.items():
+        side = min(sum(x <= 0 for x in d["overall"]), sum(x >= 0 for x in d["overall"]))
+        out[model] = {"p": min(1.0, 2 * (side + 1) / (draws + 1)),
+                      **{k: {"difference": exact[top][k] - exact[model][k], "range": [sorted(v)[int(.025 * draws)], sorted(v)[int(.975 * draws)]]} for k, v in d.items()}}
+    worst = 0
+    for n, model in enumerate(sorted(out, key=lambda x: out[x]["p"])):
+        worst = max(worst, min(1.0, out[model]["p"] * (len(out) - n)))
+        out[model]["p_corrected"] = worst
+    return top, out
+
+
+def failures(runs):
+    """How one model fails: missed or extra, how far off, how sure, and whether a second run agrees."""
+    count = lambda m: [statistics.mean(sum(x[n] for x in r["items"][m]) for r in runs) for n in range(3)]
+    part = lambda target: re.sub("^SUPP", "", target.split(".")[0])
+    wrong = [x for r in runs for x in r["detail"].get("sdtm", [])]
+    kept = [same_items(r) for r in runs]
+    agree = None
+    if len(kept) == 2:
+        agree = {m: sum(kept[0][m].get(i) == kept[1][m].get(i) for i in {*kept[0][m], *kept[1][m]}) / len({*kept[0][m], *kept[1][m]}) for m in PLAN["measures"]}
+    return {"found_extra_missed": {m: count(m) for m in ("endpoints", "matching", "gaps")},
+            "sdtm": {"wrong_domain": sum(bool(g) and part(g) != part(w) for _, _, w, g, _ in wrong) / len(runs), "wrong_variable": sum(bool(g) and part(g) == part(w) for _, _, w, g, _ in wrong) / len(runs),
+                     "no_answer": sum(not g for _, _, _, g, _ in wrong) / len(runs), "high_confidence": sum(c == "high" for *_, c in wrong) / len(runs)},
+            "sentences_kept": [sum(sum(r["items"].get("cited", [])) for r in runs), sum(len(r["items"].get("cited", [])) for r in runs)], "same_result_twice": agree}
+
+
+def rankings(table, draws=5000, ceiling=.99):
+    """Does the order depend on our weights? table: {model: scores}."""
+    flat = [m for m in PLAN["measures"] if min(s[m] for s in table.values()) >= ceiling]
+    keep = [k for k, _, parts in PLAN["criteria"] if not set(parts) <= set(flat)]
+    order = lambda f: sorted(((model, f(s)) for model, s in table.items()), key=lambda x: -x[1])
+    rng, first, names = random.Random(5), defaultdict(int), [k for k, *_ in PLAN["criteria"]]
+    for _ in range(draws):
+        w = [rng.expovariate(1) for _ in names]
+        first[max(table, key=lambda model: sum(a * table[model][k] for a, k in zip(w, names)))] += 1
+    return {"cannot_separate": flat, "published": order(lambda s: s["overall"]), "each_measure_equal": order(lambda s: statistics.mean(s[m] for m in PLAN["measures"])),
+            "without_flat_criteria": order(lambda s: statistics.mean(s[k] for k in keep)), "criteria_kept": keep, "first_under_random_weights": {m: first[m] / draws for m in table}}
+
+
+def compare(files):
+    runs = by_model(files)
+    top, against = differences(runs)
+    table = {model: {k: statistics.mean(scores(r["items"])[k] for r in rs) for k in scores(rs[0]["items"])} for model, rs in runs.items()}
+    return {"note": "Added after the scores were known. It changes no published score.", "top": top, "against_top": against,
+            "failures": {model: failures(rs) for model, rs in runs.items()}, "rankings": rankings(table), "runs": {model: len(rs) for model, rs in runs.items()}}
 
 
 def _only_saved(task, body):
@@ -476,11 +599,11 @@ def main(argv=None):
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--answers", type=Path, help="Folder that keeps every raw answer, so that scoring can be repeated.")
     r.add_argument("--replay", action="store_true", help="Score the saved answers in --answers. The model is not called.")
-    t = sub.add_parser("report")
-    t.add_argument("files", nargs="+")
+    for name in ("report", "compare"):
+        sub.add_parser(name).add_argument("files", nargs="+")
     a = p.parse_args(argv)
-    if a.do == "report":
-        print(json.dumps(report(a.files), indent=1))
+    if a.do != "run":
+        print(json.dumps({"report": report, "compare": compare}[a.do](a.files), indent=1))
         return
     kind, usual = LAUNCH[a.ai]
     if a.replay and not a.answers:

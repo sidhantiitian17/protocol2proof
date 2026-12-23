@@ -1,6 +1,12 @@
 """The benchmark must reward true statements, not answers that merely contain the right words or numbers."""
 import unittest
 
+import json
+from pathlib import Path
+import random
+from tempfile import TemporaryDirectory
+
+from protocol2proof import benchmark
 from protocol2proof.benchmark import grade
 
 VISIT = "Visit 7 – Week 26 (primary endpoint)"
@@ -52,6 +58,72 @@ class Grading(unittest.TestCase):
         said = "It is done at:\nVisit 1 – Screening\nVisit 2 – Day 1\nEarly Termination (ET)\nThe Month 8 check was removed by Amendment 1."
         self.assertTrue(grade("visits", (labels, {labels[0], labels[1], labels[3]}), said))
         self.assertFalse(grade("visits", (labels, set(labels)), said))
+
+
+COUNTS = {"schedule", "endpoints", "matching", "gaps", "amendment", "impact"}
+
+
+def run(model, wrong=0, seed=0, measure="sdtm"):
+    """A made-up run of 40 items for each measure, the first `wrong` of them missed, in an order of its own."""
+    items, ids = {}, {}
+    for m in benchmark.PLAN["measures"]:
+        rows = [(f"S|{i}", ([0, 0, 1] if m in COUNTS else 0) if m == measure and i < wrong else ([1, 0, 0] if m in COUNTS else 1)) for i in range(40)]
+        random.Random(f"{seed}{m}").shuffle(rows)
+        ids[m], items[m] = map(list, zip(*rows))
+    return {"model": model, "items": {**items, "cited": [1, 1, 0]}, "ids": ids,
+            "detail": {"sdtm": [["F", "Q", "VS.VSORRES", "SUPPVS.VSPOS", "high"], ["F", "Q", "VS.VSORRES", "LB.LBORRES", "low"], ["F", "Q", "VS.VSORRES", None, None]]}}
+
+
+class Comparing(unittest.TestCase):
+    def test_a_range_does_not_depend_on_the_order_items_were_saved_in(self):
+        self.assertEqual(benchmark.interval([run("a", 5, 1)], 50), benchmark.interval([run("a", 5, 2)], 50))
+
+    def test_the_same_answers_in_another_order_show_no_difference(self):
+        _, out = benchmark.differences({"a": [run("a", 5, 1)], "b": [run("b", 5, 2)]}, draws=100)
+        (got,) = out.values()
+        self.assertEqual((got["overall"]["difference"], got["overall"]["range"], got["p"]), (0, [0, 0], 1))
+
+    def test_a_planted_difference_is_found_and_corrected_for_the_number_of_models(self):
+        top, out = benchmark.differences({"a": [run("a", 0, 1)], "b": [run("b", 30, 2)], "c": [run("c", 1, 3)]}, draws=400)
+        self.assertEqual(top, "a")
+        self.assertAlmostEqual(out["b"]["sdtm"]["difference"], .75)
+        self.assertGreater(out["b"]["overall"]["range"][0], 0)
+        self.assertAlmostEqual(out["b"]["p_corrected"], 2 * out["b"]["p"])
+        self.assertLess(out["b"]["p_corrected"], .05)
+        self.assertGreater(out["c"]["p_corrected"], .05)
+
+    def test_an_extra_form_counts_against_the_run_that_named_it(self):
+        extra = run("b")
+        extra["items"]["matching"].append([0, 3, 0])
+        extra["ids"]["matching"].append("S|+X")
+        _, out = benchmark.differences({"a": [run("a")], "b": [extra]}, draws=50)
+        self.assertGreater(out["b"]["matching"]["difference"], 0)
+
+    def test_runs_that_cannot_be_paired_are_refused(self):
+        old, short = run("b"), run("b")
+        del old["ids"]
+        short["items"]["sdtm"].pop(), short["ids"]["sdtm"].pop()
+        for bad in (old, short):
+            with self.assertRaises(ValueError):
+                benchmark.differences({"a": [run("a")], "b": [bad]}, draws=5)
+
+    def test_one_run_gives_no_repeat_agreement(self):
+        one, two = benchmark.failures([run("a")]), benchmark.failures([run("a", 4, 1), run("a", 6, 2)])
+        self.assertIsNone(one["same_result_twice"])
+        self.assertEqual(two["same_result_twice"]["sdtm"], .95)
+        self.assertEqual(one["sdtm"], {"wrong_domain": 1, "wrong_variable": 1, "no_answer": 1, "high_confidence": 1})
+        self.assertEqual(one["sentences_kept"], [2, 3])
+
+    def test_the_command_reads_files_and_names_tests_that_cannot_separate(self):
+        with TemporaryDirectory() as d:
+            files = [Path(d) / n for n in "ab"]
+            for f, r in zip(files, (run("a"), run("b", 10))):
+                f.write_text(json.dumps(r))
+            out = benchmark.compare(files)
+        self.assertNotIn("sdtm", out["rankings"]["cannot_separate"])
+        self.assertIn("questions", out["rankings"]["cannot_separate"])
+        self.assertEqual((out["top"], out["runs"], out["rankings"]["criteria_kept"]), ("a", {"a": 1, "b": 1}, ["create"]))
+        self.assertEqual(out["rankings"]["first_under_random_weights"], {"a": 1, "b": 0})
 
 
 if __name__ == "__main__":

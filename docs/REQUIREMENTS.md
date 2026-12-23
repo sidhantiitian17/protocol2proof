@@ -35,4 +35,6 @@ Section numbers refer to the NEST 3.0 participant guide for PS-03.
 | 12 | Settings in configuration | `draft_rules.json`, `ai/config.json`, `ai/INSTRUCTIONS.md` | Met |
 | 12 | People stay accountable for AI output | Every AI value is labelled and awaits review | Met |
 
+How the models and outputs are tested against these questions: [Evaluation strategy](EVALUATION.md).
+
 **Not done:** clinical expert review, real sponsor data and verified reviewer sign-in on this screen. See [Limitations](LIMITATIONS.md).
