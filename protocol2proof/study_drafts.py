@@ -1020,6 +1020,12 @@ def attach(app, catalog, read_json, read_body, store=None):
     # Only the launcher's --ai option sets this. Without it no study text leaves the device.
     client = getattr(catalog, "ai_client", None)
     core = ai_core.Core(desk, client) if client else None
+
+    def check_judge_scope(study, version):
+        initial = getattr(catalog, "judge_allowed_studies", None)
+        if initial is not None and ((study, version) not in initial or (study, version) in catalog.uploads):
+            raise HTTPException(403, "Direct API is limited to the dataset selected at launch. Use local search for uploads.")
+
     from .value_sheet import attach_sheet
     attach_sheet(app,desk,read_json,read_body)
 
@@ -1051,6 +1057,7 @@ def attach(app, catalog, read_json, read_body, store=None):
             raise HTTPException(400,"Only local search is available; no model or destination is authorized.")
         try:
             if core and body.get("mode") is None:
+                check_judge_scope(study, version)
                 return await run_in_threadpool(core.answer, study, version, body.get("question"))
             return await run_in_threadpool(desk.ask, study, version, body.get("question") if isinstance(body, dict) else None)
         except ai_core.CoreFailed as exc:
@@ -1069,6 +1076,7 @@ def attach(app, catalog, read_json, read_body, store=None):
         await read_json(request)
         if not core:
             raise HTTPException(409, "The AI core is off. Start the app with --ai.")
+        check_judge_scope(study, version)
         try:
             return {"available": True, "host": core.client.host, **await run_in_threadpool(core.start, study, version)}
         except DraftUnavailable as exc:

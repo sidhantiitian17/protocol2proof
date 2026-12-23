@@ -409,6 +409,8 @@ class Core:
     def about(self):
         local = isinstance(self.client, Local)
         host = "this computer. Nothing is sent out" if local else f"{self.client.host}, through the local {self.client.client} login"
+        if self.client.client == "direct API":
+            host = self.client.host + " (direct API; judge account)"
         return {"model": self.client.model, "host": host, "problem": "", "mode": "ai", "network_enabled": not local}
 
     # Values are written one at a time through the validator a person's entries use.

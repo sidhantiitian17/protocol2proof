@@ -8,3 +8,5 @@ __pycache__/
 node_modules/
 private-inputs/
 local-outputs/
+
+!.env.example

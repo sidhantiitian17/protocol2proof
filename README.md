@@ -19,6 +19,30 @@ Protocol2Proof turns a digital clinical trial protocol into draft study specific
 - **AI accuracy:** the recommended model named 97.2% of 162 hidden SDTM targets correctly. Copying the nearest library field gets 37.0%.
 - **Main limit:** no clinical or CDISC expert has reviewed the drafts yet, and no study passes CDISC CORE.
 
+## Judge quick start: two commands after cloning
+
+Use Python 3.12 and run these commands from the repository folder (Windows: `py -3.12` may replace `python`). The first command creates an isolated virtual environment, installs the pinned dependencies and creates **.env** without overwriting an existing file.
+
+```sh
+python judge_setup.py
+python judge_setup.py start
+```
+
+If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <http://127.0.0.1:8001/>. The server stays on your own computer.
+
+**For free offline review**, leave the generated file unchanged. Open **http://127.0.0.1:8000/** to explore two invented demo studies and export draft workbooks. **For paid AI**, pause between the two commands and edit `.env` in your text editor:
+
+| Setting | What to enter |
+| --- | --- |
+| `P2P_PROVIDER` | `openai`, `anthropic`, or `google` |
+| `P2P_MODEL` | An exact structured-output-capable model ID enabled for your API account: [OpenAI models](https://developers.openai.com/api/docs/models), [Anthropic models](https://platform.claude.com/docs/en/about-claude/models/overview), or [Gemini models](https://ai.google.dev/gemini-api/docs/models). |
+| `P2P_API_KEY` | Your own key for that provider. Never enter it in the browser, terminal command, or submission. |
+| `P2P_SEND_EXCERPTS` | `yes` to allow the selected provider to receive questions and study excerpts during AI actions. |
+
+**Try it:** open a demo study, expand **Ask**, and ask which forms are collected at a listed visit. Check the provider name and cited sources. Unsupported answers fall back to source excerpts. **Build with AI** sends multiple calls and may cost more. Starting the app does not contact the provider. If the first AI action fails, check API billing, key permissions, model spelling and structured-output support. Stop with Ctrl+C and restart after editing `.env`.
+
+For an **authorized illustrative kit only**, use `python judge_setup.py start --kit "path/to/sample.zip" --allow-model-egress`. This permits questions, protocol/library excerpts and task inputs from the selected kit to go to the selected provider; its retention policies apply. Never send patient or sponsor-confidential information. For private data use `python judge_setup.py start --kit "path/to/kit.zip" --offline`. Direct API is not enabled for newly uploaded studies. Existing logged-in CLI and local-model modes are described [below](#model-choice-and-setup). Direct API transports were tested using simulated provider responses, not measured in the historical model leaderboard. Suggestions are not clinical approval.
+
 **Contents:** [Judging criteria](#how-it-meets-the-judging-criteria) · [Approach and methodology](#approach-and-methodology) · [Model choice and setup](#model-choice-and-setup) · [Model training and evaluation](#model-training-and-evaluation) · [Results and visualisations](#results-and-visualisations) · [Challenges and next steps](#challenges-and-next-steps) · [Run it](#run-it) · [Documents](#documents)
 
 ## How it meets the judging criteria
