@@ -177,11 +177,16 @@ Each question in the guide has its own test, with an answer key taken from the k
 
 </details>
 
-### A small offline model
+### Two small offline models
 
-![MedGemma against the cloud models on four measures](docs/images/benchmark-local.png)
+![MedGemma 2 and MedGemma 1.5 against the cloud models on four measures](docs/images/benchmark-local.png)
 
-MedGemma 2 4B ran on a laptop with nothing sent out. Over two runs it answered 20 of 24 questions correctly, named 105 and 104 of 162 SDTM targets and 6 and 4 of 66 CDASH variables, and decided 7 and 9 of 20 log forms. The problem statement does not ask for a local model. **If nothing may leave the computer, this is the one to use**, for SDTM suggestions and questions only, with every suggestion checked.
+Both models ran on a laptop with nothing sent out, on four of the 11 tests.
+
+- **MedGemma 2 4B, two runs:** it answered 20 of 24 questions correctly, named 105 and 104 of 162 SDTM targets and 6 and 4 of 66 CDASH variables, and decided 7 and 9 of 20 log forms.
+- **MedGemma 1.5 4B, one run:** it answered 10 of 24 questions correctly, named 18 of 162 SDTM targets and 0 of 66 CDASH variables, and decided 8 of 20 log forms.
+
+The problem statement does not ask for a local model. **If nothing may leave the computer, use MedGemma 2**, for SDTM suggestions and questions only, with every suggestion checked.
 
 ### The study drafts
 

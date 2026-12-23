@@ -12,7 +12,7 @@ A good answer from a model is not yet a good study build, so we check at four le
 
 | Layer | Question it answers | Status |
 | --- | --- | --- |
-| 1. Model answers | Does the model give the right answer to each task? | Done: six cloud models, one offline model |
+| 1. Model answers | Does the model give the right answer to each task? | Done: six cloud models, two small offline models |
 | 2. Safety of answers | Does the app stop a wrong answer before a person relies on it? | Done |
 | 3. Finished outputs | Are the workbooks complete, consistent and close to the samples? | Done, with open CORE findings |
 | 4. Expert judgement | Would a specialist accept the draft? | **Not done** |
@@ -46,7 +46,7 @@ A good answer from a model is not yet a good study build, so we check at four le
 
 ### Scoring
 
-Tasks are averaged into five criteria, and the criteria count equally because the guide gives no weights. Each 95% range comes from drawing the test items again 1,000 times. Four cloud models and the offline model ran twice. The two GPT models have one full run each.
+Tasks are averaged into five criteria, and the criteria count equally because the guide gives no weights. Each 95% range comes from drawing the test items again 1,000 times. Four cloud models and MedGemma 2 ran twice. The two GPT models and MedGemma 1.5 have one full run each.
 
 A task that fails after two tries counts as wrong. It is never dropped.
 
@@ -121,16 +121,16 @@ With 5,000 random sets of weights for the five criteria, Claude Opus 5.6 comes f
 
 The app removes a sentence that fails the evidence checks, so a reader does not see it. Sentence counts cover every run of a model.
 
-### The offline model
+### The offline models
 
-MedGemma 2 4B took four of the 11 tests, twice, so it has no overall score and is not in the comparison above.
+MedGemma 2 4B and MedGemma 1.5 4B took four of the 11 tests, so they have no overall score and are not in the comparison above. MedGemma 2 ran twice at its model card's settings, and MedGemma 1.5 once at temperature 0.
 
-| Test | MedGemma 2 4B, both runs | Cloud models |
-| --- | --- | --- |
-| Questions | 20 and 20 of 24 | 100.0% to 100.0% |
-| SDTM variable | 105 and 104 of 162 | 93.8% to 98.5% |
-| CDASH variable | 6 and 4 of 66 | 56.1% to 89.4% |
-| Log form or not | 7 and 9 of 20 | 67.5% to 75.0% |
+| Test | MedGemma 2 4B, both runs | MedGemma 1.5 4B, one run | Cloud models |
+| --- | --- | --- | --- |
+| Questions | 20 and 20 of 24 | 10 of 24 | 100.0% to 100.0% |
+| SDTM variable | 105 and 104 of 162 | 18 of 162 | 93.8% to 98.5% |
+| CDASH variable | 6 and 4 of 66 | 0 of 66 | 56.1% to 89.4% |
+| Log form or not | 7 and 9 of 20 | 8 of 20 | 67.5% to 75.0% |
 
 ## Layer 2: safety of answers
 

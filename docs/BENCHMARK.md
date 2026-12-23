@@ -51,30 +51,35 @@ Claude Opus 5.6, Claude Sonnet 5.6 and both Gemini models ran twice. Their two o
 | Find what a change affects | 4 changes | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
 | Answer questions | 24 questions | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
 
-## A small model on this computer
+## Small models on this computer
 
-Neither PS-03 document asks for a small or local model. We tested one to see whether the app can work without sending protocol text to a provider.
+Neither PS-03 document asks for a small or local model. We tested two to see whether the app can work without sending protocol text to a provider.
 
-- **Model:** MedGemma 2 4B (`google/medgemma-2-E4B-it`, released December 2026), in a 4-bit build by Unsloth (UD-Q4_K_XL, 5.1 GB). Google publishes the model under the Health AI Developer Foundations terms.
-- **Setup:** llama.cpp on a laptop graphics card, the sampling settings from its model card (temperature 1.0, top-p 0.95, top-k 64), thinking off, a fixed seed, answers held to the same formats, at most 4,000 tokens for each answer.
-- **Test:** the same 24 questions, 162 hidden SDTM targets, 66 CDASH fields and 20 log forms. It did not do the other tasks, so it has no overall score.
+- **MedGemma 2 4B** (`google/medgemma-2-E4B-it`, released December 2026): a 4-bit build by Unsloth (UD-Q4_K_XL, 5.1 GB). Two runs with different seeds, using the sampling settings from its model card (temperature 1.0, top-p 0.95, top-k 64), thinking off.
+- **MedGemma 1.5 4B** (`google/medgemma-1.5-4b-it`): a 4-bit build (Q4_K_M). One run at temperature 0. Google publishes both models under the Health AI Developer Foundations terms.
+- **Setup for both:** llama.cpp on a laptop graphics card, answers held to the same formats, at most 4,000 tokens for each answer.
+- **Test:** the same 24 questions, 162 hidden SDTM targets, 66 CDASH fields and 20 log forms. They did not do the other tasks, so they have no overall score.
 
-| Measure | Test size | MedGemma 2 4B, offline | Best cloud model | Lowest cloud model |
-| --- | --- | --- | --- | --- |
-| Answer questions | 24 questions | 83.3% | 100.0% | 100.0% |
-| Name the SDTM variable | 162 targets | 64.5% | 98.5% | 93.8% |
-| Name the CDASH variable | 66 fields | 7.6% | 89.4% | 56.1% |
-| Log form or not | 20 forms | 40.0% | 75.0% | 67.5% |
+| Measure | Test size | MedGemma 2 4B, two runs | MedGemma 1.5 4B, one run | Best cloud model | Lowest cloud model |
+| --- | --- | --- | --- | --- | --- |
+| Answer questions | 24 questions | 83.3% | 41.7% | 100.0% | 100.0% |
+| Name the SDTM variable | 162 targets | 64.5% | 11.1% | 98.5% | 93.8% |
+| Name the CDASH variable | 66 fields | 7.6% | 0.0% | 89.4% | 56.1% |
+| Log form or not | 20 forms | 40.0% | 40.0% | 75.0% | 67.5% |
 
-It ran twice with different seeds. Across the two runs it got 20 of 24 questions, 105 and 104 of 162 SDTM targets, 6 and 4 of 66 CDASH variables and 7 and 9 of 20 log forms right. Every call gave a usable answer. A reply took 10 seconds at the median.
+**MedGemma 2 4B.** Across its two runs it got 20 of 24 questions, 105 and 104 of 162 SDTM targets, 6 and 4 of 66 CDASH variables and 7 and 9 of 20 log forms right. Every call gave a usable answer. A reply took 10 seconds at the median.
 
 - **Useful for:** SDTM suggestions. Copying the most similar library field, with no AI, gets 37.0% of the same targets.
 - **Not useful for:** CDASH variables, which it left blank for 57% of fields, and log-form decisions, where it missed most of the real log forms.
 - **Risk:** it can answer a question the protocol does not answer. It declined 3 of 4 of those.
 
-**We recommend it only when nothing may leave the computer.** Use it for SDTM suggestions and questions, check each one, and leave form matching to the rules, which need no AI. Otherwise use a cloud model.
+**We recommend MedGemma 2 only when nothing may leave the computer.** Use it for SDTM suggestions and questions, check each one, and leave form matching to the rules, which need no AI. Otherwise use a cloud model.
 
-We first tested the older MedGemma 1.5 4B and dropped it: one run got 9 of 24 questions, 18 of 162 SDTM targets, 0 of 66 CDASH variables and 8 of 20 log forms. It ran at temperature 0, so the two are not an exact comparison.
+**MedGemma 1.5 4B: do not use it.** Its one run got 10 of 24 questions, 18 of 162 SDTM targets, 0 of 66 CDASH variables and 8 of 20 log forms right. 7 of its 40 calls gave no usable answer, and those count as wrong. A reply took 17 seconds at the median.
+
+- **SDTM:** it did worse than copying the most similar library field.
+- **Questions:** we published 9 of 24 before. It had named a hospital the protocol never mentions. The app now refuses such names, so the reader sees a refusal, which is right for that question. The gain comes from the app, not the model.
+- **Comparing the two:** they used different settings and numbers of runs, so read the gap as a guide. On SDTM it is far larger than the difference between MedGemma 2's own runs.
 
 ## How answers are graded
 
@@ -84,7 +89,7 @@ Our first grader looked for expected numbers and words. An answer could pass wit
 - **SDTM, CDASH and log forms:** compared with the library's own values.
 - **Everything else:** compared with the kit's files or the rules engine, item by item.
 
-We found two faults in the new grader after seeing scores. It read a list and the line after it as one sentence, and marked a correct GPT-6.2 Sol answer wrong. It also did not accept "days allowed before the visit are 5 days", and marked a correct answer from an earlier local model wrong. We fixed both and scored every run again.
+We found two faults in the new grader after seeing scores. It read a list and the line after it as one sentence, and marked a correct GPT-6.2 Sol answer wrong. It also did not accept "days allowed before the visit are 5 days", and marked a correct MedGemma 1.5 answer wrong. We fixed both and scored every run again.
 
 ## Speed and reliability
 
