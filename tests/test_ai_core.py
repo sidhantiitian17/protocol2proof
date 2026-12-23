@@ -189,14 +189,15 @@ class App(unittest.TestCase):
 
 class Launcher(unittest.TestCase):
     def test_ai_is_an_explicit_choice(self):
-        with patch("subprocess.run") as run, patch("shutil.which", return_value="/bin/codex"), patch.dict("os.environ", {"OPENAI_API_KEY": "x", "CODEX_HOME": "/login"}):
+        # The developer's own .env must not decide this test.
+        with patch("protocol2proof.judge_config.load", return_value=None), patch("subprocess.run") as run, patch("shutil.which", return_value="/bin/codex"), patch.dict("os.environ", {"OPENAI_API_KEY": "x", "CODEX_HOME": "/login"}):
             run.return_value.returncode = 0
             launch.main(["start"])
             self.assertNotIn("/bin/codex", run.call_args[0][0])
             launch.main(["start", "--ai", "codex"])
             self.assertIn("/bin/codex", run.call_args[0][0])
             self.assertNotIn("OPENAI_API_KEY", run.call_args[1]["env"])
-        with patch("shutil.which", return_value=None), self.assertRaises(SystemExit):
+        with patch("protocol2proof.judge_config.load", return_value=None), patch("shutil.which", return_value=None), self.assertRaises(SystemExit):
             launch.main(["start", "--ai", "codex"])
 
 
