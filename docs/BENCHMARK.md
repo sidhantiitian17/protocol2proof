@@ -1,73 +1,109 @@
 # AI model benchmark
 
-Claude Opus 5.6 scored highest at 96.3%, but Claude Sonnet 5.6, Gemini Hydrogen, GPT-6.3 Astra and GPT-6.2 Sol are too close to separate in one run. Gemini Helium is not included yet: its run stopped at a usage limit with 51 of 69 answers saved.
+**Claude Opus 5.6 scored highest at 96.4%, with Gemini Helium at 96.0%.** Their 95% ranges overlap, so this is not a clear win. All six cloud models scored between 93.9% and 96.4%.
 
-Open [benchmark.html](benchmark.html) for the bar charts. The raw scores are in [benchmark-results.json](benchmark-results.json).
+Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [benchmark-results.json](benchmark-results.json).
 
 ## Which model to use
 
-- For the most accurate draft, use Claude Opus 5.6. It had the highest overall score and the best scores for choosing library forms and naming SDTM variables. Its lead is small enough to be chance.
-- For lower cost, use Claude Sonnet 5.6. It scored within one point of Opus, and its list price per token is half as much.
+- For the most accurate draft, use Claude Opus 5.6. It scored highest overall and was best at choosing library forms and naming CDASH variables.
+- Gemini Helium is a close second. It was best at naming SDTM variables, but gave the library's CDASH variable for 79.5% of fields, against 89.4% for Opus.
+- For lower cost, use Claude Sonnet 5.6. Its list price per token is half that of Opus.
 - Keep the rules in charge of matching forms to the library. No model beat them on the two sample studies.
-- Check every log form decision by hand, whichever model you use. The best model got 15 of 20 right.
+- Check every log-form decision by hand. The best models got 15 of 20 right.
 
 ## Scores on the five criteria
 
-| Criterion | Claude Opus 5.6 | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.3 Astra | GPT-6.2 Sol |
-| --- | --- | --- | --- | --- | --- |
-| **Overall** | **96.3%** | **95.6%** | **94.8%** | **93.6%** | **93.5%** |
-| 95% range | 94.9% to 97.5% | 94.0% to 97.0% | 93.5% to 96.2% | 91.8% to 95.2% | 91.8% to 95.1% |
-| Interpret the protocol reliably and completely | 95.7% | 96.5% | 96.0% | 93.3% | 93.2% |
-| Match to the library and find the gaps | 96.8% | 93.0% | 96.3% | 87.2% | 88.0% |
-| Create new content to CDISC standards | 89.0% | 88.5% | 81.8% | 87.4% | 88.0% |
-| Trace lineage and the impact of change | 100.0% | 99.9% | 100.0% | 100.0% | 98.5% |
-| Answer reviewers' questions with evidence | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| Criterion | Claude Opus 5.6 | Gemini Helium | GPT-6.3 Astra | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.2 Sol |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Overall** | **96.4%** | **96.0%** | **94.9%** | **94.8%** | **94.4%** | **93.9%** |
+| 95% range | 95.5% to 97.3% | 95.0% to 96.9% | 93.4% to 96.4% | 93.5% to 95.8% | 93.3% to 95.4% | 92.3% to 95.6% |
+| Each run | 96.4%, 96.4% | 95.9%, 96.1% | 94.9% | 94.6%, 94.9% | 94.6%, 94.2% | 93.9% |
+| Interpret the protocol reliably and completely | 94.4% | 96.1% | 94.2% | 95.7% | 95.5% | 93.6% |
+| Match to the library and find the gaps | 97.1% | 95.5% | 91.9% | 90.3% | 94.4% | 88.9% |
+| Create new content to CDISC standards | 90.4% | 88.3% | 88.5% | 87.7% | 81.9% | 87.2% |
+| Trace lineage and the impact of change | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| Answer reviewers' questions with evidence | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+
+Claude Opus 5.6, Claude Sonnet 5.6 and both Gemini models ran twice. Their two overall scores were at most 0.4 points apart. The GPT models ran once: a Codex usage limit stopped GPT-6.3 Astra's second run after most of its answers, and GPT-6.2 Sol's never started. Partial runs are not scored.
 
 ## Every measure
 
-| Measure | Test size | Claude Opus 5.6 | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.3 Astra | GPT-6.2 Sol | Rules only |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Read the Word visit schedule | 98 activities | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
-| Link endpoints to activities | 59 endpoints | 91.4% | 93.0% | 92.0% | 86.6% | 86.4% | – |
-| Choose library forms | 64 activities | 93.5% | 91.3% | 92.5% | 82.4% | 81.2% | 100.0% |
-| Spot missing forms | 64 activities | 100.0% | 94.7% | 100.0% | 91.9% | 94.7% | 100.0% |
-| Name the SDTM variable | 162 targets, 160 fields | 98.1% | 94.4% | 96.3% | 96.9% | 95.7% | 37.0% |
-| Name the CDASH variable | 66 fields | 87.9% | 89.4% | 56.1% | 87.9% | 86.4% | – |
-| Log form or not | 20 forms | 70.0% | 70.0% | 75.0% | 65.0% | 70.0% | – |
-| Write test cases | 143 checks | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
-| Find amendment changes | 16 changes | 100.0% | 100.0% | 100.0% | 100.0% | 97.0% | – |
-| Find what a change affects | 4 changes | 100.0% | 99.9% | 100.0% | 100.0% | 100.0% | – |
-| Answer questions | 24 questions | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
+| Measure | Test size | Claude Opus 5.6 | Gemini Helium | GPT-6.3 Astra | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.2 Sol | Rules only |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Read the Word visit schedule | 98 activities | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
+| Link endpoints to activities | 59 endpoints | 88.8% | 92.1% | 88.4% | 91.5% | 91.0% | 87.2% | – |
+| Choose library forms | 64 activities | 94.2% | 92.3% | 89.1% | 88.8% | 91.4% | 83.1% | 100.0% |
+| Spot missing forms | 64 activities | 100.0% | 98.7% | 94.7% | 91.8% | 97.4% | 94.7% | 100.0% |
+| Name the SDTM variable | 162 targets, 160 fields | 97.2% | 98.5% | 96.3% | 94.8% | 96.9% | 93.8% | 37.0% |
+| Name the CDASH variable | 66 fields | 89.4% | 79.5% | 87.9% | 88.6% | 56.1% | 84.8% | – |
+| Log form or not | 20 forms | 75.0% | 75.0% | 70.0% | 67.5% | 75.0% | 70.0% | – |
+| Write test cases | 155 checks | 100.0% | 100.0% | 100.0% | 100.0% | 99.7% | 100.0% | – |
+| Find amendment changes | 16 changes | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
+| Find what a change affects | 4 changes | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
+| Answer questions | 24 questions | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | – |
+
+## A small model on this computer
+
+Neither PS-03 document asks for a small or local model. We tested one to see whether the app can work without sending protocol text to a provider.
+
+- **Model:** MedGemma 2 4B (`google/medgemma-2-E4B-it`, released December 2026), in a 4-bit build by Unsloth (UD-Q4_K_XL, 5.1 GB). Google publishes the model under the Health AI Developer Foundations terms.
+- **Setup:** llama.cpp on a laptop graphics card, the sampling settings from its model card (temperature 1.0, top-p 0.95, top-k 64), thinking off, a fixed seed, answers held to the same formats, at most 4,000 tokens for each answer.
+- **Test:** the same 24 questions, 162 hidden SDTM targets, 66 CDASH fields and 20 log forms. It did not do the other tasks, so it has no overall score.
+
+| Measure | Test size | MedGemma 2 4B, offline | Best cloud model | Lowest cloud model |
+| --- | --- | --- | --- | --- |
+| Answer questions | 24 questions | 83.3% | 100.0% | 100.0% |
+| Name the SDTM variable | 162 targets | 64.5% | 98.5% | 93.8% |
+| Name the CDASH variable | 66 fields | 7.6% | 89.4% | 56.1% |
+| Log form or not | 20 forms | 40.0% | 75.0% | 67.5% |
+
+It ran twice with different seeds. Across the two runs it got 20 of 24 questions, 105 and 104 of 162 SDTM targets, 6 and 4 of 66 CDASH variables and 7 and 9 of 20 log forms right. Every call gave a usable answer. A reply took 10 seconds at the median.
+
+- **Useful for:** SDTM suggestions. Copying the most similar library field, with no AI, gets 37.0% of the same targets.
+- **Not useful for:** CDASH variables, which it left blank for 57% of fields, and log-form decisions, where it missed most of the real log forms.
+- **Risk:** it can answer a question the protocol does not answer. It declined 3 of 4 of those.
+
+**We recommend it only when nothing may leave the computer.** Use it for SDTM suggestions and questions, check each one, and leave form matching to the rules, which need no AI. Otherwise use a cloud model.
+
+We first tested the older MedGemma 1.5 4B and dropped it: one run got 9 of 24 questions, 18 of 162 SDTM targets, 0 of 66 CDASH variables and 8 of 20 log forms. It ran at temperature 0, so the two are not an exact comparison.
+
+## How answers are graded
+
+Our first grader looked for expected numbers and words. An answer could pass with the right number in the wrong unit, or while denying the fact. We replaced it before the scores above, and kept the questions, hidden targets and log forms the same.
+
+- **Questions:** the answer must name exactly the right visits, the right day and window in days, the right number of participants or the right form. An answer that also denies or contradicts the fact fails. For the four questions the protocol cannot answer, only declining is right.
+- **SDTM, CDASH and log forms:** compared with the library's own values.
+- **Everything else:** compared with the kit's files or the rules engine, item by item.
+
+We found two faults in the new grader after seeing scores. It read a list and the line after it as one sentence, and marked a correct GPT-6.2 Sol answer wrong. It also did not accept "days allowed before the visit are 5 days", and marked a correct answer from an earlier local model wrong. We fixed both and scored every run again.
 
 ## Speed and reliability
 
-| Model | Median call | Average study build | Calls | Usable first time | Lost | Output tokens |
-| --- | --- | --- | --- | --- | --- | --- |
-| Claude Opus 5.6 | 10 s | 72 s | 69 | 100.0% | 0 | 89,291 |
-| Claude Sonnet 5.6 | 12 s | 64 s | 69 | 100.0% | 0 | 103,527 |
-| Gemini Hydrogen | 17 s | 96 s | 69 | 100.0% | 0 | 223,305 |
-| GPT-6.3 Astra | 13 s | 114 s | 72 | 95.8% | 0 | 44,942 |
-| GPT-6.2 Sol | 21 s | 130 s | 69 | 100.0% | 0 | 58,237 |
+| Model | Runs | Median call | Average study build | Calls | Usable first time | Lost | Output tokens per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Opus 5.6 | 2 | 10 s | 98 s | 144 | 100.0% | 0 | 92,682 |
+| Gemini Helium | 2 | 17 s | 95 s | 144 | 100.0% | 0 | 216,660 |
+| GPT-6.3 Astra | 1 | 15 s | 125 s | 72 | 100.0% | 0 | 46,905 |
+| Claude Sonnet 5.6 | 2 | 9 s | 67 s | 144 | 100.0% | 0 | 107,284 |
+| Gemini Hydrogen | 2 | 17 s | 99 s | 144 | 100.0% | 0 | 233,757 |
+| GPT-6.2 Sol | 1 | 18 s | 154 s | 72 | 100.0% | 0 | 62,949 |
 
-## Small or local models
-
-Neither PS-03 document asks for one, so none was tested.
+Up to three providers ran at the same time on one computer, so compare times only roughly. Times and tokens include each command-line client's own overhead.
 
 ## How far to trust this
 
 - This measures agreement with the kit and with rules-based answer keys. It is not clinical validation.
-- Each model ran once, so small gaps between models may be chance. The ranges come from resampling the test items, not from repeat runs.
+- The 95% ranges come from resampling the test items. They do not cover new studies.
+- Every cloud model answered all 24 questions correctly, so that test cannot tell them apart.
+- Some tests are small: 20 log forms, 24 questions and 4 proposed changes.
 - The instructions were written while testing with GPT-6.3 Astra, which may favour it. The hidden fields scored here were not used while writing them.
-- Some tests are small: 20 log forms, 24 questions and 4 proposed changes. The range shown for proposed changes is too narrow.
 - The rules were developed with both sample Collation Lists in view, so their 100% on forms is not an independent score.
-- The Gemini connection was corrected after its first results showed whole answers going missing. Those runs were discarded and repeated. The scoring did not change.
-- GPT-6.3 Astra’s first run was cut off by a usage limit and was discarded. Some other runs paused at a limit and continued later with their saved answers.
-- Part of the app’s model connection code was edited while the first runs were under way. The scoring, test items and model instructions did not change.
-- GPT-6.3 Astra and GPT-6.2 Sol both left several laboratory activities without a form. We read Astra’s saved reply: the blanks were its own answer, so they count as misses.
+- These are new runs. The raw answers of the first benchmark were lost in a restart, so they could not be graded again, and its scores are replaced.
+- The models ran on the release before this one. Its drafts, not today's, set the tasks.
+- The app's new checks on units, reversed meaning and CDASH variables were tuned on some of these saved answers and were on during scoring. They can remove a wrong statement before it is graded.
 - The benchmark was built and run with Claude Code, and two of the models tested are Claude models. The answer keys come from the kit and the rules, not from a model.
-- Shortening long eligibility text became an AI task after the benchmark, so it is not scored here.
-- The models ran on the app as it stood before the final release merge. That merge added rule-based proposals and changed some draft rows, so a new run may give slightly different scores.
-- Times and tokens include each command-line client’s own overhead, so they compare the setups as you would use them, not the bare models.
+- Shortening long eligibility text is not scored.
 
 ## Run it again
 
@@ -75,4 +111,4 @@ Neither PS-03 document asks for one, so none was tested.
 python -m protocol2proof.benchmark --help
 ```
 
-The plan, weights and test items were fixed in `protocol2proof/ai/benchmark.json` before any model was scored.
+Add `--answers FOLDER` to keep every raw answer, and `--replay` to grade saved answers again without calling a model. The plan, weights and test items are in `protocol2proof/ai/benchmark.json`.
