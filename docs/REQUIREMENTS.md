@@ -25,7 +25,7 @@ Section numbers refer to the NEST 3.0 participant guide for PS-03.
 | 2.2 | CDASH and SDTM metadata, trial design | Study package | Met |
 | 2.3 a | Plain-language DTA view | Vendor tests panel; `Reader_View` sheet | Met |
 | 2.3 b | Lineage in both directions | Select any row in the graph; the map under **Planning & lineage** in the detailed workspace | Met |
-| 5.3 | Collation List per study and per CARD-501 version, in the sample format | `Collation_List` workbook | Met. New forms still need a log-form decision |
+| 5.3 | Collation List per study and per CARD-501 version, in the sample format | `Collation_List` workbook | Met. Unstated windows stay blank, conditional cells say so, and an `Occurrences` sheet keeps the source IDs. New forms still need a log-form decision |
 | 9.1 | Record each acceptance, rejection or change | Decision panel; `Decisions` sheet | Met. Reviewer names are not verified |
 | 9.2 | New forms carry checks, test cases and SDTM metadata | Edit Check and SDTM workbooks | Met |
 | 9.2 | Say whether a new form is a library candidate | `Library Candidate` column | Met as a suggestion: Yes, Consider or No, with the reason |

@@ -20,14 +20,15 @@ A "locally reviewed" file means that someone typed a name and approved the items
 
 ## Accuracy
 
-- The form-by-visit score is **283 of 295 cells, with none extra**, on the two supplied sample lists. Those samples were used while building the tool, so this is development data. It does not show how the tool performs on a new study.
-- The 12 missed cells are log settings of new forms. The protocol does not say whether a new form is a log, so the rules leave them to a person.
+- The form-by-visit score is **283 of 295 cells** from the rules and **291 with AI on**, with none extra, on the two supplied sample lists. Those samples were used while building the tool, so this is development data. It does not show how the tool performs on a new study.
+- The missed cells are log settings of new forms: 12 with rules only, 4 with AI. The protocol does not say whether a new form is a log.
+- Where the protocol states no visit window, the Collation List is blank. The sample lists write 0 for these visits (Day 0 in MAL-203, Cycle 1 Day 1 in PROS-302).
 - No independent score exists yet. It needs a list made by an expert who has not seen the draft. The [exact Collation inputs](exact-collation-input.md) describe how to score one.
 - The match score shows how much of a protocol concept a library form covers. It is not a probability of being right.
 
 ## Standards
 
-- CDISC conformance has not been established. The rule engine can be run on the trial design files, but no accepted conformance result is claimed.
+- CDISC conformance has not been established. The CORE rule engine has findings on the draft trial design of every study, and it saw no subject data or Define-XML. [What it found](CORE.md).
 - Proposed test codes are sponsor-defined placeholders. An expert should look for a CDISC Controlled Terminology code first.
 - A question with no standard variable is proposed as a supplemental qualifier. A person must design it.
 
@@ -39,11 +40,11 @@ A "locally reviewed" file means that someone typed a name and approved the items
 ## Use of AI
 
 - Matching, rule-based proposals and search give the same result each time and need no language model.
-- AI is off by default. With `--ai`, protocol excerpts and questions go to OpenAI, Anthropic or Google through that provider's command-line tool. Use it only with material you may share.
-- The model suggests CDASH and SDTM targets, log settings, fields and test cases for new content, and short forms of eligibility text over 200 characters. A short form with a number or limit the protocol lacks is refused, but one that drops a detail is not: compare it with the full text beside it. The app checks the format and the library, labels each value as AI-suggested and keeps it out of reviewed files until a person confirms it. A valid suggestion can still be wrong.
+- AI is off by default. With `--ai claude`, `codex` or `antigravity`, protocol excerpts and questions go to OpenAI, Anthropic or Google through that provider's command-line tool. Use it only with material you may share.
+- The model suggests CDASH and SDTM targets, log settings, fields and test cases for new content, and short forms of eligibility text over 200 characters. A short form that changes or drops a number, unit, limit, exception or list item is refused. This check works on wording, so still compare each one with the full text beside it. The app checks the format and the library, labels each value as AI-suggested and keeps it out of reviewed files until a person confirms it. A valid suggestion can still be wrong.
 - In [our benchmark](BENCHMARK.md), the best model decided 15 of 20 log forms correctly. Check each one.
-- Written answers are checked for sources, numbers and visits. This catches many errors, not all.
-- A model on this device can write answers instead (`P2P_LOCAL_MODEL_URL` and `P2P_LOCAL_MODEL`). It fills no values.
+- Written answers are checked for sources, numbers, units, time points and reversed meaning. In our test the checks missed 4 of 228 reversed sentences and wrongly refused 3 of 271 correct ones.
+- With `--ai local`, a model on this device does the same tasks and nothing is sent out. In our benchmark it was much weaker than the cloud models.
 - No model approves anything.
 
 ## Security and scale

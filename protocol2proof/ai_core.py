@@ -13,8 +13,9 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock, Semaphore, Thread
 import time
+from urllib.request import ProxyHandler, Request, build_opener
 
-from . import draft_ask, draft_values
+from . import ai_guard, draft_ask, draft_values
 from .draft_new_forms import PENDING
 from .recall_dev import canonical, digest
 
@@ -247,8 +248,36 @@ class Claude(Codex):
         return result["structured_output"]
 
 
-PROVIDERS = {"codex-cli": Codex, "antigravity-cli": Antigravity, "claude-cli": Claude}
-LAUNCH = {"codex": (Codex, None), "antigravity": (Antigravity, "gemini-4-hydrogen"), "claude": (Claude, "claude-sonnet-5-6")}   # and the model used unless one is named
+class Local(Codex):
+    """A model on this computer behind an OpenAI-style server such as llama.cpp's ``llama-server``. Nothing leaves the machine."""
+    host, client, program = "This computer", "local model server", "llama-server"
+    URL = "http://127.0.0.1:8080"
+
+    def _call(self, task, body):
+        url = os.environ.get("P2P_LOCAL_AI", self.URL)
+        if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}", url):
+            raise CoreFailed("The local model server must be on this computer.")
+        schema = self.schemas[task]
+        sent = {"model": self.model, "temperature": 0, "seed": 1, "max_tokens": 4000,
+                "messages": [{"role": "user", "content": Antigravity.prompt(self, task, body).decode()}],
+                "response_format": {"type": "json_schema", "json_schema": {"name": task, "strict": True, "schema": schema}}}
+        request = Request(url + "/v1/chat/completions", json.dumps(sent).encode(), {"Content-Type": "application/json"})
+        try:
+            with build_opener(ProxyHandler({})).open(request, timeout=max(1800, self.config["timeout_seconds"])) as reply:      # a small computer is slow, not broken
+                got = json.loads(reply.read())
+            answer = json.loads(got["choices"][0]["message"]["content"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            raise CoreFailed("The local model gave no usable answer. Check that its server is running.") from exc
+        self._count((got.get("usage") or {}).get("prompt_tokens"), (got.get("usage") or {}).get("completion_tokens"))
+        if not fits(answer, schema):
+            raise CoreFailed("The model's answer did not have the expected shape.")
+        with self._lock:
+            self.usage["calls"] += 1
+        return answer
+
+
+PROVIDERS = {"codex-cli": Codex, "antigravity-cli": Antigravity, "claude-cli": Claude, "local-server": Local}
+LAUNCH = {"codex": (Codex, None), "antigravity": (Antigravity, "gemini-4-hydrogen"), "claude": (Claude, "claude-sonnet-5-6"), "local": (Local, "medgemma-1.5-4b-it")}   # and the model used unless one is named
 USED_A_TOOL = "The model tried to use a tool. Its answer was discarded."
 
 
@@ -333,29 +362,34 @@ def check_target(domain, variable, targets):
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 
-def supported(sentence, passages):
-    """Every source exists and every number in the sentence is written in one of them."""
+def problem_with(sentence, passages):
+    """Why a sentence cannot be shown, or "". Its sources must hold its numbers, with the same units, and not say the opposite."""
     text, cited = sentence.get("text", "").strip(), sentence.get("sources") or []
     if not text or not cited or any(c not in passages for c in cited):
-        return False
-    have = {n for c in cited for n in NUMBER.findall(" ".join((passages[c]["title"], passages[c]["text"], passages[c]["source"])))}
-    return set(NUMBER.findall(text)) <= have
+        return "no source"
+    held = "\n".join("\n".join((passages[c]["title"], passages[c]["text"], passages[c]["source"])) for c in cited)
+    if set(NUMBER.findall(text)) - set(NUMBER.findall(held)):
+        return "a number its sources do not hold"
+    if ai_guard.unit_changed(text, held) or ai_guard.point_changed(text, held):
+        return "a number with another unit than its sources"
+    if ai_guard.negation_flipped(text, held):
+        return "the opposite of its sources"
+    return ""
 
 
-def _limits(text):
-    """The numbers in a text and each comparison with its number. "At least 2" and "2 or more" both read as ≥ 2."""
-    for pattern, plain in ((r"\bone\b", "1"), (r"\bN0\b", "node-negative"), (r"\bG(\d)\b", r"grade \1"), (r"\b(?:greater|more|higher) than\b", ">"), (r"\b(?:less|lower) than\b", "<")):
-        text = re.sub(pattern, plain, text)
-    number = NUMBER.pattern
-    for pattern, sign in ((rf"\bat least ({number})", "≥"), (rf"({number}) or (?:more|higher|above)\b", "≥"), (rf"\bat most ({number})", "≤"), (rf"({number}) or (?:lower|less|below)\b", "≤")):
-        text = re.sub(pattern, rf"{sign} \1", text, flags=re.I)
-    return set(NUMBER.findall(text)), set(re.findall(rf"([<>≤≥=])\s*({number}|[A-Za-z]+)", text))
+def supported(sentence, passages):
+    return not problem_with(sentence, passages)
+
+
+def short_problems(full, short):
+    """Why a short form cannot replace the full text. An empty list means it fits and keeps every condition."""
+    if not 0 < len(short) <= 200 or len(short) >= len(full):
+        return ["it is longer than 200 characters" if len(short) > 200 else "it is not a shorter text"]
+    return [f"it adds {x}" for x in ai_guard.added(full, short)] + [f"it leaves out {x}" for x in ai_guard.lost_conditions(full, short)]
 
 
 def shortened(full, short):
-    """A usable short form: it fits, is shorter, and has no number or comparison the protocol's wording lacks."""
-    (numbers, limits), (old_numbers, old_limits) = _limits(short), _limits(full)
-    return 0 < len(short) <= 200 and len(short) < len(full) and numbers <= old_numbers and limits <= old_limits
+    return not short_problems(full, short)
 
 
 # ---- operating the draft -------------------------------------------------------------------
@@ -367,7 +401,9 @@ class Core:
         self._jobs, self._lock = {}, Lock()
 
     def about(self):
-        return {"model": self.client.model, "host": f"{self.client.host}, through the local {self.client.client} login", "problem": "", "mode": "ai", "network_enabled": True}
+        local = isinstance(self.client, Local)
+        host = "this computer. Nothing is sent out" if local else f"{self.client.host}, through the local {self.client.client} login"
+        return {"model": self.client.model, "host": host, "problem": "", "mode": "ai", "network_enabled": not local}
 
     # Values are written one at a time through the validator a person's entries use.
     def _save(self, study, version, entries, extra=()):
@@ -423,6 +459,7 @@ class Core:
         tables = self.desk._bound()[2]
         targets = library_targets(tables)
         gaps = {g["key"]: g for g in v["gaps"] if g["state"] == "open"}
+        known = {(r.get("CDASH Variable"), r.get("SDTM Target Domain"), r.get("SDTM Target Variable")) for r in tables["fields"][1]}
         lists = defaultdict(list)
         for r in v["tables"]["Codelists"][1]:
             lists[r["CodelistID"]].append(r.get("Decode") or r["CodedValue"])
@@ -464,7 +501,11 @@ class Core:
                     if not where:
                         dropped.append(f"{row['Question Text'][:80]}: {f['domain']}.{f['variable']} is not a usable SDTM target")
                         continue
-                    values = {"SDTM Target Domain": f["domain"], "SDTM Target Variable": f["variable"], "CDASH Variable": f["cdash"]}
+                    cdash = f["cdash"]
+                    if cdash and not ai_guard.cdash_related(cdash, f["domain"], f["variable"], known):
+                        dropped.append(f"{row['Question Text'][:80]}: CDASH {cdash} does not collect {f['domain']}.{f['variable']}")
+                        cdash = ""
+                    values = {"SDTM Target Domain": f["domain"], "SDTM Target Variable": f["variable"], "CDASH Variable": cdash}
                     base = f"Fields|{oid}|{row['FieldOID']}|"
                     for column, value in values.items():
                         if value and (g := gaps.get(base + column)):
@@ -497,11 +538,20 @@ class Core:
         todo = {g["ident"][0]: g for g in v["gaps"] if g["table"] == "SDTM_TI" and g["state"] == "open"}
 
         def work():
-            got = self.client.ask("shorten_text", study, {"limit": 200, "criteria": [{"id": i, "text": full[i]} for i in todo]})
-            answers = [(a["id"], " ".join(a["text"].split())) for a in got["criteria"] if a["id"] in todo]
-            saved, refused = self._save(study, version, [{"key": todo[i]["key"], "basis": todo[i]["basis"], "value": text}
-                                                         for i, text in answers if shortened(full[i], text)])
-            return saved, refused + [f"{i}: the short form did not fit or changed a number" for i, text in answers if not shortened(full[i], text)]
+            good, wrong = {}, {}
+            for attempt in range(2):                          # one more try, told what was wrong
+                ask = [{"id": i, "text": full[i], **({"problems": wrong[i]} if i in wrong else {})} for i in todo if i not in good]
+                if not ask:
+                    break
+                for a in self.client.ask("shorten_text", study, {"limit": 200, "criteria": ask})["criteria"]:
+                    if a["id"] in todo and a["id"] not in good:
+                        text = " ".join(a["text"].split())
+                        if found := short_problems(full[a["id"]], text):
+                            wrong[a["id"]] = found
+                        else:
+                            good[a["id"]] = text
+            saved, refused = self._save(study, version, [{"key": todo[i]["key"], "basis": todo[i]["basis"], "value": text} for i, text in good.items()])
+            return saved, refused + [f"{i}: the short form was refused because {'; '.join(p)}. Shorten it by hand." for i, p in wrong.items() if i not in good]
         return [work] if todo else []
 
     STEPS = (("design", "Designing forms the protocol names without fields"), ("fields", "Mapping new fields to CDASH and SDTM"),

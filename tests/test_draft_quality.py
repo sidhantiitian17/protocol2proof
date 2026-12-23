@@ -101,7 +101,7 @@ class Quality(unittest.TestCase):
             "CHK-1": lambda t: t["EditChecks"].append({"Check ID": "EC-9", "CRF Form OID": "GONE"}), "CHK-4": lambda t: t["TestCases"].append({"Check ID": "EC-9", "Expected Result": "Query"}),
             "END-1": lambda t: t["Endpoints"][0].update(Forms=""), "TA-1": lambda t: t["SDTM_TE"].pop(), "TA-2": lambda t: t["SDTM_TA"][0].update(TAETORD=5),
             "TV-1": lambda t: t["SDTM_TV"][1].update(VISITNUM=1), "TI-1": lambda t: t["SDTM_TI"].append(t["SDTM_TI"][0]),
-            "TD-1": lambda t: t["SDTM_TE"][0].update(ETCD="TOOLONGCODE"), "TD-2": lambda t: t["SDTM_TI"][0].update(IETEST="x" * 201),
+            "TI-2": lambda t: t["SDTM_TI"][0].update(IECAT=None), "TD-1": lambda t: t["SDTM_TE"][0].update(ETCD="TOOLONGCODE"), "TD-2": lambda t: t["SDTM_TI"][0].update(IETEST="x" * 201),
             "DTA-1": lambda t: t["DTA_Visit_Map"][0].update(SponsorVisit="Elsewhere"),
             "DTA-2": lambda t: t["DTA_Visit_Map"].extend([{**t["DTA_Visit_Map"][0], "ProviderVisitCode": "A"}] * 2),
             "DTA-3": lambda t: t["DTA_Concepts"].append(t["DTA_Concepts"][0])}

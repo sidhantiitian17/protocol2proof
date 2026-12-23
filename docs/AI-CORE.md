@@ -1,6 +1,6 @@
 # AI core
 
-The rules engine reads the protocol, matches activities to library forms and builds the outputs. The AI core fills what the rules leave open. It runs a model through a command-line client you have already logged in to: Codex, Claude Code or Antigravity.
+The rules engine reads the protocol, matches activities to library forms and builds the outputs. The AI core fills what the rules leave open. It runs a model through a command-line client you have already logged in to: Codex, Claude Code or Antigravity. It can also use a model server on this computer.
 
 ## Run it
 
@@ -13,10 +13,13 @@ Open http://127.0.0.1:8000/, choose a study and press **Build with AI**. A first
 | `--ai codex` | `gpt-6.3-astra` | `gpt-6.2-sol` |
 | `--ai claude` | `claude-sonnet-5-6` | `claude-opus-5-6` |
 | `--ai antigravity` | `gemini-4-hydrogen` | `gemini-helium` |
+| `--ai local` | `medgemma-1.5-4b-it` | – |
 
 Name another with `--ai-model`. Every model gets the same instructions, effort settings and limits.
 
-**What leaves the computer.** With AI on, protocol excerpts, library examples and your questions go to the provider you chose (OpenAI, Anthropic or Google), under your own account. Use it only with material you may share, such as the illustrative competition kit.
+**Offline.** `--ai local` uses an OpenAI-style server on this computer, such as llama.cpp's `llama-server`. Set its address in `P2P_LOCAL_AI` if it is not `http://127.0.0.1:8080`. Addresses on other computers are refused.
+
+**What leaves the computer.** With `--ai local`, nothing. With the others, protocol excerpts, library examples and your questions go to the provider you chose (OpenAI, Anthropic or Google), under your own account. Use it only with material you may share, such as the illustrative competition kit.
 
 ## What it does
 
@@ -25,6 +28,7 @@ Name another with `--ai-model`. Every model gets the same instructions, effort s
 | Design forms | A new form for which the protocol lists no fields | 3 to 8 proposed fields |
 | Map fields | New fields, nearby library examples, allowed SDTM targets | CDASH variable, SDTM domain and variable, test code, confidence, reason; log form or not |
 | Test cases | Library checks whose wording fixes no outcome | 2 to 4 cases that cover each outcome |
+| Shorten text | Eligibility text over 200 characters | A short form that keeps every condition |
 | Ask | A question and up to 40 matching passages | Short answer with sources |
 
 The instructions the model works under are in `protocol2proof/ai/INSTRUCTIONS.md`. Model, effort, batch sizes and limits are in `protocol2proof/ai/config.json`.
@@ -36,7 +40,9 @@ The instructions the model works under are in `protocol2proof/ai/INSTRUCTIONS.md
 - **Same gate as a person.** Values pass the validator used for typed entries. An SDTM target that is neither in the library nor of a valid shape is refused and counted on the page.
 - **Named author.** Values are stored with the model's name, such as `AI core (gpt-6.3-astra)`, and marked "AI-suggested, not reviewed". A value a person entered is never replaced.
 - **No approval.** The model cannot approve a mapping. The reviewed export stays closed until a person decides.
-- **Answers need sources.** A sentence is removed if a source does not exist, or if it has a number its sources do not contain. This does not catch every wrong statement; read the sources.
+- **Answers need sources.** A sentence is removed if a source does not exist, if it has a number its sources lack, if a unit or time point changed, or if it says the opposite of its source. This does not catch every wrong statement; read the sources.
+- **Short texts keep their conditions.** A short form that loses a number, unit, limit, exception or list item is sent back once with the reason. If it still fails, the item stays open.
+- **CDASH must fit SDTM.** A CDASH variable that cannot collect the chosen SDTM target is dropped.
 
 ## Measure it
 

@@ -39,7 +39,7 @@ def main(argv=None):
     parser.add_argument("--kit", type=Path)
     parser.add_argument("--host", default="127.0.0.1", choices=["127.0.0.1","localhost","::1"])
     parser.add_argument("--port", default=8000,type=int)
-    parser.add_argument("--ai", choices=["codex", "antigravity", "claude"], help="Use this logged-in command line client as the AI core. Sends protocol excerpts to OpenAI, Google or Anthropic.")
+    parser.add_argument("--ai", choices=["codex", "antigravity", "claude", "local"], help="Use this logged-in command line client as the AI core. Sends protocol excerpts to OpenAI, Google or Anthropic. local uses a model server on this computer and sends nothing out.")
     parser.add_argument("--ai-model", help="A model of that client, for example gpt-6.2-sol, gemini-helium or claude-sonnet-5-6.")
     parser.add_argument("--ai-cache", type=Path, help="Folder that keeps model answers, so a repeated build is instant.")
     args = parser.parse_args(argv)
@@ -51,8 +51,9 @@ def main(argv=None):
     extra = []
     if args.ai:
         command = {"antigravity": "agy"}.get(args.ai, args.ai)
-        binary = shutil.which(command)
-        if not binary: parser.error(f"{command} is not installed, or not on the path.")
+        binary = "" if args.ai == "local" else shutil.which(command)
+        if args.ai == "local": env["P2P_LOCAL_AI"] = os.environ.get("P2P_LOCAL_AI", "http://127.0.0.1:8080")
+        elif not binary: parser.error(f"{command} is not installed, or not on the path.")
         env["PATH"] = os.environ.get("PATH", os.defpath)
         # Codex needs only its own folder. The other two clients look for their login under HOME.
         home = "" if args.ai == "codex" else str(Path.home())

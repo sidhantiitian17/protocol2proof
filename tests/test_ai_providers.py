@@ -80,7 +80,7 @@ class Providers(unittest.TestCase):
     def test_shape_check(self):
         self.assertTrue(fits({"answer": [{"text": "a", "sources": ["S1"]}], "missing": ""}, SCHEMAS["ask"]))
         self.assertFalse(fits({"answer": [{"text": "a", "sources": "S1"}], "missing": ""}, SCHEMAS["ask"]))
-        self.assertEqual(set(LAUNCH), {"codex", "antigravity", "claude"})
+        self.assertEqual(set(LAUNCH), {"codex", "antigravity", "claude", "local"})
         self.assertIs(LAUNCH["codex"][0], Codex)
 
 
@@ -92,8 +92,8 @@ class Scoring(unittest.TestCase):
             self.assertEqual(benchmark.visits_in(text, self.LABELS), {self.LABELS[i] for i in want}, text)
 
     def test_grades(self):
-        self.assertTrue(benchmark.grade("numbers", ["4600"], "4,600 are planned"))
-        self.assertFalse(benchmark.grade("numbers", ["183", "5"], "Day 183"))
+        self.assertTrue(benchmark.grade("count", "4600", "4,600 participants are planned"))
+        self.assertFalse(benchmark.grade("count", "4600", "4,600 samples are planned"))
         self.assertTrue(benchmark.grade("none", None, ""))
         self.assertFalse(benchmark.grade("none", None, "It costs 5"))
 

@@ -61,12 +61,12 @@ class Package(unittest.TestCase):
     def test_every_deliverable_has_its_own_workbook_and_library_sheets(self):
         self.assertEqual(set(self.books), {"Collation_List", "eCRF_Specification", "CDASH_Metadata", "Edit_Check_Specification", "Data_Management_Plan",
                                            "Report_List", "Data_Transfer_Agreement", "SDTM_Metadata", "Lineage", "Open_Items"})
-        self.assertEqual(self.books["Collation_List"].sheetnames, ["README", "Visits", "Form_by_Visit", "Conditions"])
+        self.assertEqual(self.books["Collation_List"].sheetnames, ["README", "Visits", "Form_by_Visit", "Conditions", "Occurrences"])
         self.assertLessEqual({"3_Biomedical_Concepts", "5_Visit_Timepoint_Map", "6c_Unit_Conversions"}, set(self.books["Data_Transfer_Agreement"].sheetnames))
 
     def test_no_generated_long_id_reaches_a_deliverable_and_links_still_hold(self):
         for book in self.books.values():
-            for sheet in book:
+            for sheet in (s for s in book if s.title != "ID_Map"):          # the one sheet that lists them, next to the short IDs
                 for row in sheet.iter_rows(values_only=True):
                     self.assertFalse([c for c in row if isinstance(c, str) and delivery.LONG.search(c)], sheet.title)
         forms = [r["FormOID"] for r in self.rows("eCRF_Specification", "Forms")]
@@ -80,7 +80,25 @@ class Package(unittest.TestCase):
         folders = [r["FolderOID"] for r in self.rows("Collation_List", "Visits")]
         self.assertEqual(head, ["FormOID", "FormName", *folders, "Source Activity IDs"])
         self.assertEqual(folders[-1], "LOGS")
-        self.assertLessEqual({c for r in sheet.iter_rows(min_row=2, min_col=3, max_col=len(head) - 1, values_only=True) for c in r}, {"X", None})
+        self.assertLessEqual({c for r in sheet.iter_rows(min_row=2, min_col=3, max_col=len(head) - 1, values_only=True) for c in r}, {"X", "CONDITIONAL", "MIXED", None})
+
+    def test_an_unstated_window_stays_blank_and_a_stated_zero_stays_zero(self):
+        rows = self.rows("Collation_List", "Visits")
+        self.assertIn("Window Source", rows[0])
+        for r in rows:
+            blank = [r[k] is None for k in ("WindowBefore(days)", "WindowAfter(days)")]
+            if r["Window Source"] == "Stated in the protocol":
+                self.assertEqual(blank, [False, False], r)
+            elif r["Window Source"] in ("Not stated in the protocol", "No fixed day"):
+                self.assertEqual(blank, [True, True], r)
+
+    def test_every_occurrence_keeps_its_exact_source_ids(self):
+        wanted = self.client.get("/api/study-draft", params={"study": STUDY, "version": "1.0"}).json()["tables"]["Occurrences"]
+        got = self.rows("Collation_List", "Occurrences")
+        self.assertEqual(len(got), len(wanted["rows"]))
+        for column in ("Timeline ID", "Instance ID", "Encounter ID"):
+            at = wanted["columns"].index(column)
+            self.assertEqual([r[column] or "" for r in got], [r[at] or "" for r in wanted["rows"]], column)
 
     def test_components_say_why_they_are_there(self):
         for book, sheet in (("eCRF_Specification", "Forms"), ("eCRF_Specification", "Fields"), ("Edit_Check_Specification", "EditChecks"),
