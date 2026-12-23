@@ -788,10 +788,11 @@ class DraftDesk:
            [r for r in tables["codelists"][1] if r["CodelistID"] in lists],
            _downstream(tables,ids,form_rows,fields)]))
 
-    def view(self, study, version, *, reviewed=False):
+    def view(self, study, version, *, reviewed=False, rules_only=False):
+        """The whole draft. rules_only leaves out every decision, supplied value and AI value."""
         doc, items, unassigned, notes = self.items(study, version)
         rules, _, tables, recipe, _ = self._bound()
-        history = self.store.history(study)
+        history = [] if rules_only else self.store.history(study)
         # A decision is local to its exact version. Unreviewed amendments are
         # suggested again; no future-version event appears in a historical export.
         all_history=history
@@ -834,7 +835,7 @@ class DraftDesk:
             row.update(_basis=row["dep_hash"],_seq=seq)
             row["dep_hash"]=digest(canonical([row["_basis"],seq,open_catalogue_pin]))
         out, open_items, lineage = build(doc, rows, tables, reviewed=reviewed, log_only=recipe["log_only"], notes=notes)
-        value_events = self.values.history(study, version)
+        value_events = [] if rules_only else self.values.history(study, version)
         scope = (study, version, digest(canonical(doc)))
         supplied = [h for h in value_events if h["key"] != "__VALUE_REVIEW__"]
         reviews = [h for h in value_events if h["key"] == "__VALUE_REVIEW__"]
@@ -903,8 +904,9 @@ class DraftDesk:
         number = lambda text: tuple(map(int, re.findall(r"\d+", text)))
         earlier = max((x for s, x in listed if s == study and number(x) < number(version)), key=number, default=None)
         old = self.view(study, earlier, reviewed=reviewed) if earlier else None
+        plain = [(d["tables"], d["lineage"]) for d in (self.view(study, x, rules_only=True) for x in (earlier, version))] if old else None
         return delivery.package(study, version, v["tables"], v["lineage"], v["open"], self._bound()[2], activities=self.sections(study, version),
-                                before=(old["tables"], old["lineage"]) if old else None, history=v["history"], quality=v["quality"], reviewed=reviewed)
+                                before=(old["tables"], old["lineage"]) if old else None, rules=plain, history=v["history"], quality=v["quality"], reviewed=reviewed)
 
     def sections(self, study, version, doc=None):
         """The protocol section each activity cites."""

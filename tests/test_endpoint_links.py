@@ -47,6 +47,26 @@ class Links(unittest.TestCase):
         self.assertEqual((moved["LBC.LBORRES"]["Endpoints"], moved["LBC.LBORRES"]["Affected if"]), ("EP-01", ""))
         self.assertEqual(moved["MR-DS-004"]["Endpoints"], "")
 
+    def test_ai_wording_is_not_reported_as_a_protocol_change(self):
+        def draft(*fields):
+            out = {**{k: ([], []) for k in delivery.KEYS}, "Endpoints": ([], [])}
+            out["Fields"] = ["FormOID", "FieldOID", "SDTM"], [{"FormOID": "F", "FieldOID": i, "SDTM": s, "Classification": "New", "Source Activity IDs": "ACT-16"} for i, s in fields]
+            return out
+        rules = draft(("A", "PENDING"), ("B", "one")), draft(("A", "PENDING"), ("B", "two"), ("C", "PENDING"))
+        now = draft(("A", "VS.VSORRES"), ("B", "two"), ("C", "VS.VSDTC"), ("AI", "VS.VSPOS"))
+        for earlier in (rules[0], draft(("A", "VS.VSSTRESC"), ("B", "one"))):          # the earlier version without AI, and with other AI wording
+            got = {r["Artifact ID"]: r["Change status"] for r in delivery.trace(now, {}, earlier, rules)}
+            self.assertEqual(got, {"F.A": "Unchanged", "F.B": "Changed", "F.C": "Added", "F.AI": "Not compared"})
+
+    def test_a_new_visit_that_shifts_check_numbers_changes_no_other_check(self):
+        def draft(*texts):
+            rows = [{"Check ID": f"STUDY-EC-{n:03}", "Check": t, "Classification": "New", "Source": "ENC-01"} for n, t in enumerate(texts, 1)]
+            return {**{k: ([], []) for k in delivery.KEYS}, "Endpoints": ([], []), "EditChecks": (["Check ID", "Check"], rows)}
+        old, new = draft("visit 1", "visit 2"), draft("visit 1", "visit 1A", "visit 2")
+        for rules in (None, (old, new)):
+            got = {r["Artifact ID"]: r["Change status"] for r in delivery.trace(new, {}, old, rules)}
+            self.assertEqual(got, {"STUDY-EC-001": "Unchanged", "STUDY-EC-002": "Added", "STUDY-EC-003": "Unchanged"})
+
 
 class ShortText(unittest.TestCase):
     FULL = "Platelets ≥ 100 at Screening (for example " + "a long explanation " * 10 + ")"

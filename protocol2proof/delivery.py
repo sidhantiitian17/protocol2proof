@@ -240,23 +240,33 @@ def collation(out):
     return visits, columns, matrix, rows, undecided, occurrences
 
 
-def trace(out, activities, before=None):
-    """One lineage row for each component: where it came from, which library, and what changed since the last version."""
+def trace(out, activities, before=None, rules=None):
+    """One lineage row for each component: where it came from, which library, and what changed since the last version.
+
+    rules: both versions drafted by the rules alone. Changes are read from these, so AI wording never looks like an amendment."""
     rows = []
     ends = {r["Endpoint ID"]: r for r in out["Endpoints"][1]}
     section = {e: next((n for word, n in OBJECTIVES if word in str(r["Level"]).lower()), "3") for e, r in ends.items()}
     was_end = {r["Endpoint ID"]: r for r in before["Endpoints"][1]} if before else {}
     moved = {e for e, r in ends.items() if before and any(was_end.get(e, {}).get(c) != r.get(c) for c in ("Endpoint", "Timepoint", "Visits", "Activity IDs"))}
     for name, keys in KEYS.items():
-        old = None if before is None else {tuple(r.get(k) for k in keys): r for r in before[name][1]}
+        def ident(r):
+            """The row's own ID. Checks written for the study are numbered in order, so a new one shifts the rest: they are known by content."""
+            if str(r.get(keys[0], "")).startswith("STUDY-") and len(keys) == 1 and name == "EditChecks":
+                return tuple(str(r.get(c)) for c in out[name][0] if c not in (*keys, "Source Activity IDs", *WHY))
+            return tuple(r.get(k) for k in keys)
+        index = lambda tables: {ident(r): r for r in tables[name][1]}
+        old = None if before is None else index(rules[0] if rules else before)
+        plain = index(rules[1]) if rules and before is not None else None
         for r in out[name][1]:
             acts = r.get("_activities") or _ids(r.get("Source Activity IDs") or r.get("Source"))
             named = r.get("_endpoints") or []
             found = [*named, *acts]
             served = named if "_endpoints" in r else [e for e, x in ends.items() if set(_ids(x["Activity IDs"])) & set(acts)]
             key = tuple(r.get(k) for k in keys)
-            was = old.get(key) if old is not None else None
-            same = was is not None and all(was.get(c) == r.get(c) for c in out[name][0] if c not in ("Source Activity IDs", *WHY))
+            was = old.get(ident(r)) if old is not None else None
+            now = r if plain is None else plain.get(ident(r))
+            same = was is not None and now is not None and all(was.get(c) == now.get(c) for c in out[name][0] if c not in ("Source Activity IDs", *(keys if ident(r) != key else ()), *WHY))
             level = r.get("LibraryLevel") or r.get("Library Level")
             rows.append({"Artifact": ARTIFACT[name], "Artifact ID": ".".join(str(k) for k in key if k and k != PENDING),
                 "Protocol source": ", ".join(found) or "Study-wide", "Section": ", ".join(sorted({section.get(a) or activities.get(a) or ("Schedule of Activities" if a.startswith("ENC") else "Eligibility criteria" if a[:3] in ("IN-", "EX-") else "")
@@ -264,7 +274,7 @@ def trace(out, activities, before=None):
                 "Endpoints": ", ".join(served), "Affected if": f"{', '.join(named)} changes" if named else "",
                 "Library origin": "Created for this study" if r["Classification"] == "New" else " ".join(str(x) for x in ("Library:", r.get("FormOID") or r.get("CRF Form OID") or key[0], r.get("Version"), f"({level})" if level else "") if x),
                 "Classification": r["Classification"],
-                "Change status": "First version" if old is None else "Added" if was is None else "Changed" if not same else f"Affected: {', '.join(e for e in named if e in moved)} changed" if moved & set(named) else "Unchanged",
+                "Change status": "First version" if old is None else "Not compared" if now is None else "Added" if was is None else "Changed" if not same else f"Affected: {', '.join(e for e in named if e in moved)} changed" if moved & set(named) else "Unchanged",
                 "Review State": r.get("Review State")})
     return rows
 
@@ -306,10 +316,11 @@ def _with(columns, *more):
     return [*(c for c in columns if c not in drop and c not in more), *more]
 
 
-def package(study, version, tables, lineage, open_items, library, *, activities, before=None, history=(), quality=(), note=None, reviewed=False):
+def package(study, version, tables, lineage, open_items, library, *, activities, before=None, rules=None, history=(), quality=(), note=None, reviewed=False):
     """The whole study package as a zip of workbooks."""
     out, links, names = prepare(tables, lineage, library)
     old = prepare(*before, library)[0] if before else None
+    plain = [prepare(*r, library)[0] for r in rules] if before and rules else None
     visits, columns, matrix, conditions, undecided, occurrences = collation(out)
     state = note or ("Reviewed mappings only." if reviewed else "Draft. Rows marked Suggested have not been approved by a reviewer.")
     head = [f"{study} | Protocol version {version}", state, "PENDING marks a value a person must supply; see the Open Items workbook.",
@@ -347,9 +358,9 @@ def package(study, version, tables, lineage, open_items, library, *, activities,
              sheet("6b_Reconciliation", "DTA_Reconciliation"), sheet("6c_Unit_Conversions", "DTA_Conversions")]),
         "SDTM_Metadata": ("SDTM Metadata", [], [sheet("Datasets", "SDTM_Datasets", *WHY), sheet("Variables", "SDTM_Variables", *WHY),
             sheet("Codelists", "SDTM_Codelists"), *extra("New_Variables", "New_SDTM_Metadata"), *(sheet(n[5:], n) for n in TRIAL)]),
-        "Lineage": ("Lineage", ["Artifacts has one row for each component. Endpoints lists the endpoints its activities measure. Affected if names an endpoint the item depends on. Form_Matches explains each activity-to-form match. ID_Map gives the internal ID behind each short ID of a new component."],
+        "Lineage": ("Lineage", ["Artifacts has one row for each component. Endpoints lists the endpoints its activities measure. Affected if names an endpoint the item depends on. Change status compares both protocol versions as the rules alone draft them, so AI wording is not shown as a change; Not compared marks an item that depends on an AI value or a decision. Form_Matches explains each activity-to-form match. ID_Map gives the internal ID behind each short ID of a new component."],
             [("Artifacts", ["Artifact", "Artifact ID", "Protocol source", "Section", "Endpoints", "Affected if", "Library origin", "Classification", "Change status", "Review State"],
-              trace(out, activities, old)),
+              trace(out, activities, old, plain)),
              ("Form_Matches", ["FormOID", "Activity ID", "Activity", "Classification", "Match Score", "Rationale", "Evidence", "Protocol Source", "Review State",
               "Reviewer", "Reason"], links), ("ID_Map", ["Short ID", "Internal ID"], [{"Short ID": v, "Internal ID": k} for k, v in names.items()])]),
         "Open_Items": ("Open Items", ["Everything that still needs a person."],
