@@ -125,7 +125,7 @@ The Collation List never fills in a missing window: if the protocol gives none, 
 
 ## Model choice and setup
 
-**Use Claude Opus 5.6.** It led four of the five other cloud models on the same test items. The comparison selected the leader after seeing the scores, so it is exploratory. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.3%. Matching to the library needs no AI at all.
+**Historical model comparison (v0.31 replay): Claude Opus 5.6 had the highest recorded composite.** It led four of the five other cloud models on the same test items. The comparison selected the leader after seeing the scores, so it is exploratory. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.3%. Matching to the library needs no AI at all.
 
 | Add to the start command | Default model | Where excerpts go |
 | --- | --- | --- |
@@ -134,9 +134,11 @@ The Collation List never fills in a missing window: if the protocol gives none, 
 | `--ai antigravity` | Gemini Hydrogen | Google |
 | `--ai local` | MedGemma 2 4B | Nowhere: a model server on this computer |
 
-Every model gets the same [instructions](protocol2proof/ai/INSTRUCTIONS.md) and fixed answer formats, and none can use tools. [More on the AI core](docs/AI-CORE.md).
+Every model gets the same [instructions](protocol2proof/ai/INSTRUCTIONS.md) and fixed answer formats, and none can use tools. [More on the AI core](docs/AI-CORE.md). [Subsequent answer-guard repair and synthetic evidence](docs/ANSWER-GUARD-REPAIR.md).
 
-### What the app refuses from a model
+### Historical answer-guard stress test (v0.31)
+
+These recorded results predate the subsequent source-binding repair. The saved raw responses are not in the repository, so the repaired guard has **not** been rescored on them. The table is historical evidence, not a current-release safety rate.
 
 | Refused | Example | Caught in our test |
 | --- | --- | --- |
@@ -168,14 +170,16 @@ Each question in the guide has its own test, with an answer key taken from the k
 - **Same items:** models are compared item by item, with a correction for making several comparisons.
 - **Beyond the model:** we also test the app's safety checks and the finished workbooks. Expert review is designed, with a scoring sheet, but **not done**.
 - **Development data:** the two sample Collation Lists and some library fields were used while building. The 162 hidden targets were not.
-- **Scores are current.** On 23 December 2026 we graded all saved answers again with the v0.31 rules, without calling a model. We changed the answer check and the question grader after seeing these answers, so treat the question scores as development results. [Old and new scores](docs/BENCHMARK.md#what-changed-in-v031)
+- **Historical v0.31 replay, not the current repaired guard.** On 23 December 2026 the saved answers were graded with the v0.31 rules, without calling a model. No corresponding replay has been performed after the subsequent source-binding repair. We changed the answer check and the question grader after seeing these answers, so treat the question scores as development results. [Old and new scores](docs/BENCHMARK.md#what-changed-in-v031)
 - **Runs:** six cloud models, four of them twice. The two GPT models have one full run each, because the Codex plan reached its usage limit.
 
 [Evaluation strategy and failure analysis](docs/EVALUATION.md) · [All scores and caveats](docs/BENCHMARK.md)
 
 ## Results and visualisations
 
-### AI models
+### AI models (historical v0.31 replay)
+
+These numbers describe the frozen development benchmark and are not scores for the repaired guard. No new model inference was run.
 
 ![Overall scores by model](docs/images/benchmark-overall.png)
 
@@ -195,7 +199,7 @@ Each question in the guide has its own test, with an answer key taken from the k
 - **Four of the 11 tests are too easy to separate models.** All six cloud models score 99% or more on them, including both change tests.
 - **Naming the SDTM variable:** 98.5% for the best model on 162 hidden targets, against 37.0% for copying the most similar library field.
 - **Weakest for every model:** deciding whether a new form is a log form, at most 15 of 20.
-- **Answer questions:** each question a cloud model misses is a correct answer our evidence check withheld, not a wrong one shown. That costs GPT-6.2 Sol most.
+- **Answer questions:** in the reported v0.31 saved-answer replay, missed questions were correct answers the evidence check withheld. Independent synthetic tests later found unsupported statements could pass; this is not a general guarantee. That costs GPT-6.2 Sol most.
 
 <details>
 <summary>Bar charts for each criterion</summary>
@@ -284,7 +288,7 @@ python -m unittest discover -s tests
 node --test web/tests/*.test.mjs
 ```
 
-1,090 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
+Run the full suites against the checked-out revision and inspect GitHub Actions for its exact commit. Historical v0.31 reported 1,090 Python tests and 90 JavaScript tests; local skips and new regression counts are reported separately.
 
 <details>
 <summary>Where things are in the code</summary>

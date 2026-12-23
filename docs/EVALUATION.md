@@ -136,6 +136,8 @@ MedGemma 2 4B and MedGemma 1.5 4B took four of the 11 tests, so they have no ove
 
 ## Layer 2: safety of answers
 
+> Historical v0.31 development stress tests, not measurements of the subsequent repaired guard. Independent synthetic cases found additional relation/condition failures after this replay. The saved raw responses are not available in the repository for a fresh re-score.
+
 We changed correct model answers on purpose, and swapped CDASH variables between library fields. Then we counted how many wrong versions the app refused.
 
 | Planted error | Refused |

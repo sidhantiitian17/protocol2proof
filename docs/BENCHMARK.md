@@ -1,5 +1,7 @@
 # AI model benchmark
 
+> **Historical v0.31 saved-answer replay.** The source-binding guard was subsequently repaired after independent synthetic tests found unsupported claims could pass. These scores have not been recomputed with the repaired guard; the raw model responses are not included in the repository. No new inference has been run.
+
 **Claude Opus 5.6 scored highest at 96.4%, with Gemini Helium at 96.0%.** These two are too close to separate. Opus is ahead of the other four on the same test items. All six cloud models scored between 89.8% and 96.4%.
 
 Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [benchmark-results.json](benchmark-results.json).
@@ -19,12 +21,12 @@ Open [benchmark.html](benchmark.html) for the bar charts. The scores are in [ben
 
 - **Why:** v0.29 made the app's answer check much stricter. It removed 454 of 456 saved answer sentences, correct answers included, and every cloud model would have scored 16.7% on questions.
 - **What we changed:** a reworded sentence now passes if one cited passage backs every fact in it. The app keeps 391 of the 456. We also fixed the visit-window grader, which marked correct answers wrong.
-- **What the lost points mean:** every question a cloud model now misses is a correct answer that the app withheld, in full or in part. No wrong answer was shown. The score measures the model and the app's check together.
+- **What the lost points mean:** every question a cloud model now misses is a correct answer that the app withheld, in full or in part. No wrong answer was reported on those scored question items. Subsequent independent synthetic tests found unsupported answers could pass, so the observation does not establish general safety. The score measures the model and the v0.31 app check together.
 - **Limit:** we changed both rules after seeing these answers, and tuned the check on Claude's sentences first. That may favour Claude's wording, and GPT-6.2 Sol loses most. Treat the question scores as development results.
 
 ## Which model to use
 
-- For the most accurate draft, use Claude Opus 5.6. It scored highest overall and was best at choosing library forms and naming CDASH variables.
+- Claude Opus 5.6 was the highest-scoring model on this historical replay. It scored highest overall and was best at choosing library forms and naming CDASH variables.
 - Gemini Helium is a close second. It was best at naming SDTM variables, but gave the library's CDASH variable for 79.5% of fields, against 89.4% for Opus.
 - For lower cost, use Claude Sonnet 5.6. Its list price per token is half that of Opus.
 - Keep the rules in charge of matching forms to the library. No model beat them on the two sample studies.

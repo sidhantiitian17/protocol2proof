@@ -1,5 +1,5 @@
 {
- "interpretation": "Saved answers graded again on 2026-12-23 with the v0.31 answer check and question grader; no model was called. Both rules were changed after seeing these answers. same_item_score_twice means equal correctness or F1 counts, not identical predictions. Leader comparisons are post-selected and exploratory; not clinical validation.",
+ "interpretation": "Historical saved answers graded on 2026-12-23 with the v0.31 answer check and question grader; no model was called. Not rescored on subsequent source-binding repair. Both rules were changed after seeing these answers. same_item_score_twice means equal correctness or F1 counts, not identical predictions. Leader comparisons are post-selected and exploratory; not clinical validation.",
  "models": [
   "claude-opus-5-6",
   "gemini-helium",

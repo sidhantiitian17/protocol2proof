@@ -347,6 +347,142 @@ def _marks(body):
     return re.findall(r"(.+?): (X|[A-Z][A-Z /]{2,})(?:, |\. |\.?$)", listed[1]) if listed else []
 
 
+# For these machine-rendered records a field/tuple is the unit of evidence,
+# not the vocabulary of the entire row. False is a terminal refusal: callers
+# must not try the more permissive paraphrase path on the same passage.
+_COLLECTION = ("done", "performed", "collected", "scheduled", "recorded")
+
+
+def _same(a, b):
+    return _claim_key(a) == _claim_key(b)
+
+
+def _field_claim(text, title, label, value):
+    return any(_same(text, x) for x in (
+        f"{label}: {value}", f"{label} {value}", f"{label} is {value}", f"The {label} is {value}",
+        f"The {label} for {title} is {value}", f"The {label} for the {title} is {value}",
+        f"{title} has {label} {value}"))
+
+
+def _schedule_claim(text, title, body):
+    cells = _marks(body)
+    if not cells:
+        return False
+    named = dict(cells)
+    if len(named) != len(cells):  # duplicated names cannot identify a cell
+        return False
+    for name, mark in cells:
+        if title.startswith("Schedule entries at "):
+            form, visit = name, title.removeprefix("Schedule entries at ")
+        elif title.startswith("Visits for "):
+            form, visit = title.removeprefix("Visits for "), name
+        else:
+            return False
+        predicates = _COLLECTION if mark == "X" else (mark.lower(),)
+        if any(_same(text, f"{form} is {pred} at {visit}") for pred in predicates):
+            return True
+    # A complete enumerated list may summarize only plain cells. Partial pages
+    # cannot establish a total. Preserve internal punctuation in visit names.
+    if title.startswith("Visits for ") and all(m == "X" for _, m in cells):
+        form = title.removeprefix("Visits for ")
+        for sep in (", ", " and "):
+            visits = sep.join(name for name, _ in cells)
+            if any(_same(text, f"{form} is {pred} at {len(cells)} visits: {visits}")
+                   for pred in _COLLECTION) and f"{len(cells)} visits: " in body and "(part " not in body:
+                return True
+    return False
+
+
+def _typed_relation(text, passage):
+    kind, title, body = passage.get("kind"), passage["title"].strip(), passage["text"].strip()
+    if kind == "Schedule":
+        return _same(text, body) or _schedule_claim(text, title, body)
+    if kind in ("Protocol: Activity", "Protocol: Activities"):
+        # Only a complete visit list including conditions can license collection.
+        # Do not borrow a route, condition or treatment from another field.
+        if _same(text, body):
+            return True
+        # One short subject paired with one plain status is a complete row.
+        # No global title match, additional fields or inferred status vocabulary.
+        pair = re.fullmatch(r"description: ([\w-]+(?: [\w-]+){0,7}); status: (scheduled|pending)", body, re.I)
+        if pair:
+            return any(_same(text, f"{article}{pair[1]} is {pair[2]}") for article in ("", "The "))
+        visit = re.match(r"^visits: ([^;]+)(?:;|$)", body, re.I)
+        if not visit:
+            return False
+        listed = visit[1].rstrip(".")
+        # Don't paraphrase away qualifiers expressed in a sibling field.
+        if body[visit.end():].strip().lower() not in ("", "data source: edc", "data source: ecrf"):
+            return False
+        return any(_same(text, f"{title} is {pred} at {visits}")
+                   for pred in _COLLECTION for visits in (listed, listed.replace(", ", " and ")))
+    if kind == "Edit check":
+        logic = body.split(" Query: ", 1)[0]
+        if _same(text, logic):
+            return True
+        # Never detach an obligation from its subject, population or modality.
+        # The only non-verbatim rendering is a complete, positive visit-window check.
+        window = re.fullmatch(r"(Visit [^.;!?]+) date must be between Day (-?\d+) and Day (-?\d+)\.?", logic)
+        if not window:
+            return False
+        prefix, lower, upper = window.groups()
+        return any(_same(text, f"Edit check {title} requires {subject} date to be between Day {lower} and Day {upper}")
+                   for subject in ("the visit", prefix))
+    if kind in ("Protocol: Endpoint", "Protocol: Endpoints"):
+        if _same(text, body):
+            return True
+        fields = [part.partition(": ") for part in body.split("; ")]
+        if (any(not sep or name not in ("level", "timepoint", "visits", "objective", "measured by") or not value
+                for name, sep, value in fields) or len({name for name, _, _ in fields}) != len(fields)):
+            return False
+        return any(_field_claim(text, title, name, value) for name, _, value in fields)
+    if kind in ("Protocol: Eligibility", "Protocol: Conditions", "Protocol: Objectives",
+                "Protocol: Study design", "Protocol: Protocol text"):
+        # Preserving the complete producer value avoids dropping eligibility scope.
+        if _same(text, body) or _same(text, body.removeprefix("text: ")):
+            return True
+        if kind == "Protocol: Study design" and body.startswith("value: "):
+            value = body.removeprefix("value: ")
+            return any(_same(text, claim) for claim in (f"{title} is {value}", f"{title}: {value}"))
+        return False
+    if kind == "Data management plan":
+        if _same(text, body):
+            return True
+        # Generated DMP fields have fixed names/order. Preserve the *whole*
+        # review instruction (including any prerequisite) or one named value.
+        if any(body.count(" " + name + ": ") != 1 for name in ("Limit", "Role", "Frequency")):
+            return False
+        matched = re.fullmatch(r"(.+?) Limit: (.+?)\. Role: (.+?)\. Frequency: (.+?)\.?", body, re.S)
+        return bool(matched) and (_same(text, matched[1]) or any(
+            _field_claim(text, title, name, value) for name, value in zip(("Limit", "Role", "Frequency"), matched.groups()[1:])))
+    if kind in ("Endpoint links", "Vendor test"):
+        if _same(text, body):
+            return True
+        # Never let an endpoint's visit, or a vendor's free-text rationale,
+        # supply the value of a timepoint, specimen or test-code field.
+        fields = re.split(r"(?<=[.!?])\s+", body)
+        roles = ("Timepoint:", "Visits:", "Forms:") if kind == "Endpoint links" else ("Vendor test code", "Specimen", "Unit")
+        for role, part in zip(roles, fields[1:]):
+            if not part.startswith(role + " "):
+                return False
+            if _field_claim(text, title, role.rstrip(":"), part[len(role):].strip().removesuffix(".")):
+                return True
+        return False
+    if kind == "Trial summary":
+        if _same(text, body):
+            return True
+        fields = re.split(r"[.;,]\s+", body.rstrip("."))
+        if len(fields) > 1 or ":" in body:
+            pairs = [piece.partition(": ") for piece in fields]
+            if not all(sep and label and value for label, sep, value in pairs):
+                return False
+            if len({label.casefold() for label, _, _ in pairs}) != len(pairs):
+                return False
+            return any(any(_same(text, c) for c in (f"{label}: {value}", f"{label} is {value}"))
+                       for label, _, value in pairs)
+    return None
+
+
 def _parts(passage):
     """(text, is it a list of facts about the title?) for each part of a passage that can back a sentence alone."""
     kind, body = str(passage.get("kind") or ""), passage["text"].strip()
@@ -469,22 +605,60 @@ def _unbacked(text, passage, body, fact_list):
     return ""
 
 
+def _neutral_heading(passage):
+    """Closed producer label grammar; unknown or declarative titles stay in the source panel."""
+    title, kind = passage["title"].strip().casefold(), passage.get("kind")
+    if kind in ("Protocol: Study design", "Trial summary"):
+        return title in {"planned participants", "planned number of participants", "planned number of subjects",
+                         "minimum age", "maximum age", "sex", "phase", "blinding", "design model"}
+    if kind in ("Protocol: Endpoints", "Protocol: Endpoint", "Endpoint links"):
+        return title in {"response", "temperature response", "tumour response", "tumor response",
+                         "treatment response", "objective response", "overall response"}
+    if kind == "Schedule":
+        return bool(re.fullmatch(r"schedule entries at (?:screening|baseline|follow-up|(?:day|week|month|visit) \d+)", title))
+    return False
+
+
 def bound_statement(text, cited):
     """Back a complete assertion with a single passage, never a union of unbound tokens."""
     key = _claim_key(text)
     if not key:
         return False
-    for p in cited:
-        title, body = p["title"].strip(), p["text"].strip()
-        # Only complete sentences qualify, not comma/semicolon fragments or fragments of decimals.
-        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", body)
-        if any(key == _claim_key(s) for s in (body, title, *sentences) if s):
-            return True
-    backs = lambda t, sources: any(not _unbacked(t, p, body, listed) for p in sources for body, listed in _parts(p))
+    # A title can itself be a clinical assertion whose scope is in its body.
+    # Only known noun labels may be echoed alone. Reject before the generic
+    # paraphrase path can mistake the heading's words for body evidence.
+    headings = [p for p in cited if _same(text, p["title"])]
+    if headings:
+        return any(_same(text, p["text"]) or (text.strip() == p["title"].strip()
+                   and _neutral_heading(p)) for p in headings)
+
+    def backs(t, sources):
+        for p in sources:
+            typed = _typed_relation(t, p)
+            if typed is not None:
+                if typed:
+                    return True
+                continue
+            title, body = p["title"].strip(), p["text"].strip()
+            sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", body)
+            if any(_same(t, s) for s in (body, title, *sentences) if s):
+                return True
+            if any(not _unbacked(t, p, part, listed) for part, listed in _parts(p)):
+                return True
+        return False
+
     if backs(text, cited):
         return True
-    # "X is suggested, and it is not reviewed": two facts about one thing, each backed by a passage with that title.
+    # Split a conjunction only across independently cited facts with the same
+    # named source entity. Titles alone (or missing source identifiers) do not
+    # make two clinical records about the same thing.
     halves = [h for h in re.split(r"(?:,|;)\s+(?:and |which |but )?(?=(?:the |this |it |is |blocks |with )|[a-z]+ is )|\s+and\s+(?=blocks )", text) if h.strip()]
-    if len(halves) < 2 or len({p["title"] for p in cited}) != 1:
+    subjects = {(p["title"], p.get("source")) for p in cited}
+    # draft_ask.passages emits the same item key for Decision and its Open
+    # item. Other kinds expose container IDs (Collation, form OID, DTAID),
+    # which may be shared by unrelated rows.
+    kinds = {p.get("kind") for p in cited}
+    if (len(cited) != 2 or kinds != {"Decision", "Open item"} or len(halves) < 2
+            or len(subjects) != 1 or not cited[0].get("source")):
         return False
     return all(backs(h, cited) for h in halves)

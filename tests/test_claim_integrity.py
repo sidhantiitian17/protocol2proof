@@ -95,10 +95,12 @@ class RewordedAnswers(unittest.TestCase):
 
     def test_two_passages_join_only_about_the_same_thing(self):
         text = "The suggested form is Lamp Check, and it is not reviewed."
-        about = lambda *p: supported({"text": text, "sources": [str(n) for n in range(len(p))]}, {str(n): {"source": "", **x} for n, x in enumerate(p)})
+        about = lambda *p: supported({"text": text, "sources": [str(n) for n in range(len(p))]}, {str(n): {"source": "synthetic:LampBrightness", **x} for n, x in enumerate(p)})
         self.assertTrue(about(self.FORM, self.OPEN))
         self.assertFalse(about(self.FORM, {**self.OPEN, "title": "Shade width"}))
         self.assertFalse(about(self.FORM))
+        self.assertFalse(about({**self.FORM, "source": ""}, {**self.OPEN, "source": ""}))
+        self.assertFalse(about(self.FORM, {**self.OPEN, "source": "synthetic:other-record"}))
 
     def test_worked_out_days_need_a_source_that_states_them(self):
         text = "Visit 4 – Week 6 (review) is planned for Day 43 ± 4 days (Day 39 to Day 47)."
