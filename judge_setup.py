@@ -74,7 +74,7 @@ def _create_env(root):
 
 def main(argv=None, *, root=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", nargs="?", choices=("start",))
+    parser.add_argument("action", nargs="?", choices=("start", "check"), help="start opens the app; check tests your API key with one question")
     parser.add_argument("--kit")
     parser.add_argument("--port", type=int)
     options = parser.add_mutually_exclusive_group()
@@ -84,11 +84,14 @@ def main(argv=None, *, root=None):
     root = Path(__file__).resolve().parent if root is None else Path(root)
     if args.port is not None and not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535.")
-    if args.action is None and (args.kit or args.allow_model_egress or args.offline or args.port is not None):
+    if args.action != "start" and (args.kit or args.allow_model_egress or args.offline or args.port is not None):
         parser.error("Launch flags require the start command.")
     try:
         if _kind(root / ".env") not in (None, stat.S_IFREG):
             raise ValueError(".env must be a regular file, not a link or directory.")
+        if args.action == "check":
+            _runtime(root, required=True)
+            return subprocess.run([str(venv_python(root)), "-m", "protocol2proof", "check"], cwd=root, env=_environment(), check=False).returncode
         if args.action == "start":
             _runtime(root, required=True)
             command = [str(venv_python(root)), "-m", "protocol2proof", "start"]

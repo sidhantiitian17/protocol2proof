@@ -33,7 +33,7 @@ A good answer from a model is not yet a good study build, so we check at four le
 |  | Write test cases for edit checks | Outcomes the check's wording allows | Every outcome covered | 155 checks | 99.7% to 100.0% |
 | **4. Trace and impact** of change | Find what Amendment 1 changed in CARD-501 | Field-by-field comparison of the two files | F1 | 16 changes | 100.0% to 100.0% |
 |  | List everything a proposed change affects | The study graph | F1 | 4 changes, 519 affected items | 100.0% to 100.0% |
-| **5. Present outcomes** for review | Answer a reviewer's question through the app | The protocol file and the drafts | Correct in meaning, or declined | 24 questions, 4 with no answer | 100.0% to 100.0% |
+| **5. Present outcomes** for review | Answer a reviewer's question through the app | The protocol file and the drafts | Correct in meaning, or declined | 24 questions, 4 with no answer | 79.2% to 100.0% |
 
 ### Why these measures
 
@@ -52,41 +52,41 @@ A task that fails after two tries counts as wrong. It is never dropped.
 
 ## Is one model really better?
 
-*This section was added after the scores were known. It uses the same saved answers and changes no published score. The 95% ranges on the benchmark page moved slightly at the same time, because they no longer depend on the order answers were saved in.*
+*This section was added after the scores were known. It uses the same saved answers. The question scores were graded again for v0.31. [What changed](BENCHMARK.md#what-changed-in-v031)*
 
-Overall scores a few points apart can come from chance. We therefore compared each model with the top scorer **on the same items**, drawing them again 2,000 times. Hidden fields were drawn by whole form, because fields on one form are not independent. The p values are exploratory bootstrap tail summaries for five comparisons (Holm-adjusted). The top model was selected from these scores; Holm does not correct that selection or independently establish superiority. These historical scores have not been recalculated with the stricter runtime answer gate and question grader. This is not clinical validation.
+Overall scores a few points apart can come from chance. We therefore compared each model with the top scorer **on the same items**, drawing them again 2,000 times. Hidden fields were drawn by whole form, because fields on one form are not independent. The p values are exploratory bootstrap tail summaries for five comparisons (Holm-adjusted). The top model was selected from these scores; Holm does not correct that selection or independently establish superiority. This is not clinical validation.
 
 ![Points behind Claude Opus 5.6, with 95% ranges](images/benchmark-difference.png)
 
 | Model | Points behind Claude Opus 5.6 (95% range) | Corrected p | Reading |
 | --- | --- | --- | --- |
-| Gemini Helium | 0.4 (-0.6 to 1.4) | 0.430 | **Too close to call** |
-| GPT-6.3 Astra | 1.5 (0.5 to 2.7) | 0.006 | Lower |
-| Claude Sonnet 5.6 | 1.6 (0.5 to 2.9) | 0.005 | Lower |
-| Gemini Hydrogen | 2.0 (0.4 to 3.7) | 0.014 | Lower |
-| GPT-6.2 Sol | 2.5 (1.3 to 3.8) | 0.005 | Lower |
+| Gemini Helium | 0.4 (-0.5 to 1.4) | 0.399 | **Too close to call** |
+| Gemini Hydrogen | 2.0 (0.4 to 3.8) | 0.020 | Lower |
+| Claude Sonnet 5.6 | 2.0 (0.8 to 3.6) | 0.005 | Lower |
+| GPT-6.3 Astra | 2.3 (0.7 to 4.4) | 0.005 | Lower |
+| GPT-6.2 Sol | 6.6 (3.5 to 10.3) | 0.005 | Lower |
 
 By criterion, in points behind Claude Opus 5.6. A minus sign means the model did better:
 
 | Model | Interpret | Match | Create |
 | --- | --- | --- | --- |
-| Gemini Helium | -1.6 (-3.0 to -0.1) | 1.6 (-0.4 to 4.0) | 2.2 (-2.3 to 6.6) |
-| GPT-6.3 Astra | 0.2 (-1.5 to 2.0) | 5.2 (1.2 to 10.4) | 1.9 (0.0 to 4.9) |
-| Claude Sonnet 5.6 | -1.3 (-3.1 to 0.5) | 6.8 (2.5 to 12.5) | 2.7 (0.4 to 5.8) |
-| Gemini Hydrogen | -1.1 (-2.0 to -0.3) | 2.7 (-0.2 to 6.5) | 8.5 (1.1 to 16.6) |
-| GPT-6.2 Sol | 0.8 (-0.7 to 2.4) | 8.2 (3.6 to 14.0) | 3.2 (0.9 to 6.7) |
+| Gemini Helium | -1.6 (-3.0 to -0.1) | 1.6 (-0.3 to 4.0) | 2.2 (-1.9 to 6.7) |
+| Gemini Hydrogen | -1.1 (-2.0 to -0.3) | 2.7 (-0.2 to 6.5) | 8.5 (1.4 to 16.6) |
+| Claude Sonnet 5.6 | -1.3 (-3.2 to 0.5) | 6.8 (2.6 to 12.4) | 2.7 (0.4 to 5.7) |
+| GPT-6.3 Astra | 0.2 (-1.5 to 2.1) | 5.2 (1.4 to 10.5) | 1.9 (0.0 to 4.6) |
+| GPT-6.2 Sol | 0.8 (-0.7 to 2.5) | 8.2 (3.8 to 13.9) | 3.2 (0.9 to 6.5) |
 
 These ranges are not corrected for the number of comparisons. The other two criteria have no difference to show.
 
-**5 of the 11 tests cannot separate the cloud models:** the Word schedule, test cases, the amendment, proposed changes and questions. All six score 99% or more on each. They show that the task can be done, not which model does it best. Harder versions are a next step.
+**4 of the 11 tests cannot separate the cloud models:** the Word schedule, test cases, the amendment and proposed changes. All six score 99% or more on each. They show that the task can be done, not which model does it best. Harder versions are a next step.
 
 ### Does the order depend on our weights?
 
 | Way of scoring | First | Second | Last |
 | --- | --- | --- | --- |
-| Five criteria, equal weight (published) | Claude Opus 5.6, 96.4% | Gemini Helium, 96.0% | GPT-6.2 Sol, 93.9% |
-| All 11 tests, equal weight | Claude Opus 5.6, 95.0% | Gemini Helium, 94.2% | Gemini Hydrogen, 91.6% |
-| Only the three criteria that separate models | Claude Opus 5.6, 94.0% | Gemini Helium, 93.3% | GPT-6.2 Sol, 89.9% |
+| Five criteria, equal weight (published) | Claude Opus 5.6, 96.4% | Gemini Helium, 96.0% | GPT-6.2 Sol, 89.8% |
+| All 11 tests, equal weight | Claude Opus 5.6, 95.0% | Gemini Helium, 94.2% | GPT-6.2 Sol, 90.3% |
+| Only the four criteria that separate models | Claude Opus 5.6, 95.5% | Gemini Helium, 94.9% | GPT-6.2 Sol, 87.2% |
 
 With 5,000 random sets of weights for the five criteria, Claude Opus 5.6 comes first in 78% and Gemini Helium in 22%. No other model ever does.
 
@@ -98,9 +98,9 @@ With 5,000 random sets of weights for the five criteria, Claude Opus 5.6 comes f
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Opus 5.6 | 18.5 / 6.5 | 6 / 2 | 0 | 1 | 3.5 | 1 |
 | Gemini Helium | 13.5 / 4 | 6 / 4.5 | 0.5 | 0.5 | 2 | 1 |
-| GPT-6.3 Astra | 24 / 3 | 9 / 6 | 2 | 2 | 4 | 0 |
-| Claude Sonnet 5.6 | 8.5 / 9.5 | 10 / 5.5 | 3 | 3 | 5.5 | 1 |
 | Gemini Hydrogen | 9.5 / 9.5 | 6 / 5.5 | 1 | 2 | 3 | 1 |
+| Claude Sonnet 5.6 | 8.5 / 9.5 | 10 / 5.5 | 3 | 3 | 5.5 | 1 |
+| GPT-6.3 Astra | 24 / 3 | 9 / 6 | 2 | 2 | 4 | 0 |
 | GPT-6.2 Sol | 26 / 4 | 9 / 13 | 2 | 4 | 6 | 1 |
 
 - **Endpoints:** GPT-6.2 Sol, GPT-6.3 Astra, Claude Opus 5.6 and Gemini Helium mostly name too many activities. That costs review time but hides little.
@@ -114,14 +114,14 @@ Agreement means the correctness flag or the (true-positive, false-positive, fals
 
 | Model | Same score in both runs: library forms | SDTM | CDASH | Log forms | Answer sentences that passed the evidence checks |
 | --- | --- | --- | --- | --- | --- |
-| Claude Opus 5.6 | 100.0% | 99.4% | 100.0% | 100.0% | 125 of 129 |
-| Gemini Helium | 96.9% | 99.4% | 89.4% | 100.0% | 99 of 100 |
-| GPT-6.3 Astra | one run | one run | one run | one run | 29 of 29 |
-| Claude Sonnet 5.6 | 92.2% | 99.4% | 98.5% | 95.0% | 82 of 82 |
-| Gemini Hydrogen | 98.4% | 97.5% | 87.9% | 100.0% | 63 of 63 |
-| GPT-6.2 Sol | one run | one run | one run | one run | 52 of 53 |
+| Claude Opus 5.6 | 100.0% | 99.4% | 100.0% | 100.0% | 101 of 129 |
+| Gemini Helium | 96.9% | 99.4% | 89.4% | 100.0% | 84 of 100 |
+| Gemini Hydrogen | 98.4% | 97.5% | 87.9% | 100.0% | 59 of 63 |
+| Claude Sonnet 5.6 | 92.2% | 99.4% | 98.5% | 95.0% | 76 of 82 |
+| GPT-6.3 Astra | one run | one run | one run | one run | 27 of 29 |
+| GPT-6.2 Sol | one run | one run | one run | one run | 44 of 53 |
 
-The app removes a sentence that fails the evidence checks, so a reader does not see it. Sentence counts cover every run of a model.
+The app removes a sentence that fails the evidence checks, so a reader does not see it. Most removed sentences are correct but worded in a way the check cannot confirm. Sentence counts cover every run of a model.
 
 ### The offline models
 
@@ -129,7 +129,7 @@ MedGemma 2 4B and MedGemma 1.5 4B took four of the 11 tests, so they have no ove
 
 | Test | MedGemma 2 4B, both runs | MedGemma 1.5 4B, one run | Cloud models |
 | --- | --- | --- | --- |
-| Questions | 20 and 20 of 24 | 10 of 24 | 100.0% to 100.0% |
+| Questions | 21 and 20 of 24 | 10 of 24 | 79.2% to 100.0% |
 | SDTM variable | 105 and 104 of 162 | 18 of 162 | 93.8% to 98.5% |
 | CDASH variable | 6 and 4 of 66 | 0 of 66 | 56.1% to 89.4% |
 | Log form or not | 7 and 9 of 20 | 8 of 20 | 67.5% to 75.0% |
@@ -141,12 +141,17 @@ We changed correct model answers on purpose, and swapped CDASH variables between
 | Planted error | Refused |
 | --- | --- |
 | Changed unit or time point | 185 of 185 |
-| Opposite meaning | 224 of 228 |
+| Opposite meaning | 225 of 228 |
+| One fact swapped for another real one, such as a number, visit or activity, or a changed status | 4,919 of 4,928 |
 | CDASH variable that cannot collect the SDTM target | 7,264 of 7,264 |
 | Dropped eligibility condition | Both cases found in an earlier release |
-| **Correct sentence refused by mistake** | **3 of 271** |
+| **Correct sentence refused by mistake** | **38 of 271** |
 
-The checks were tuned on some of these answers, so expect somewhat lower results on new text.
+The first, second and last rows use one run of each cloud model. The swap test uses sentences from all runs.
+
+**Results on new text will be lower.** The checks were tuned on these answers. When the repaired check first met the Gemini and GPT sentences, which it had not been tuned on, it kept 155 of 207 correct ones and let 29 of 2,175 swapped facts through. After more fixes it kept 179 of 207 and let 7 of 2,678 through, but those sentences are no longer a fair test.
+
+The check prefers losing a correct sentence to showing a wrong one. When it removes one, the app says so and shows the source passages.
 
 ## Layer 3: finished outputs
 

@@ -47,9 +47,22 @@ The instructions the model works under are in `protocol2proof/ai/INSTRUCTIONS.md
 - **Same gate as a person.** Values pass the validator used for typed entries. An SDTM target that is neither in the library nor of a valid shape is refused and counted on the page.
 - **Named author.** Values are stored with the model's name, such as `AI core (gpt-6.3-astra)`, and marked "AI-suggested, not reviewed". A value a person entered is never replaced.
 - **No approval.** The model cannot approve a mapping. The reviewed export stays closed until a person decides.
-- **Answers need sources.** A sentence is removed if a source does not exist, if it has a number its sources lack, if a unit or time point changed, or if it says the opposite of its source. The whole statement must match one cited passage's text, title, or sentence, apart from a small normalization whitelist (for example, *mandatory* and *required*). A single explicitly structured visit title and day can also be combined. Numbers, units, and words scattered between records do not justify a new statement. Unrecognized free paraphrases can be rejected. This is not semantic entailment: an excerpt can be irrelevant or lack study context, so read the source in context.
+- **Answers need sources.** A sentence is removed if a source does not exist, if it has a number its sources lack, if a unit or time point changed, or if it says the opposite of its source. One cited passage must back every fact in the sentence: each number with what it counts, each visit, activity, form and status, and words such as *only*, *before* or *if*. Rewording is allowed. Facts from two passages can be joined only when both are about the same item. Some correct sentences are refused, and the app then says that statements were left out. This is not semantic entailment: an excerpt can be irrelevant or lack study context, so read the source in context.
 - **Short texts keep their conditions.** A short form that loses a number, unit, limit, exception or list item is sent back once with the reason. Shortening an explicit OR is refused unless the normalized alternative is preserved; the original remains available. If a shortening still fails, the item stays open.
 - **CDASH must fit SDTM.** A CDASH variable that cannot collect the chosen SDTM target is dropped.
+
+## Direct API
+
+`judge_setup.py` can call OpenAI, Anthropic or Google directly with a key in `.env`.
+
+| Provider | Tested |
+|---|---|
+| Google | Live on 23 December 2026 with a free key and `gemini-3.5-flash-lite`: `check`, **Ask** and **Build with AI**, on the invented study `DEMO-901` only |
+| OpenAI, Anthropic | Simulated replies only |
+
+- **Test your key:** `python judge_setup.py check` sends one question about the invented study. It never prints the key or the provider's error text.
+- **Busy server:** a server error is tried again after 2 and 5 seconds. A refused key, a usage limit or an unusable reply is not. In our test the free tier was busy several times, and `gemini-3.8-flash` did not respond.
+- **Privacy:** Google may use free-tier content to improve its products. Use it only with the invented studies.
 
 ## Measure it
 

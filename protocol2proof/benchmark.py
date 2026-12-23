@@ -399,59 +399,48 @@ def claims(pattern, text):
 
 
 def _window_grade(want, said):
-    """Score the bounded answer grammar. Only a clause naming the target supplies its day/window.
+    """The planned day and the days allowed on both sides, each stated about the visit asked for and never contradicted.
 
-    No carry of a day, window, or truth value between different subjects. Unknown constructions
-    abstain rather than awarding points for an answer we cannot parse.
-    """
+    A clause about something else is ignored: it earns nothing and costs nothing. A correction or a denial fails."""
     label, day, tolerance = want
-    marker = "__QUESTION_SUBJECT__"
+    marker = "ASKEDVISIT"
     if not label or marker.lower() in said.lower():
         return False
     text = re.sub(rf"(?<!\w){re.escape(label)}(?!\w)", marker, said, flags=re.I)
-    parts = [p.strip() for p in re.split(r"[;\n]+|\.(?!\d)", text) if p.strip()]
-    predicate = r"(?:is\s+(?:(?:planned|scheduled|timed)\s+)?(?:on\s+|for\s+|at\s+)?|falls\s+on\s+|takes\s+place\s+on\s+)"
-    pm = r"(?:±|\+/-)\s*(\d+)\s*days?"
-    has_day, sides = False, set()
-    for i, part in enumerate(parts):
-        # Pronoun is unambiguous only as first subject. After that, require its explicit label.
-        target = rf"(?:{marker}|It)" if i == 0 else marker
-        primary = re.fullmatch(rf"{target}\s+{predicate}(?:study\s+)?Day\s*(-?\d+)(?![\d.])(.*)", part, re.I)
-        if primary:
-            if primary[1] != day:
-                return False
-            has_day = True
-            tail = primary[2].strip(" ,")
-            if not tail:
+    text = re.sub(r"\(?\bnot clinical approval\)?", "", text)           # about the review, not about the window
+    text = re.sub(r"\b(?:the )?days? allowed (before|after)(?: (?:this|the) visit)? (?:is|are) (\d+ [a-z]+)", r"\2 \1", text, flags=re.I)
+    low, planned, high = int(day) - int(tolerance), int(day), int(day) + int(tolerance)
+    first, sides = None, set()
+    for n, part in enumerate(re.split(r"[;\n]+|\.(?!\d)|,?\s+(?:while|whereas|but)\s+", text)):
+        part = part.strip()
+        if not part:
+            continue
+        if re.search(r"\b(?:actually|instead|rather|correction|however|sorry)\b", part, re.I):
+            return False
+        # The subject comes first. Anything else that is named there is another subject.
+        about = marker in part or re.match(r"(?:it|this|there (?:is|are)|\d+ days? (?:before|after)|(?:the )?days? allowed|(?:the|this) (?:[\w-]+ )*(?:visit|window|check|date|timing|schedule))\b", part, re.I)
+        if marker in part and re.match(r"(?!the\b|edit\b|on\b|for\b|days?\b)[A-Za-z][\w-]*\s+(?:at|on|for|during|after|before)\b", part, re.I):
+            about = False                                   # "Imaging at <visit> has a wider window"
+        if not about:
+            continue
+        if re.search(r"\b(?:not|never|no)\b|n't\b", part, re.I):
+            return False
+        part = re.sub(r"\b(?!day|days|of|window|or|is|and|by|with|a|within|to|plus|for|on)[a-z][a-z-]*,? (?:±|\+/-)\s*\d+ days?", " ", part)      # "(imaging ± 7 days)"
+        days = [int(d) for d in re.findall(r"\bday\s*(-?\d+)", part, re.I)]
+        if any(d not in (low, planned, high) for d in days) or any(int(d) != planned for d in re.findall(r"\bday\s*(-?\d+)\s*(?:±|\+/-)", part, re.I)):
+            return False
+        if days and first is None:
+            first = days[0]
+        lengths = re.findall(r"(±|\+/-)?\s*(?<![\w-])(\d+)[ -](days?|weeks?|months?|hours?)\b((?:\s+(?:is|are|allowed|either|each|on|before|after|earlier|later|and|or|side|sides|both|the|way|planned|day))*)", part, re.I)
+        named = re.match(r"days? allowed (before|after)\b", part, re.I)
+        for sign, n, unit, tail in lengths:
+            which = set(re.findall(r"before|after", tail, re.I)) | ({"before", "after"} if sign or re.search(r"either|each|both|way", tail, re.I) else set()) | ({named[1].lower()} if named else set())
+            if not which:
                 continue
-            sym = re.fullmatch(rf"(?:(?:and\s+)?with\s+(?:a\s+)?(?:window\s+of\s+)?)?{pm}", tail, re.I)
-            words = re.fullmatch(r"(?:and\s+)?(\d+)\s+days?\s+(?:on\s+)?(?:either side|each side)(?:\s+are allowed)?", tail, re.I)
-            split = re.fullmatch(rf"(?:with\s+)?(\d+)\s+days?\s+(?:allowed\s+)?before\s+and\s+(\d+)\s+days?\s+(?:allowed\s+)?after(?:\s*\(Day\s*(-?\d+)\s*{pm}\))?", tail, re.I)
-            if not ((sym and sym[1] == tolerance) or (words and words[1] == tolerance)
-                    or (split and split[1] == split[2] == tolerance and (split[3] is None or (split[3], split[4]) == (day, tolerance)))):
+            if n != tolerance or not unit.lower().startswith("day"):
                 return False
-            sides.update(("before", "after"))
-            continue
-        named_side = re.fullmatch(rf"Days? allowed (before|after) {marker} (?:are|is) (\d+) days?", part, re.I)
-        if named_side:
-            if named_side[2] != tolerance:
-                return False
-            sides.add(named_side[1].lower())
-            continue
-        interval = re.fullmatch(r"The check requires Day\s*(-?\d+) to Day\s*(-?\d+)", part, re.I)
-        if interval:
-            if (int(interval[1]), int(interval[2])) != (int(day)-int(tolerance), int(day)+int(tolerance)):
-                return False
-            continue
-        # Only separately named, syntactically complete measurements can be unrelated context.
-        # They contribute NO evidence. Anaphors, unnamed corrections and ambiguous prose reject.
-        other = re.fullmatch(rf"([A-Za-z][\w-]*)\s+(?:{predicate}(?:study\s+)?Day\s*-?\d+\s*)?{pm}", part, re.I)
-        if other and has_day and other[1].lower() not in {
-                marker.lower(), "the", "it", "this", "that", "actually", "instead", "rather",
-                "day", "visit", "window", "tolerance", "activity", "procedure", "measurement"}:
-            continue
-        return False
-    return has_day and sides == {"before", "after"}
+            sides |= {w.lower() for w in which}
+    return first == planned and sides == {"before", "after"}
 
 
 def grade(kind, want, said):

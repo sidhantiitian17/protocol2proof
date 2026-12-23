@@ -242,6 +242,233 @@ def _claim_key(text):
     return " ".join(text.removesuffix(".").split())
 
 
+# ---- one statement, one source -------------------------------------------------------------
+# A reworded sentence passes only when a single cited passage holds every fact in it, tied together the way the
+# passage ties them. Unknown wording is refused: losing a true sentence costs less than showing a false one.
+
+# Words that report a fact without changing it. States such as "suggested" or "optional" are facts, so they are not here.
+REPORTING = {_stem(w) for w in """protocol activity activities item form forms schedule schedules visit visits done performed collected measured recorded taken takes place planned scheduled timed
+    listed lists marked marks shown shows study also still yet currently following total window allowed allowing permitted side sides corresponding matching date number called named states says given
+    used uses entry entries decision they their here there both either same check checks edit value applies text says states plans describes described holds covers summary reads
+    agrees edit open library because assessed occurs specifies specified defines enrol enroll""".split()}
+MUST = {_stem(w) for w in "must need needs require requires required mandatory".split()}
+# Small words that carry meaning. If the sentence uses one, the source must too.
+RELATIONS = {"before", "after", "during", "until", "within", "since", "without", "only", "always", "all", "every", "any", "each", "except", "unless", "if", "or", "may", "can", "should",
+             "over", "under", "above", "below", "less", "more", "fewer", "lower", "higher", "greater", "least", "most", "up"}
+QUALIFIERS = {"optional", "conditional", "pending", "if", "unless", "except", "only", "may", "removed", "applicable"}
+LISTED = ("Schedule", "Decision", "Edit check", "Trial summary", "Open item", "Endpoint links", "Vendor test", "Count")
+FIELD = re.compile(r"(?:^|(?<=\. )|(?<=\.\. ))(?=(?:Forms|Local rehearsal state|Protocol activity|Fields the protocol needs|Library form|Score|[A-Z][a-z]+(?: [a-z]+){0,4}): )")
+FACT_FIELDS = ("Forms:", "Local rehearsal state:", "Protocol activity:", "Fields the protocol needs:", "Library form:")
+IDENTIFIER = re.compile(r"\b[A-Z][A-Z0-9]*(?:[-.][A-Z0-9]+)*[-.][A-Z0-9]*\d?[A-Z0-9]*\b")
+_PLACE = {"on", "at", "for", "in", "is", "are", "was", "were", "with", "to"}
+
+
+def _tidy(text):
+    text = re.sub(rf"\b({'|'.join(WORDS)})\b", lambda m: WORDS[m[1].lower()], plain(text), flags=re.I)
+    return re.sub(r"\s*[–—−]\s*(?=[A-Za-z])", " – ", text)
+
+
+def _run(text):
+    """Words and numbers in order. A number keeps its decimals, and a minus sign that belongs to it."""
+    text = re.sub(r"(?<=[a-z] )([A-WYZ])\b", r"\1_", text)                  # the A of "Drug A" is a name, not an article
+    text = re.sub(r"\b(?:subject|patient)(s?)\b", r"participant\1", text, flags=re.I)
+    found = re.findall(r"(?<!\w)-?\d+(?:[.,]\d+)*(?![A-Za-z])|[a-z][a-z0-9_]*|\d+[a-z]+", text.lower())
+    return [w.replace(",", "") if _is_number(w) else w if w in STOP or len(w) < 4 else _stem(w) for w in found]
+
+
+def _is_number(w):
+    return w.lstrip("-")[:1].isdigit() and w[-1].isdigit()
+
+
+def _days(text):
+    """Study days as points, never as lengths of time: "Day 183" and "day: 183", but not "5 days"."""
+    return points(text) | {(n, "day") for n in re.findall(r"\bday: (-?\d+)", text, re.I)}
+
+
+COUNTER = {_stem(w) for w in ("day", "week", "month", "year", "visit", "cycle", "section", "amendment", "grade", "stage", "phase", "arm", "part", "version", "every")}
+_LENGTH = re.compile(r"days allowed (?:before|after): (\d+)", re.I)
+
+
+def _roles(run):
+    """{number: what it counts}: ("cycle", 2) for "Cycle 2", (3, "visit") for "3 visits", (360, "per") for "360 participants per arm"."""
+    out = {}
+    for n, w in enumerate(run):
+        if not _is_number(w):
+            continue
+        roles = out.setdefault(w, set())
+        after = [x for x in run[n + 1:n + 4] if x not in STOP - {"per"} and (x not in REPORTING or x in COUNTER)]
+        if n and run[n - 1] in COUNTER:
+            roles.add(("in", run[n - 1]))
+        elif after and not _is_number(after[0]):
+            roles.add(("of", after[0]))
+        roles.update(("scope", x) for x in run[n + 1:n + 5] if x in ("per", "total"))
+        roles.update(("near", x) for x in run[max(0, n - 3):n] + run[n + 1:n + 3] if not _is_number(x))
+    return out
+
+
+def _wrong_role(mine, title, body):
+    said, known = _roles(mine), _roles(_run(IDENTIFIER.sub(" ", f"{title} . {body}")))
+    listed = re.match(r"visits: ([^;]*)", body)
+    if listed:                                               # "done at 3 visits" may count the visits listed
+        names = re.sub(r"\([^()]*\)", "", listed[1]).replace(", then ", " then ").split(", ")
+        known.setdefault(str(len(names)), set()).add(("of", "visit"))
+    for n in re.findall(r"\bday: (-?\d+)", body, re.I):
+        known.setdefault(n, set()).add(("in", "day"))
+    for n in _LENGTH.findall(body):
+        known.setdefault(n, set()).add(("of", "day"))
+    # "Planned participants | value: 540": the title says what the only number counts.
+    alone = {("of", w) for w in _run(title)} | {("near", w) for w in _run(title)} if len({w for w in _run(body) if _is_number(w)}) == 1 else set()
+    for n, roles in said.items():
+        have = known.get(n, set()) | alone
+        firm = {x for x in roles if x[0] != "near"}
+        if firm - have or not firm and not roles & have:
+            return True
+    return False
+
+
+_SPAN = re.compile(r"(?:(?<=between )|(?<=from )|\b)(Day|Week|Month|Cycle|Visit) (-?\d+) to (?:\1 )?(-?\d+)", re.I)
+
+
+def _span_changed(text, held):
+    real = {m[1:] for m in re.findall(r"((Day|Week|Month|Cycle|Visit) (-?\d+) (?:to|and) (?:\2 )?(-?\d+))", held)}
+    between = re.findall(r"between (Day|Week|Month|Cycle|Visit) (-?\d+) and (?:\1 )?(-?\d+)", text, re.I)
+    return any((m[0].capitalize(), m[1], m[2]) not in real for m in _SPAN.findall(text) + between)
+
+
+def _window(body):
+    """"Day 178 to Day 188" for a visit planned on Day 183 with 5 days allowed on each side."""
+    got = [re.search(rf"\b{k}: (-?\d+)", body) for k in ("day", "days allowed before", "days allowed after")]
+    return f"Day {int(got[0][1]) - int(got[1][1])} to Day {int(got[0][1]) + int(got[2][1])}" if all(got) else ""
+
+
+def _marks(body):
+    """Schedule cells: [(name, mark)]. Names may hold commas and colons."""
+    listed = re.search(r"\d+ (?:visits|forms)(?: \(part \d+ of \d+\))?: (.*)", body, re.S)
+    return re.findall(r"(.+?): (X|[A-Z][A-Z /]{2,})(?:, |\. |\.?$)", listed[1]) if listed else []
+
+
+def _parts(passage):
+    """(text, is it a list of facts about the title?) for each part of a passage that can back a sentence alone."""
+    kind, body = str(passage.get("kind") or ""), passage["text"].strip()
+    if kind == "eCRF fields":
+        return [(e, True) for e in re.split(r"(?<=\)); ", body)]
+    fact_list = kind.startswith(LISTED) or kind.startswith("Protocol: ") and not re.match(r"text: ", body)
+    if kind == "Decision":
+        fields = [f.strip() for f in FIELD.split(body) if f.strip()]
+        own = " ".join(f for f in fields if f.startswith(FACT_FIELDS))
+        rest = [s for f in fields if not f.startswith(FACT_FIELDS) for s in re.split(r"(?<=[.!?])\s+(?=[A-Z])", f.partition(": ")[2] or f)]
+        return [(own, True)] * bool(own) + [(s, False) for s in rest]
+    if kind == "Edit check":
+        return [(body.split(" Query: ")[0], True)]                     # the query describes a failed check
+    if fact_list:
+        return [(body, True)]
+    return [(s, False) for s in re.split(r"(?<=[.!?;])\s+(?=[A-Z])", re.sub(r"^text: ", "", body))]
+
+
+def _about(text, body):
+    """With several numbered items in one passage, only the item the sentence names counts."""
+    ids = [i for i in IDENTIFIER.findall(text) if any(c.isdigit() for c in i)]
+    for i in ids:
+        at = body.find(i + ":")
+        if at >= 0:
+            shape = re.escape(re.sub(r"\d+$", "", i))
+            following = re.search(shape + r"\d+:", body[at + len(i) + 1:])
+            head = re.split(shape + r"\d+:", body)[0]
+            return head + (body[at:at + len(i) + 1 + following.start()] if following else body[at:])
+    return body
+
+
+def _tied(mine, theirs):
+    """In prose, the shortest stretch holding the sentence's facts must not run through another fact."""
+    need = [w for w in mine if w not in STOP and w not in REPORTING]
+    places = [[n for n, w in enumerate(theirs) if w == x] for x in dict.fromkeys(need)]
+    if not places or any(not p for p in places):
+        return False
+    best = min(((max(ends) - start, start, max(ends)) for start in sorted({n for p in places for n in p})
+                for ends in [[next((n for n in p if n >= start), 10 ** 6) for p in places]]))
+    stretch = theirs[best[1]:best[2] + 1]
+    if best[2] >= 10 ** 6 or any(_is_number(w) and w not in mine for w in stretch):
+        return False
+    links = [w for w in stretch if w in _PLACE]
+    if len(links) > sum(w in _PLACE for w in mine):
+        return False
+    if len(links) > 1:                                       # "A on form B, C on form D": keep the order
+        n = 0
+        for w in stretch:
+            n += n < len(need) and w == need[n]
+        return n == len(need)
+    return True
+
+
+def _unbacked(text, passage, body, fact_list):
+    """Why this part of a passage does not back the sentence, or ""."""
+    title, text = _tidy(passage["title"]), _tidy(text)
+    body = _tidy(_about(text, body))
+    held = f"{title}\n{body}"
+    if _window(body):                                        # the first and last day, worked out from the passage
+        text = re.sub(rf"\s*\(?{re.escape(_window(body))}\)?(?!\d)", "", text)
+    text = re.sub(r"\bbefore or after\b", "before and after", text)
+    mine, theirs = _run(text), _run(held)
+    have = set(theirs)
+    if set(mine) & MUST and not have & MUST:
+        return "it says something is required"
+    if re.match(r"visits: ", body):                          # _wrong_role counts the listed visits
+        have |= {n for n, w in zip(mine, mine[1:]) if _is_number(n) and w in ("visit", _stem("scheduled"))}
+    if any(w not in have and w not in STOP and w not in REPORTING and w not in MUST for w in mine) or not set(mine) - STOP - REPORTING:
+        return "a word or fact the source does not have"
+    # "The check requires" may reword "must"; "a mandatory check" may not.
+    if re.search(r"\bmandatory\b|(?<!not )\brequired\b", text, re.I) and not re.search(r"\bmandatory\b|\brequired\b", held, re.I):
+        return "it says something is required"
+    if any(i not in held and i not in str(passage.get("source", "")) for i in IDENTIFIER.findall(text) if any(c.isdigit() for c in i)):
+        return "an identifier the source does not have"
+    said, known = limits(text), limits(held)
+    if said - known or any(n in numbers(text) and (s, n) not in said for s, n in known - {("≤", n) for _, n in known if "BICR" in held}):
+        return "a limit was changed or left out"
+    raw, raw_held = set(re.findall(r"[a-z]+", text.lower())), set(re.findall(r"[a-z]+", held.lower()))
+    if not said and raw & RELATIONS - raw_held:
+        return "a word such as only, before or if"
+    if unit_changed(text, held) or negation_flipped(text, held) or _days(text) - _days(held):
+        return "a unit, day or meaning was changed"
+    # "Visit 7 – Week 26" is one name. Its halves cannot come from two visits.
+    names = [re.split(r" (?:is|are|has|was|date|with|form|and(?= (?:Visit|at|the|[A-Z][a-z]+(?:-| [A-Z]))))\b", m)[0].rstrip(" .:") for m in re.findall(r"\bVisit \w+ – [^,;()]+", text)]
+    if any(name not in held for name in names) or any(s not in held for s in re.findall(r"\d+–\d+", text)):
+        return "two visits were mixed"
+    share = lambda s: {n for n in re.findall(r"(\d+) ?%", s)}
+    if any(re.search(rf"(?<!\d){n}(?!\d| ?%)", text) and not re.search(rf"(?<!\d){n}(?!\d| ?%)", held) for n in share(held)):
+        return "a number belongs to something else"
+    if set(re.findall(r"[a-z]{4,} ± \d+", text)) - set(re.findall(r"[a-z]{4,} ± \d+", held)) or set(re.findall(r"-?\d+ ± \d+", text)) - set(re.findall(r"-?\d+ ± \d+", held)):
+        return "a number belongs to something else"
+    if _wrong_role(_run(IDENTIFIER.sub(" ", text)), title, body) or _span_changed(text, held):
+        return "a number belongs to something else"
+    if any(len(re.findall(rf"\bdays? (?:allowed )?{side}\b", text)) > 1 for side in ("before", "after")):
+        return "the days before and after were changed"
+    if "clinical approval" in text.lower() and not re.search(r"\b(?:not|no|never|without)\b[\w ]{0,14}clinical approval", text, re.I):
+        return "it claims an approval"
+    pairs = set(zip(theirs, theirs[1:]))
+    if any(w in ("central", "local", "external", "regional") and (w, x) not in pairs for w, x in zip(mine, mine[1:]) if x not in STOP):
+        return "a word was moved to another subject"
+    for side in ("before", "after"):
+        real = re.search(rf"days allowed {side}: (\d+)", body)
+        if real and any(n != real[1] for n in re.findall(rf"(\d+) days?(?: \w+)? {side}\b", text)):
+            return "the days before and after were changed"
+    cells = _marks(body)
+    if cells:
+        named = [(name, mark) for name, mark in cells if name.lower() in text.lower()]
+        if any(mark != "X" and _stem(mark.lower()) not in mine for _, mark in named or cells):
+            return "a schedule cell is not a plain X"
+        # A form and a visit that are both real still need a cell between them.
+        if re.match(r"Schedule entries at ", title) and not named:
+            return "no schedule cell joins them"
+    if re.search(r"Blocks the reviewed download: No\b", body) and "block" in mine:
+        return "it does not block the download"
+    if not fact_list:
+        if raw_held & QUALIFIERS & set(re.findall(r"[a-z]+", body.lower())) - raw:
+            return "a condition was left out"
+        inside = set(_run(body))
+        return "" if _tied([w for w in mine if w in inside or w in _PLACE], _run(body)) else "the facts are not tied together in the source"
+    return ""
+
+
 def bound_statement(text, cited):
     """Back a complete assertion with a single passage, never a union of unbound tokens."""
     key = _claim_key(text)
@@ -253,20 +480,11 @@ def bound_statement(text, cited):
         sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", body)
         if any(key == _claim_key(s) for s in (body, title, *sentences) if s):
             return True
-        # An exact positive named form/visit cell can be rendered as a sentence. Don't
-        # infer collection from prose, a blank/conditional cell, or a different visit.
-        if p.get("kind") == "Schedule" and p.get("source") == "Collation":
-            visit = re.fullmatch(r"Schedule entries at (.+)", title)
-            cells = re.fullmatch(r"(\d+) forms: (.+)", body)
-            rows = [c.rpartition(": ") for c in cells[2].split(", ")] if cells else []
-            # Skip partial/chunked or ambiguous inventories (including a comma inside a form name).
-            if visit and rows and str(len(rows)) == cells[1] and all(f and sep and m for f, sep, m in rows):
-                for form, _, mark in rows:
-                    if form and mark == "X" and key == _claim_key(f"{form} is collected at {visit[1]}"):
-                        return True
-        # An explicit schedule value in the body can be reported with its own visit title.
-        day = re.fullmatch(r"(Day -?\d+)(?:\s*±\s*\d+ days?)?\.?", body, re.I)
-        if day and re.fullmatch(r"(?:Week|Visit|Month|Day) \d+", title, re.I):
-            if key == _claim_key(f"{title} is {day[1]}"):
-                return True
-    return False
+    backs = lambda t, sources: any(not _unbacked(t, p, body, listed) for p in sources for body, listed in _parts(p))
+    if backs(text, cited):
+        return True
+    # "X is suggested, and it is not reviewed": two facts about one thing, each backed by a passage with that title.
+    halves = [h for h in re.split(r"(?:,|;)\s+(?:and |which |but )?(?=(?:the |this |it |is |blocks |with )|[a-z]+ is )|\s+and\s+(?=blocks )", text) if h.strip()]
+    if len(halves) < 2 or len({p["title"] for p in cited}) != 1:
+        return False
+    return all(backs(h, cited) for h in halves)

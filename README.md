@@ -8,7 +8,7 @@ Protocol2Proof turns a digital clinical trial protocol into draft study specific
 
 ![One screen traces a selected activity to its visits, endpoint, form and outputs](docs/images/trace.png)
 
-*An invented practice study. Select anything to trace it both ways.*
+*An invented practice study. Select anything to trace it both ways. For more detail, choose **••• → Full workspace → Planning & lineage**.*
 
 ## At a glance
 
@@ -30,7 +30,7 @@ python judge_setup.py start
 
 If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <http://127.0.0.1:8001/>. The server stays on your own computer.
 
-**For free offline review**, leave the generated file unchanged. Open **http://127.0.0.1:8000/** to explore two invented demo studies and export draft workbooks. **For paid AI**, pause between the two commands and edit `.env` in your text editor:
+**For free offline review**, leave the generated file unchanged. Open **http://127.0.0.1:8000/** to explore two invented demo studies and export draft workbooks. **For AI**, pause between the two commands and edit `.env` in your text editor:
 
 | Setting | What to enter |
 | --- | --- |
@@ -39,9 +39,9 @@ If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <ht
 | `P2P_API_KEY` | Your own key for that provider. Never enter it in the browser, terminal command, or submission. |
 | `P2P_SEND_EXCERPTS` | `yes` to allow the selected provider to receive questions and study excerpts during AI actions. |
 
-**Try it:** open a demo study, expand **Ask**, and ask which forms are collected at a listed visit. Check the provider name and cited sources. Unsupported answers fall back to source excerpts. **Build with AI** sends multiple calls and may cost more. Starting the app does not contact the provider. If the first AI action fails, check API billing, key permissions, model spelling and structured-output support. Stop with Ctrl+C and restart after editing `.env`.
+**Try it:** open a demo study, expand **Ask**, and ask which forms are collected at a listed visit. Check the provider name and cited sources. Unsupported answers fall back to source excerpts. **Build with AI** sends multiple calls and may cost more. Starting the app does not contact the provider. For a free key, use `google` and `gemini-3.5-flash-lite` with a key from [Google AI Studio](https://aistudio.google.com/apikey). To test your key first, run `python judge_setup.py check`. It sends one question about an invented study and names the cause if the call fails. If the first AI action fails, check API billing, key permissions, model spelling and structured-output support. Stop with Ctrl+C and restart after editing `.env`.
 
-For an **authorized illustrative kit only**, use `python judge_setup.py start --kit "path/to/sample.zip" --allow-model-egress`. This permits questions, protocol/library excerpts and task inputs from the selected kit to go to the selected provider; its retention policies apply. Never send patient or sponsor-confidential information. For private data use `python judge_setup.py start --kit "path/to/kit.zip" --offline`. Direct API is not enabled for newly uploaded studies. Existing logged-in CLI and local-model modes are described [below](#model-choice-and-setup). Direct API transports were tested using simulated provider responses, not measured in the historical model leaderboard. Suggestions are not clinical approval.
+For an **authorized illustrative kit only**, use `python judge_setup.py start --kit "path/to/sample.zip" --allow-model-egress`. This permits questions, protocol/library excerpts and task inputs from the selected kit to go to the selected provider; its retention policies apply. Never send patient or sponsor-confidential information. For private data use `python judge_setup.py start --kit "path/to/kit.zip" --offline`. Direct API is not enabled for newly uploaded studies. Existing logged-in CLI and local-model modes are described [below](#model-choice-and-setup). **Live API test, 23 December 2026:** with a free Gemini key and `gemini-3.5-flash-lite`, the app gave correct cited answers to two questions about the invented study, declined one the protocol does not answer, and finished **Build with AI**. The free tier is sometimes busy, so the app tries again twice. On the same day `gemini-3.8-flash` did not respond. OpenAI and Anthropic direct calls are tested only with simulated replies. The direct API is not part of the model benchmark. Suggestions are not clinical approval.
 
 **Contents:** [Judging criteria](#how-it-meets-the-judging-criteria) · [Approach and methodology](#approach-and-methodology) · [Model choice and setup](#model-choice-and-setup) · [Model training and evaluation](#model-training-and-evaluation) · [Results and visualisations](#results-and-visualisations) · [Challenges and next steps](#challenges-and-next-steps) · [Run it](#run-it) · [Documents](#documents)
 
@@ -125,7 +125,7 @@ The Collation List never fills in a missing window: if the protocol gives none, 
 
 ## Model choice and setup
 
-**Use Claude Opus 5.6.** It led four of the five other cloud models on these historical test items. The comparison selected the leader after seeing the scores, so it is exploratory. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.8%. Matching to the library needs no AI at all.
+**Use Claude Opus 5.6.** It led four of the five other cloud models on the same test items. The comparison selected the leader after seeing the scores, so it is exploratory. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.3%. Matching to the library needs no AI at all.
 
 | Add to the start command | Default model | Where excerpts go |
 | --- | --- | --- |
@@ -141,11 +141,12 @@ Every model gets the same [instructions](protocol2proof/ai/INSTRUCTIONS.md) and 
 | Refused | Example | Caught in our test |
 | --- | --- | --- |
 | A changed unit or time point | "Day 8" where the source says "Week 8" | 185 of 185 |
-| The opposite meaning | "are eligible" where the source says "are not eligible" | 224 of 228 |
-| A short eligibility text that drops a condition | Leaving out "unless due to bone metastases" | Both cases in our last release |
+| The opposite meaning | "are eligible" where the source says "are not eligible" | 225 of 228 |
+| One fact swapped for another real one | The dose, visit or number of a different item | 4,919 of 4,928 |
+| A short eligibility text that drops a condition | Leaving out "unless due to bone metastases" | Both cases in an earlier release |
 | A CDASH variable that cannot collect the SDTM target | `AETERM` for `VS.VSORRES` | All 7,264 shuffled pairs |
 
-We made these errors by altering answers the models had given. The same checks wrongly refused 3 of 271 correct sentences. A refused value stays open for a person. Answers are also refused when they contain a made-up name, such as a hospital its sources never mention.
+We made these errors by altering answers the models had given. The same checks also refused 38 of 271 correct sentences, because we prefer losing a true sentence to showing a false one. They were tuned on these answers, so [expect lower results on new text](docs/EVALUATION.md#layer-2-safety-of-answers). A refused value stays open for a person. Answers are also refused when they contain a made-up name, such as a hospital its sources never mention.
 
 ## Model training and evaluation
 
@@ -167,7 +168,7 @@ Each question in the guide has its own test, with an answer key taken from the k
 - **Same items:** models are compared item by item, with a correction for making several comparisons.
 - **Beyond the model:** we also test the app's safety checks and the finished workbooks. Expert review is designed, with a scoring sheet, but **not done**.
 - **Development data:** the two sample Collation Lists and some library fields were used while building. The 162 hidden targets were not.
-- **Scorer version matters.** The published scores and charts below were produced before the v0.27 answer-binding and contradiction checks. They have **not** been rescored against these stricter checks. They describe this development benchmark, not clinical accuracy.
+- **Scores are current.** On 23 December 2026 we graded all saved answers again with the v0.31 rules, without calling a model. We changed the answer check and the question grader after seeing these answers, so treat the question scores as development results. [Old and new scores](docs/BENCHMARK.md#what-changed-in-v031)
 - **Runs:** six cloud models, four of them twice. The two GPT models have one full run each, because the Codex plan reached its usage limit.
 
 [Evaluation strategy and failure analysis](docs/EVALUATION.md) · [All scores and caveats](docs/BENCHMARK.md)
@@ -178,22 +179,23 @@ Each question in the guide has its own test, with an answer key taken from the k
 
 ![Overall scores by model](docs/images/benchmark-overall.png)
 
-| Criterion | Claude Opus 5.6 | Gemini Helium | GPT-6.3 Astra | Claude Sonnet 5.6 | Gemini Hydrogen | GPT-6.2 Sol |
+| Criterion | Claude Opus 5.6 | Gemini Helium | Gemini Hydrogen | Claude Sonnet 5.6 | GPT-6.3 Astra | GPT-6.2 Sol |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Overall** | **96.4%** | **96.0%** | **94.9%** | **94.8%** | **94.4%** | **93.9%** |
-| Interpret the protocol | 94.4% | 96.1% | 94.2% | 95.7% | 95.5% | 93.6% |
-| Match and find gaps | 97.1% | 95.5% | 91.9% | 90.3% | 94.4% | 88.9% |
-| Create new content | 90.4% | 88.3% | 88.5% | 87.7% | 81.9% | 87.2% |
+| **Overall** | **96.4%** | **96.0%** | **94.4%** | **94.3%** | **94.1%** | **89.8%** |
+| Interpret the protocol | 94.4% | 96.1% | 95.5% | 95.7% | 94.2% | 93.6% |
+| Match and find gaps | 97.1% | 95.5% | 94.4% | 90.3% | 91.9% | 88.9% |
+| Create new content | 90.4% | 88.3% | 81.9% | 87.7% | 88.5% | 87.2% |
 | Trace and impact | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
-| Answer questions | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| Answer questions | 100.0% | 100.0% | 100.0% | 97.9% | 95.8% | 79.2% |
 
 ![Points behind the top model, with 95% ranges](docs/images/benchmark-difference.png)
 
-- **Opus and Helium were not distinguished in this sample.** Opus is ahead of the other four by 1.5 to 2.5 points on the same items.
+- **Opus and Helium were not distinguished in this sample.** Opus is ahead of the other four by 2.0 to 6.6 points on the same items.
 - **The order does not hang on our weights.** Under 5,000 random weightings, Opus comes first in 78% and Helium in 22%. No other model does.
-- **Five of the 11 tests are too easy to separate models.** All six cloud models score 99% or more on them, including every change and question test.
+- **Four of the 11 tests are too easy to separate models.** All six cloud models score 99% or more on them, including both change tests.
 - **Naming the SDTM variable:** 98.5% for the best model on 162 hidden targets, against 37.0% for copying the most similar library field.
 - **Weakest for every model:** deciding whether a new form is a log form, at most 15 of 20.
+- **Answer questions:** each question a cloud model misses is a correct answer our evidence check withheld, not a wrong one shown. That costs GPT-6.2 Sol most.
 
 <details>
 <summary>Bar charts for each criterion</summary>
@@ -208,7 +210,7 @@ Each question in the guide has its own test, with an answer key taken from the k
 
 Both models ran on a laptop with nothing sent out, on four of the 11 tests.
 
-- **MedGemma 2 4B, two runs:** it answered 20 of 24 questions correctly, named 105 and 104 of 162 SDTM targets and 6 and 4 of 66 CDASH variables, and decided 7 and 9 of 20 log forms.
+- **MedGemma 2 4B, two runs:** it answered 21 and 20 of 24 questions correctly, named 105 and 104 of 162 SDTM targets and 6 and 4 of 66 CDASH variables, and decided 7 and 9 of 20 log forms.
 - **MedGemma 1.5 4B, one run:** it answered 10 of 24 questions correctly, named 18 of 162 SDTM targets and 0 of 66 CDASH variables, and decided 8 of 20 log forms.
 
 The problem statement does not ask for a local model. **If nothing may leave the computer, use MedGemma 2**, for SDTM suggestions and questions only, with every suggestion checked.
@@ -226,8 +228,8 @@ Measured on the participant kit: six studies, seven protocol versions, with Clau
 | New fields with an SDTM target | 516 of 516 |
 | New fields with a CDASH variable | 420 of 516. The rest stay `PENDING` |
 | Edit checks with test cases for both outcomes, or the calculated value | 1,717 of 1,717 |
-| Eligibility texts over 200 characters given a short form that passes the checks | 16 of 16 |
-| Automatic checks that ask for a fix | 0 |
+| Eligibility texts over 200 characters given a short form that passes the checks | 4 of 16. The other 12 state alternatives ("or"), which the app no longer shortens. They stay open for a person |
+| Automatic checks that ask for a fix | 5, all for those 12 long texts |
 
 "Given" does not mean "correct": a person still reviews each one.
 
@@ -241,9 +243,9 @@ We ran the CORE rule engine on each study's draft trial design. The reports are 
 | --- | --- | --- |
 | **No independent expert review** | Every output is a labelled draft | Two reviewers score one study with the [prepared sheet](docs/EVALUATION.md#layer-4-expert-judgement-not-done) |
 | Exports lost detail | An unstated window was written as 0, conditional visits as a plain X, source IDs were left out, and AI wording could look like an amendment change. All fixed and tested | Agree with a sponsor how a blank window should look |
-| Five tests are too easy to separate the cloud models | Reported this, and compared models on the other six | Write harder change and question tests, and run every model again |
+| Four tests are too easy to separate the cloud models | Reported this, and compared models on the other seven | Write harder change and question tests, and run every model again |
 | Impact is not measured | Nothing claimed | Time a reviewer with a draft and without one |
-| Fluent but wrong AI text | Added the checks above | Collect real reviewer corrections as test cases |
+| Fluent but wrong AI text | Added the checks above. They also hold back some correct answers | Collect real reviewer corrections as test cases |
 | Log forms | The best models get 15 of 20 right, so each one waits for a person | Ask for a log-form rule in the library |
 | CORE findings | Fixed a blank inclusion or exclusion category and uneven code lengths that CORE revealed | Add Define-XML and the remaining trial summary values |
 | Word and PDF protocols | A Word file is compared with its USDM JSON | Build a study from the document alone |
@@ -253,7 +255,7 @@ We ran the CORE rule engine on each study's draft trial design. The reports are 
 Also keep in mind:
 
 - Nothing here is for clinical or regulatory use.
-- Reviewer names are typed in, not verified. Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
+- Reviewer names are typed in, not verified. A separate [shared service](docs/SHARED-SYNTHETIC.md) adds sign-in and roles, but it is not 21 CFR Part 11 compliant. [What is still needed](docs/DEMO.md). Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
 - Library review items are linked to primary endpoints only.
 - Participant kit files are not in this repository and must not be committed.
 
@@ -282,7 +284,7 @@ python -m unittest discover -s tests
 node --test web/tests/*.test.mjs
 ```
 
-1,029 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
+1,090 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
 
 <details>
 <summary>Where things are in the code</summary>

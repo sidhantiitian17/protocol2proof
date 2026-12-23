@@ -21,3 +21,16 @@ Start the app with the kit and AI on, then run **Build with AI** once for DIAB-4
 - *Why not let the model do everything?* Rules already match the two sample Collation Lists, and they give the same answer every time. The model is used where rules leave a gap.
 - *What stops it inventing things?* Its answers must fit a fixed format, use variables that exist in the library or the standard, and cite supplied text. Anything else is refused.
 - *Is it clinically validated?* No. It produces drafts for reviewers.
+- *Is there a fuller graph?* Yes. Choose **••• → Full workspace → Planning & lineage**, then type a name such as *HbA1c* and select it. The left side shows what it comes from, and the right side shows what depends on it. Select any box to move to it. It follows one item at a time and does not draw the whole study as one network.
+
+![Detailed lineage for one activity of an invented study](images/lineage-map.png)
+
+- *How would you add electronic signatures under 21 CFR Part 11?* We have the first part, in a separate service. **It is not Part 11 compliant**, and it holds invented studies unless an operator configures otherwise.
+
+| | Today |
+| --- | --- |
+| Main app | Reviewer names are typed, not verified |
+| Shared service (`shared_workbench.py`) | HTTPS, one account per person, reviewer and viewer roles, access per study version. The server records who decided |
+| Still needed for Part 11 | Signing in again to sign, the meaning of each signature, a tamper-evident audit trail, single sign-on or MFA, record retention and formal validation |
+
+Set it up with [SHARED-SYNTHETIC.md](SHARED-SYNTHETIC.md) before the demo if you plan to show it.
