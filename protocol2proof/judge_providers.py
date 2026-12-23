@@ -15,6 +15,11 @@ from .ai_core import Codex, CoreFailed, fits
 HOSTS = {"openai": "OpenAI", "anthropic": "Anthropic", "google": "Google"}
 LIMIT = 2_000_000
 TOKENS = 8192
+PROBLEMS = {400: "The provider rejected the request. Check the key, and that this model supports structured output.",
+            401: "The provider refused the API key.", 403: "The provider refused the API key, or it may not use this model.",
+            404: "The provider does not offer this model to your account. Check P2P_MODEL.",
+            429: "The provider's usage limit is reached. Wait a minute and try again, or check your plan."}
+UNUSABLE = "The provider answered, but the reply was incomplete or not in the required format. Try another model."
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
@@ -124,7 +129,10 @@ class JudgeClient(Codex):
                               timeout=self.config["timeout_seconds"]) as client:
                 with client.stream("POST", url, headers=headers, json=payload) as reply:
                     if reply.status_code != 200:
-                        raise ValueError()
+                        # Only our own wording: the provider's text could hold study excerpts or credentials.
+                        raise CoreFailed(PROBLEMS.get(reply.status_code, "The provider is not available right now. Try again later."
+                                                      if reply.status_code >= 500 else problem))
+                    problem = UNUSABLE
                     size, parts, began = 0, [], time.monotonic()
                     for part in reply.iter_bytes():
                         size += len(part)
@@ -138,7 +146,9 @@ class JudgeClient(Codex):
             answer = parse(self._output(result))
             if not fits(answer, self.schemas[task]) or self._contains_key(answer):
                 raise ValueError()
-        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
+        except httpx.HTTPError:
+            raise CoreFailed("The provider could not be reached, or took too long. Check the internet connection.") from None
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
             raise CoreFailed(problem) from None
         with self._lock:
             self.usage["calls"] += 1

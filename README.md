@@ -8,7 +8,7 @@ Protocol2Proof turns a digital clinical trial protocol into draft study specific
 
 ![One screen traces a selected activity to its visits, endpoint, form and outputs](docs/images/trace.png)
 
-*An invented practice study. Select anything to trace it both ways.*
+*An invented practice study. Select anything to trace it both ways. For more detail, choose **••• → Full workspace → Planning & lineage**.*
 
 ## At a glance
 
@@ -39,7 +39,7 @@ If port 8000 is busy, use `python judge_setup.py start --port 8001` and open <ht
 | `P2P_API_KEY` | Your own key for that provider. Never enter it in the browser, terminal command, or submission. |
 | `P2P_SEND_EXCERPTS` | `yes` to allow the selected provider to receive questions and study excerpts during AI actions. |
 
-**Try it:** open a demo study, expand **Ask**, and ask which forms are collected at a listed visit. Check the provider name and cited sources. Unsupported answers fall back to source excerpts. **Build with AI** sends multiple calls and may cost more. Starting the app does not contact the provider. If the first AI action fails, check API billing, key permissions, model spelling and structured-output support. Stop with Ctrl+C and restart after editing `.env`.
+**Try it:** open a demo study, expand **Ask**, and ask which forms are collected at a listed visit. Check the provider name and cited sources. Unsupported answers fall back to source excerpts. **Build with AI** sends multiple calls and may cost more. Starting the app does not contact the provider. To test your key first, run `python judge_setup.py check`. It sends one question about an invented study and names the cause if the call fails. If the first AI action fails, check API billing, key permissions, model spelling and structured-output support. Stop with Ctrl+C and restart after editing `.env`.
 
 For an **authorized illustrative kit only**, use `python judge_setup.py start --kit "path/to/sample.zip" --allow-model-egress`. This permits questions, protocol/library excerpts and task inputs from the selected kit to go to the selected provider; its retention policies apply. Never send patient or sponsor-confidential information. For private data use `python judge_setup.py start --kit "path/to/kit.zip" --offline`. Direct API is not enabled for newly uploaded studies. Existing logged-in CLI and local-model modes are described [below](#model-choice-and-setup). Direct API transports were tested using simulated provider responses, not measured in the historical model leaderboard. Suggestions are not clinical approval.
 
@@ -253,7 +253,7 @@ We ran the CORE rule engine on each study's draft trial design. The reports are 
 Also keep in mind:
 
 - Nothing here is for clinical or regulatory use.
-- Reviewer names are typed in, not verified. Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
+- Reviewer names are typed in, not verified. A separate [shared service](docs/SHARED-SYNTHETIC.md) adds sign-in and roles, but it is not 21 CFR Part 11 compliant. [What is still needed](docs/DEMO.md). Decisions last until the app stops unless `P2P_REVIEW_DB` names a file.
 - Library review items are linked to primary endpoints only.
 - Participant kit files are not in this repository and must not be committed.
 

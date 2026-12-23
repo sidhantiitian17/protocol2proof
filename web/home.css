@@ -71,7 +71,7 @@ main {margin:0 2vw; flex:1; min-height:0; display:grid; grid-template-columns:68
 #links,#columns {width:100%; height:100%}
 #links {position:absolute; inset:0; pointer-events:none; fill:none; stroke:var(--teal); stroke-width:1.7}
 #faint {stroke:#65aaa5; stroke-width:1; opacity:.42}
-#columns {display:grid; grid-template-columns:1fr 1.1fr 1.06fr 1fr; gap:44px; padding-right:10px; grid-template-rows:minmax(0,1fr)}
+#columns {display:grid; grid-template-columns:1fr 1.1fr 1.06fr 1.06fr; gap:44px; padding-right:10px; grid-template-rows:minmax(0,1fr)}
 .column {display:flex; flex-direction:column}
 .column h3 {padding:8px 4px; color:var(--blue); border-bottom:2px solid var(--line); margin-bottom:12px}
 .column.focus h3 {border-color:var(--teal); color:var(--teal)}
@@ -87,7 +87,8 @@ main {margin:0 2vw; flex:1; min-height:0; display:grid; grid-template-columns:68
 .node.endpoint[aria-pressed=true] {border-color:var(--teal)}
 .rows h4 {margin:0 5px 4px; font-size:12px; color:var(--muted)}
 .node + h4 {margin-top:12px}
-.endpoint .name {white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere}
+/* Two lines, then an ellipsis. The full name is in the tooltip and the accessible label. */
+.node .name {white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere}
 .node.family {font-size:14px; min-height:40px; border-bottom:1px solid var(--line); border-radius:0; margin-bottom:4px}
 .node.family strong {font-variant-numeric:tabular-nums}
 .node.emphasis {font-weight:700; box-shadow:inset 2px 0 var(--teal)}

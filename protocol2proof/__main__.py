@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 
 def _serve(kit, host, port, ai="", binary="", home="", codex_home="", model="", ai_cache=""):
@@ -43,9 +44,37 @@ def _serve(kit, host, port, ai="", binary="", home="", codex_home="", model="", 
         uvicorn.run(app, host=host, port=int(port), proxy_headers=False)
 
 
+QUESTION = "Which visits collect the Seated pulse recording?"
+
+
+def check(judge, transport=None):
+    """Send one question about the invented study through the same path as Ask. Returns 0 when the API works."""
+    from .ai_core import Core, CoreFailed
+    from .demo_kit import STUDY, write
+    from .judge_providers import JudgeClient
+    from .service import StudyCatalog
+    from .study_drafts import DraftDesk
+    client = JudgeClient(judge.provider, judge.model, judge.key, transport=transport)
+    print(f"Provider: {client.host}. Model: {client.model}. Study: {STUDY} (invented).\nQuestion: {QUESTION}", flush=True)
+    with TemporaryDirectory(prefix="p2p-check-") as folder:
+        core, began = Core(DraftDesk(StudyCatalog(write(Path(folder) / "invented.zip"))), client), time.monotonic()
+        try:
+            got = core.answer(STUDY, "1.0", QUESTION)
+        except CoreFailed as exc:
+            print(f"API call: failed. {exc}")
+            return 1
+    print(f"API call: works ({time.monotonic() - began:.1f} s).")
+    if got["mode"] == "answer":
+        for s in got["sentences"]:
+            print(f"Answer: {s['text']} [{', '.join(got['passages'][n - 1]['title'] for n in s['sources'])}]")
+    else:
+        print(f"Written answer: none passed the source checks ({got.get('removed', 0)} sentences removed), so the app shows source excerpts instead.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Start a local synthetic study rehearsal, or explicitly choose a kit.")
-    parser.add_argument("command", choices=["start"], nargs="?")
+    parser.add_argument("command", choices=["start", "check"], nargs="?", help="check sends one question about an invented study to the provider in .env.")
     parser.add_argument("--start", action="store_true")
     parser.add_argument("--kit", type=Path)
     parser.add_argument("--host", default="127.0.0.1", choices=["127.0.0.1","localhost","::1"])
@@ -64,6 +93,12 @@ def main(argv=None):
         judge = None if args.offline else load(Path.cwd() / ".env")
     except ValueError as exc:
         parser.error(str(exc))
+    if args.command == "check":
+        if args.kit or args.ai or args.allow_model_egress or args.offline:
+            parser.error("check uses only .env and the invented study.")
+        if not judge:
+            parser.error("Set a provider, model and key in .env first. It is set to offline.")
+        return check(judge)
     if judge and (args.ai or args.ai_cache or args.ai_model):
         parser.error("Choose either direct API settings in .env or --ai, not both.")
     if args.allow_model_egress and not (judge and args.kit):
