@@ -173,7 +173,7 @@ We ran the CORE rule engine on each study's draft trial design. The reports are 
 | Challenge | What we did | Next step |
 | --- | --- | --- |
 | **No independent expert review** | Every output is a labelled draft | A clinical data manager and a CDISC expert review one study |
-| Exports lost detail | An unstated window was written as 0, conditional visits as a plain X, and source IDs were left out. All fixed and tested | Agree with a sponsor how a blank window should look |
+| Exports lost detail | An unstated window was written as 0, conditional visits as a plain X, source IDs were left out, and AI wording could look like an amendment change. All fixed and tested | Agree with a sponsor how a blank window should look |
 | Fluent but wrong AI text | Added the checks above | Collect real reviewer corrections as test cases |
 | Log forms | The best models get 15 of 20 right, so each one waits for a person | Ask for a log-form rule in the library |
 | CORE findings | Fixed a blank inclusion or exclusion category and uneven code lengths that CORE revealed | Add Define-XML and the remaining trial summary values |
@@ -213,7 +213,7 @@ python -m unittest discover -s tests
 node --test web/tests/*.test.mjs
 ```
 
-1,020 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
+1,022 Python tests and 90 JavaScript tests, plus browser, container and Define-XML schema checks on GitHub Actions.
 
 ### Where things are
 
