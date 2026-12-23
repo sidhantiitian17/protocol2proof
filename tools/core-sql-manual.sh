@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manual rehearsal, NEVER a PR workflow. Only authored TA/TE/TV/TI/TS; no corpus argument.
-# On a dedicated Linux/amd64 host with rootless Docker, pre-load an independently
+# On a dedicated Linux/amd64 host with an approved Docker daemon, pre-load an independently
 # verified official Python 3.12 Debian image by immutable digest, and acquire the
 # v1.0.0 git objects and lock-matching binary wheels separately. No engine install
 # or download here on the host. Requires disk/RAM for published caches and temp DB.
@@ -21,6 +21,7 @@ git -C "$1" archive --format=tar "$engine" > "$bundle/engine.tar"
 for f in __init__ core_check draft_design draft_quality xpt_bridge core_sql_report synthetic_sql_compare synthetic_sql_proof; do
   git -C "$repo" show "$app:protocol2proof/$f.py" > "$bundle/app/protocol2proof/$f.py"
 done
+git -C "$repo" show "$app:tools/core-runtime-check.py" > "$bundle/preflight.py"
 git -C "$repo" show "$app:tools/core-sql-linux-py312.lock" > "$bundle/deps.lock"
 # Stage only wheel bytes actually named by a SHA in the pinned lock. Never expose
 # the supplied directories, repository, user home, .env, git config or other files.
@@ -38,12 +39,13 @@ for p in src.glob('*.whl'):
 PY
 chmod -R a+rX "$bundle"
 printf 'engine=%s app=%s image=%s ' "$engine" "$app" "$3"; sha256sum "$bundle/deps.lock" | cut -d' ' -f1
-docker run --rm --pull never --platform linux/amd64 --network none --read-only \
+docker run --rm --cpus 2 --ipc private --cgroupns private --pull never --platform linux/amd64 --network none --read-only \
   --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
   --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=8g --pids-limit 512 --memory 8g \
   --mount "type=bind,source=$bundle,target=/proof,readonly" \
   --entrypoint /usr/bin/env "$3" -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/home \
   LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 /bin/sh -eu -c '
+  python -I -B /proof/preflight.py || exit 3
   umask 077; mkdir -p /tmp/home /tmp/engine /tmp/job
   python -c "import sys,pwd,os;assert sys.version_info[:2]==(3,12);print(sys.version, pwd.getpwuid(os.getuid()).pw_name)"
   tar -xf /proof/engine.tar -C /tmp/engine

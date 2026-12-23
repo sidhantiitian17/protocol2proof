@@ -1,12 +1,12 @@
-name: One-time synthetic CORE SQL proof
+name: Managed-daemon synthetic CORE SQL proof
 on:
   push:
-    branches: [proof/core-sql-v025-once]
+    branches: [proof/core-sql-v025-managed]
 permissions:
   contents: read
 jobs:
   synthetic:
-    if: github.repository == 'sidhantiitian17/protocol2proof' && !github.event.deleted && github.ref == 'refs/heads/proof/core-sql-v025-once'
+    if: github.repository == 'sidhantiitian17/protocol2proof' && !github.event.deleted && github.ref == 'refs/heads/proof/core-sql-v025-managed'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
