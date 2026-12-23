@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .ai_guard import bound_statement
+
 
 MAX_QUESTION = 500
 SENT = 14
@@ -250,6 +252,7 @@ def supported(answer, chosen):
         ok = ok and places <= set().union(*(a for a, _ in shown), set()) and values <= set().union(*(b for _, b in shown), set())
         # A yes or no is a judgement the passages do not make.
         ok = ok and not re.match(r"\s*(?:yes|no)\b", text, re.I)
+        ok = ok and bound_statement(text, [chosen[c] for c in cited])
         if ok and _numbers(text) <= set().union(*(_numbers(f"{chosen[c]['title']} {chosen[c]['text']} {chosen[c]['source']}") for c in cited)):
             kept.append({"text": text.strip(), "sources": cited})
         else:

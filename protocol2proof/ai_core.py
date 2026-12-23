@@ -378,6 +378,8 @@ def problem_with(sentence, passages):
         return "the opposite of its sources"
     if ai_guard.invented_names(text, held):
         return "a name its sources do not hold"
+    if not ai_guard.bound_statement(text, [passages[c] for c in cited]):
+        return "no cited passage supports this complete statement"
     return ""
 
 
@@ -613,7 +615,7 @@ class Core:
         order = list(dict.fromkeys(c for s in kept for c in s["sources"]))
         number = {c: n for n, c in enumerate(order, 1)}
         if not kept:
-            return {**local, "removed": removed, "note": "The model found no supported answer. " + (got["missing"][:300] or local["note"])}
+            return {**local, "removed": removed, "note": "The model found no supported answer. " + local["note"]}
         return {"mode": "answer", "model": self.client.model, "removed": removed, "note": "",
                 "sentences": [{"text": s["text"], "sources": [number[c] for c in s["sources"]]} for s in kept], "passages": [sent[c] for c in order]}
 

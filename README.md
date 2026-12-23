@@ -101,7 +101,7 @@ The Collation List never fills in a missing window: if the protocol gives none, 
 
 ## Model choice and setup
 
-**Use Claude Opus 5.6.** On the same test items it beat four of the five other cloud models by more than chance would explain. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.8%. Matching to the library needs no AI at all.
+**Use Claude Opus 5.6.** It led four of the five other cloud models on these historical test items. The comparison selected the leader after seeing the scores, so it is exploratory. The fifth, Gemini Helium, is too close to separate and is a sound alternative. Claude Sonnet 5.6 costs half as much per token and scored 94.8%. Matching to the library needs no AI at all.
 
 | Add to the start command | Default model | Where excerpts go |
 | --- | --- | --- |
@@ -143,6 +143,7 @@ Each question in the guide has its own test, with an answer key taken from the k
 - **Same items:** models are compared item by item, with a correction for making several comparisons.
 - **Beyond the model:** we also test the app's safety checks and the finished workbooks. Expert review is designed, with a scoring sheet, but **not done**.
 - **Development data:** the two sample Collation Lists and some library fields were used while building. The 162 hidden targets were not.
+- **Scorer version matters.** The published scores and charts below were produced before the v0.27 answer-binding and contradiction checks. They have **not** been rescored against these stricter checks. They describe this development benchmark, not clinical accuracy.
 - **Runs:** six cloud models, four of them twice. The two GPT models have one full run each, because the Codex plan reached its usage limit.
 
 [Evaluation strategy and failure analysis](docs/EVALUATION.md) · [All scores and caveats](docs/BENCHMARK.md)
@@ -164,7 +165,7 @@ Each question in the guide has its own test, with an answer key taken from the k
 
 ![Points behind the top model, with 95% ranges](docs/images/benchmark-difference.png)
 
-- **Opus and Helium are level.** Opus is ahead of the other four by 1.5 to 2.5 points on the same items.
+- **Opus and Helium were not distinguished in this sample.** Opus is ahead of the other four by 1.5 to 2.5 points on the same items.
 - **The order does not hang on our weights.** Under 5,000 random weightings, Opus comes first in 78% and Helium in 22%. No other model does.
 - **Five of the 11 tests are too easy to separate models.** All six cloud models score 99% or more on them, including every change and question test.
 - **Naming the SDTM variable:** 98.5% for the best model on 162 hidden targets, against 37.0% for copying the most similar library field.

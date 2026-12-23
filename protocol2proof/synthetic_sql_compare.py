@@ -1,7 +1,8 @@
 """Fixed target discrimination, separate from absolute engine verdict and remaining coverage."""
 from hashlib import sha256
 
-ROSTER_SHA = "bc478f1f7873f4e219492a7f09c656a2769a361ca599db27cdbb1b33b9ccd241"
+from .core_sql_report import metadata_problem, official_roster, summarise_pinned
+
 RULE = "CORE-000173"
 
 
@@ -10,12 +11,12 @@ def pinned_roster(raw):
     if not isinstance(rules,list):
         return None
     ids = [r["id"] for r in rules if isinstance(r,dict) and isinstance(r.get("id"),str)]
-    roster = len(ids)==len(rules)==562 and sha256(("\n".join(sorted(ids))+"\n").encode()).hexdigest()==ROSTER_SHA
-    return set(ids) if roster else None
+    expected = official_roster()
+    return expected if len(rules)==len(ids)==len(expected) and set(ids)==expected else None
 
 
 def target(raw):
-    if not pinned_roster(raw):
+    if metadata_problem(raw) or not pinned_roster(raw):
         return "NOT_ESTABLISHED"
     rules=raw["results_data"]
     hits = [i for r in rules if isinstance(r,dict) and r.get("id")==RULE
@@ -84,7 +85,6 @@ def _incomplete(case,reason):
 def collect_case(root,name):
     import json
     from pathlib import Path
-    from .core_sql_report import summarise_sql
     from .synthetic_sql_proof import fixture_archive
     from io import BytesIO
     from zipfile import ZipFile
@@ -121,7 +121,7 @@ def collect_case(root,name):
         source=fixture_archive(name)
         with ZipFile(BytesIO(source)) as z:
             expected={Path(n).stem.upper():json.loads(z.read(n))["records"] for n in z.namelist()}
-        summary=summarise_sql(raw,expected,version="3-4",terminology="sdtmct-2025-09-26",expected_rule_ids=pinned_roster(raw))
+        summary=summarise_pinned(raw,expected)
         return dict(case=name,status="REPORT_OBSERVED",raw_sha256=sha256(data).hexdigest(),summary=summary,
                     input_sha256=sha256(source).hexdigest(),xpt_sha256=pins,target=target(raw))
     except (ValueError,OSError,RecursionError,TypeError,KeyError):

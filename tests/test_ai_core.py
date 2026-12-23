@@ -164,6 +164,18 @@ class App(unittest.TestCase):
         self.assertEqual(self.build(c)["state"], "partial")
         self.assertTrue(self.rows(c, "Forms"))
 
+    def test_refusal_note_cannot_reintroduce_rejected_model_statement(self):
+        unsupported = "The synthetic investigational dose is 1.75 mg."
+        def wrong(task, answer):
+            if task == "ask":
+                return {"answer": [{"text": unsupported, "sources": ["S1"]}], "missing": unsupported}
+            return answer
+        c = self.client(FakeCodex(wrong))
+        got = c.post("/api/study-draft/ask", params=P, json={"question": "Which forms are collected at Week 4?"}).json()
+        self.assertEqual((got["mode"], got["sentences"], got["removed"]), ("search", [], 1))
+        self.assertNotIn(unsupported, got["note"])
+        self.assertTrue(got["passages"])
+
     def test_answers_keep_only_supported_sentences(self):
         def more(task, a):
             return {**a, "answer": a["answer"] + [{"text": "The limit is 98765.", "sources": ["S1"]}]} if task == "ask" else a

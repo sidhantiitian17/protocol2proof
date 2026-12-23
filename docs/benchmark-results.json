@@ -1,4 +1,5 @@
 {
+ "interpretation": "Historical published scores, not rescored under the revised question grader. same_item_score_twice means equal correctness or F1 counts, not identical predictions. Leader comparisons are post-selected and exploratory; not clinical validation.",
  "models": [
   "claude-opus-5-6",
   "gemini-helium",
@@ -1564,7 +1565,7 @@
      125,
      129
     ],
-    "same_result_twice": {
+    "same_item_score_twice": {
      "schedule": 1.0,
      "endpoints": 0.9322033898305084,
      "matching": 1.0,
@@ -1606,7 +1607,7 @@
      82,
      82
     ],
-    "same_result_twice": {
+    "same_item_score_twice": {
      "schedule": 1.0,
      "endpoints": 0.9661016949152542,
      "matching": 0.921875,
@@ -1648,7 +1649,7 @@
      63,
      63
     ],
-    "same_result_twice": {
+    "same_item_score_twice": {
      "schedule": 1.0,
      "endpoints": 0.8983050847457628,
      "matching": 0.984375,
@@ -1690,7 +1691,7 @@
      99,
      100
     ],
-    "same_result_twice": {
+    "same_item_score_twice": {
      "schedule": 1.0,
      "endpoints": 0.9491525423728814,
      "matching": 0.96875,
@@ -1732,7 +1733,7 @@
      52,
      53
     ],
-    "same_result_twice": null
+    "same_item_score_twice": null
    },
    "gpt-6.3-astra": {
     "found_extra_missed": {
@@ -1762,7 +1763,7 @@
      29,
      29
     ],
-    "same_result_twice": null
+    "same_item_score_twice": null
    }
   },
   "rankings": {
