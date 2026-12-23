@@ -73,6 +73,8 @@ class RewordedAnswers(unittest.TestCase):
             (self.VISIT, ("Visit 4 – Week 6 (review) is planned on Day 43, with 4 days allowed before and 4 days allowed after.",),
              ("Visit 4 – Week 6 (review) is planned on Day 4, with 43 days allowed before and 4 days allowed after.", "Visit 4 – Week 6 (review) is planned for Day 43 ± 9 days.", "Visit 4 – Week 6 (review) is planned on Day 39.",
               "Visit 5 – Week 6 (review) is planned on Day 43.", "Visit 4 – Week 6 (review) is planned on Week 43.", "Visit 4 – Week 6 (review) is planned for Day 43 ± 4 days (Day 39 to Day 43).", "Visit 4 – Week 6 (review) is planned on Day 43, with 4 days allowed after and 4 days allowed after.")),
+            ({"kind": "Protocol: Activity", "title": "Lamp scan (SCALE 1.1)", "text": "visits: Visit 1 – Screening, Visit 4 – Week 6: scan and Cycle 2; data source: EDC"},
+             ("Lamp scan (SCALE 1.1) is done at Visit 1 – Screening and Visit 4 – Week 6: scan and Cycle 2.",), ("Lamp scan (SCALE 1.1) is done at Visit 1 – Screening and Visit 4 – Week 6: scan and Cycle 4.", "Lamp scan (SCALE 1.2) is done at Visit 1 – Screening.")),
             (self.TOTAL, ("The planned number of participants is 250.", "250 participants are planned."), ("The planned number of participants is 25.", "At least 250 participants are planned.", "250 participants completed.")),
             (self.WHEN, ("Lamp Check is done at 2 visits: Visit 1 – Screening and Visit 4 – Week 6 (review).",),
              ("Lamp Check is done at 4 visits: Visit 1 – Screening and Visit 4 – Week 6 (review).", "Lamp Check is done at Visit 1 – Week 6.", "Lamp Check is done only at Visit 1 – Screening.", "Shade Test is done at Visit 1 – Screening.", "Lamp Check is optional at Visit 1 – Screening.")),
@@ -141,10 +143,13 @@ class GraderScope(unittest.TestCase):
     def test_correct_windows_in_other_words(self):
         target = ("Visit 4 – Week 6: scan", "43", "4")
         for said in ("Visit 4 – Week 6: scan is planned for Day 43 ± 4 days, allowing 4 days before and 4 days after.", "Visit 4 – Week 6: scan is planned on study day 43, with 4 days either side (scan ± 9 days).",
-                     "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nThe edit check requires the visit date to be between Day 39 and Day 47.", "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nImaging at this visit has a wider window of ± 9 days."):
+                     "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nThe edit check requires the visit date to be between Day 39 and Day 47.", "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nImaging at this visit has a wider window of ± 9 days.",
+                     "Visit 4 – Week 6: scan is planned for day 43.\nThe timing allows for 4 days before and 4 days after the scheduled day.", "Visit 4 – Week 6: scan is planned for day 43.\nThe days allowed before are 4 days and the days allowed after are 4 days.",
+                     "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nThe check is marked as suggested (not clinical approval)."):
             with self.subTest(right=said):
                 self.assertTrue(grade("window", target, said))
         for said in ("Visit 4 – Week 6: scan is planned on Day 43 ± 9 days.", "Visit 4 – Week 6: scan is planned on Day 39 ± 4 days.", "Visit 4 – Week 6: scan is planned on Day 43 ± 4 weeks.", "Visit 4 – Week 6: scan is planned on Day 43, with 4 days allowed before.",
-                     "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nThe visit date must be between Day 40 and Day 47.", "Visit 4 – Week 6: scan is planned on Day 43.", "Visit 4 – Week 6: scan is not planned on Day 43 ± 4 days."):
+                     "Visit 4 – Week 6: scan is planned on Day 43 ± 4 days.\nThe visit date must be between Day 40 and Day 47.", "Visit 4 – Week 6: scan is planned on Day 43.", "Visit 4 – Week 6: scan is not planned on Day 43 ± 4 days.",
+                     "Visit 4 – Week 6: scan is planned for day 43.\nThe timing allows for 4 days before and 9 days after.", "Visit 4 – Week 6: scan is planned for day 43.\nScans are allowed 4 days before and 4 days after."):
             with self.subTest(wrong=said):
                 self.assertFalse(grade("window", target, said))

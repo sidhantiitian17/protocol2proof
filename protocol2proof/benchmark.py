@@ -407,6 +407,8 @@ def _window_grade(want, said):
     if not label or marker.lower() in said.lower():
         return False
     text = re.sub(rf"(?<!\w){re.escape(label)}(?!\w)", marker, said, flags=re.I)
+    text = re.sub(r"\(?\bnot clinical approval\)?", "", text)           # about the review, not about the window
+    text = re.sub(r"\b(?:the )?days? allowed (before|after)(?: (?:this|the) visit)? (?:is|are) (\d+ [a-z]+)", r"\2 \1", text, flags=re.I)
     low, planned, high = int(day) - int(tolerance), int(day), int(day) + int(tolerance)
     first, sides = None, set()
     for n, part in enumerate(re.split(r"[;\n]+|\.(?!\d)|,?\s+(?:while|whereas|but)\s+", text)):
@@ -416,7 +418,7 @@ def _window_grade(want, said):
         if re.search(r"\b(?:actually|instead|rather|correction|however|sorry)\b", part, re.I):
             return False
         # The subject comes first. Anything else that is named there is another subject.
-        about = marker in part or re.match(r"(?:it|this|(?:the|this) (?:[\w-]+ )*(?:visit|window|check|date))\b", part, re.I)
+        about = marker in part or re.match(r"(?:it|this|there (?:is|are)|\d+ days? (?:before|after)|(?:the )?days? allowed|(?:the|this) (?:[\w-]+ )*(?:visit|window|check|date|timing|schedule))\b", part, re.I)
         if marker in part and re.match(r"(?!the\b|edit\b|on\b|for\b|days?\b)[A-Za-z][\w-]*\s+(?:at|on|for|during|after|before)\b", part, re.I):
             about = False                                   # "Imaging at <visit> has a wider window"
         if not about:

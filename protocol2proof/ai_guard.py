@@ -296,7 +296,7 @@ def _roles(run):
         if not _is_number(w):
             continue
         roles = out.setdefault(w, set())
-        after = [x for x in run[n + 1:n + 4] if x not in STOP - {"per"} and x != _stem("scheduled")]
+        after = [x for x in run[n + 1:n + 4] if x not in STOP - {"per"} and (x not in REPORTING or x in COUNTER)]
         if n and run[n - 1] in COUNTER:
             roles.add(("in", run[n - 1]))
         elif after and not _is_number(after[0]):
