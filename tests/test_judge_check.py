@@ -36,6 +36,23 @@ def said(text, sources):
 
 
 class Check(unittest.TestCase):
+    def setUp(self):
+        paused = patch("protocol2proof.judge_providers.time.sleep")
+        self.sleep = paused.start()
+        self.addCleanup(paused.stop)
+
+    def test_only_a_busy_server_is_asked_again_and_at_most_twice(self):
+        for replies, calls, code in (([503, 200], 2, 0), ([500, 503, 200], 3, 0), ([503] * 5, 3, 1), ([429, 200], 1, 1), ([401, 200], 1, 1), ([400, 200], 1, 1)):
+            with self.subTest(replies=replies):
+                left, seen = list(replies), []
+                def handle(request):
+                    seen.append(request)
+                    status = left.pop(0)
+                    return said("x", ["S1"]) if status == 200 else httpx.Response(status)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    got = launch.check(Config("google", "model-1", KEY), transport=httpx.MockTransport(handle))
+                self.assertEqual((got, len(seen)), (code, calls))
+
     def test_one_question_about_the_invented_study_only(self):
         code, out, seen = run(said("Nothing here is supported on Day 999.", ["S1"]))
         self.assertEqual((code, len(seen)), (0, 1))
