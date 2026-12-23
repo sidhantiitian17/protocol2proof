@@ -27,6 +27,39 @@ jobs:
       - name: Frontend logic and static contracts
         run: node --test web/tests/*.test.mjs tests/shared_reviewed_download.test.cjs tests/shared_amendment_ui.test.cjs
 
+  judge-quickstart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the documented two commands from a clean checkout; no API keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          python judge_setup.py
+          test -s .env
+          cmp .env.example .env
+          echo '# synthetic judge note' >> .env
+          cp .env "$RUNNER_TEMP/judge-expected.env"
+          python judge_setup.py
+          cmp "$RUNNER_TEMP/judge-expected.env" .env
+          setsid python judge_setup.py start --port 18081 > "$RUNNER_TEMP/judge.log" 2>&1 &
+          launcher=$!
+          trap 'kill -- "-$launcher" 2>/dev/null || true' EXIT
+          for i in {1..40}; do
+            if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:18081/api/studies > "$RUNNER_TEMP/judge-index.json"; then
+              break
+            fi
+            kill -0 "$launcher"
+            sleep 1
+          done
+          python -c 'import json, os, pathlib; data=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "judge-index.json").read_text()); assert data["launch_mode"] == "synthetic_demo" and data["studies"], "No demo studies served"'
+
   container-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
